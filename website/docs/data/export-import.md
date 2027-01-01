@@ -8,6 +8,8 @@ summary: Export your settings, answers and keys, and import them elsewhere.
 
 Use this page to carry your BxOS settings, wizard answers and keys to a new machine.
 
+> To bring over everything at once, with your apps, plugins, themes and files, use [Restore your machine](backups.md#restore-your-machine).
+
 ## Try it
 
 ```bash

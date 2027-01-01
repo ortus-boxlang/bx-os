@@ -112,11 +112,11 @@ log="$(ls "$tmp"/state/bxos/logs/init-*.log | head -1)"
 grep -q 'sudo-ok-from-step' "$log" || fail "a sudo inside a step got its password from the helper: $(grep -n 'xremap' "$log" | head)"
 grep -q 'no-tty' "$log" || fail 'the steps run with no terminal'
 ! grep -rq 'secret' "$log" "$tmp"/state/bxos/logs/ || fail 'the password is not in the log'
-[[ -z "$(ls "$tmp/xdg")" ]] || fail "the password folder is removed after the run: $(ls "$tmp/xdg")"
+[[ -z "$(ls "$tmp/xdg" | grep -vx dconf)" ]] || fail "the password folder is removed after the run: $(ls "$tmp/xdg")"
 # escape on the password box: nothing runs, exit 130
 rm -rf "$tmp/state/bxos/logs"; : > "$LOG"
 rc=0; screen "$tmp/s4.out" 'WAIT0.5|\x1b' 1 || rc=$?
 [[ "$rc" == 130 ]] || fail "escape on the password box exits 130, got $rc"
 [[ ! -s "$LOG" ]] || fail 'nothing ran after escape'
-[[ -z "$(ls "$tmp/xdg")" ]] || fail 'no password folder is left after escape'
+[[ -z "$(ls "$tmp/xdg" | grep -vx dconf)" ]] || fail 'no password folder is left after escape'
 echo "install-screen-test ok"

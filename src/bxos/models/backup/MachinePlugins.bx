@@ -1,0 +1,157 @@
+/**
+ * The plugins of a machine backup: which ones are here, and getting them again on another machine.
+ * A plugin is saved as its address, version and commit. Its code is downloaded and checked again; only a plugin you are writing is saved with its code.
+ * Works with MachineContents, MachineRestore and the models of bxos.models.plugins.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.home = new bxos.util.Env().home();
+		variables.registry = new bxos.models.plugins.PluginRegistry( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The plugins that are here now.
+	 *
+	 * @return An array of { name, title, address, version, commit, enabled, developed, kept, folder }. folder is under your home and only set for a plugin you are writing.
+	 */
+	function here() {
+		var rows = [];
+		var known = variables.registry.all();
+		var names = structKeyArray( known );
+		arraySort( names, "text" );
+		for ( var name in names ) {
+			var entry = known[ name ];
+			var folder = toString( entry.folder ?: "" );
+			var isMine = entry.developed ?: false;
+			var about = len( folder ) ? new bxos.models.plugins.PluginFolder( folder, variables.runner ).manifest() : {};
+			rows.append( { "name": name, "title": entry.title ?: name, "address": entry.address ?: "", "version": about.version ?: "", "commit": entry.commit ?: "", "enabled": entry.enabled ?: false, "developed": isMine, "kept": entry.kept ?: false, "folder": isMine && left( folder, len( variables.home ) + 1 ) == variables.home & "/" ? mid( folder, len( variables.home ) + 2, len( folder ) ) : "" } );
+		}
+		return rows;
+	}
+
+	/**
+	 * The folders of the plugins you are writing.
+	 *
+	 * @param rows The answer of here().
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function ownFolders( rows ) {
+		var folders = [];
+		for ( var row in arguments.rows )
+			if ( len( row.folder ?: "" ) )
+				folders.append( row.folder );
+		return folders;
+	}
+
+	/**
+	 * The saved plugins that are not here.
+	 *
+	 * @param rows The saved answer of here().
+	 *
+	 * @return The rows that are missing. A row whose name is not a plugin name is left out.
+	 */
+	function missing( rows ) {
+		var known = variables.registry.all();
+		return arguments.rows.filter( function( row ) {
+			return reFind( "^[a-z][a-z0-9-]{0,60}$", row.name ?: "" ) > 0 && !structKeyExists( known, row.name );
+		} );
+	}
+
+	/**
+	 * Gets plugins again and turns on the ones that were on. One goes on only when it is the same commit you had and the new review finds no danger.
+	 *
+	 * @param rows The rows of missing().
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { installed, left: [ { name, why } ] }.
+	 */
+	function install( rows, tell ) {
+		var left = [];
+		var count = 0;
+		for ( var row in arguments.rows ) {
+			arguments.tell( "Plugin " & row.name );
+			var why = "";
+			try {
+				why = ( row.developed ?: false ) ? link( row ) : get( row );
+			} catch ( any e ) {
+				why = e.message;
+			}
+			if ( !structIsEmpty( variables.registry.get( row.name ) ) )
+				count++;
+			if ( len( why ) )
+				left.append( { "name": row.name, "why": why } );
+		}
+		return { "installed": count, "left": left };
+	}
+
+	/**
+	 * Links the folder of a plugin you are writing. Its code came back with the backup.
+	 *
+	 * @param row Its row.
+	 *
+	 * @return Why it is not in use, or an empty string.
+	 */
+	private function link( row ) {
+		if ( !len( arguments.row.folder ?: "" ) )
+			return "you were writing it in a folder outside your home folder, which is not in the backup";
+		var answer = new bxos.models.plugins.PluginAuthor( variables.runner ).develop( variables.home & "/" & arguments.row.folder, true, false );
+		return answer.code == "ok" ? "" : "its code is in ~/" & arguments.row.folder & ", but it did not start: " & reason( answer );
+	}
+
+	/**
+	 * Downloads a plugin, reviews it and turns it on when it was on.
+	 *
+	 * @param row Its row.
+	 *
+	 * @return Why it is missing or off, or an empty string.
+	 */
+	private function get( row ) {
+		var plugins = new bxos.models.plugins.Plugins( variables.runner );
+		var version = toString( arguments.row.version ?: "" );
+		var hasVersion = reFind( "^[0-9]+\.[0-9]+\.[0-9]+", version ) > 0;
+		var answer = plugins.add( arguments.row.address & ( hasVersion ? "@" & version : "" ), true, false );
+		// a repository without releases has no version to ask for
+		if ( answer.code != "ok" && hasVersion )
+			answer = plugins.add( arguments.row.address, true, false );
+		if ( answer.code != "ok" )
+			return reason( answer );
+		if ( arguments.row.kept ?: false )
+			plugins.keep( arguments.row.name, false, true, false );
+		if ( !( arguments.row.enabled ?: false ) )
+			return "";
+		var entry = variables.registry.get( arguments.row.name );
+		if ( structIsEmpty( entry ) )
+			return "its address has another plugin now: " & ( answer.data.name ?: "" );
+		if ( ( entry.commit ?: "" ) != ( arguments.row.commit ?: "" ) )
+			return "it is installed but off, because its code is not the code you had. Review it: bxos plugins enable " & arguments.row.name;
+		// the first call reviews it, the second one turns it on
+		var turned = plugins.enable( arguments.row.name, false, true, false );
+		if ( turned.code == "plan" )
+			turned = plugins.enable( arguments.row.name, false, true, false );
+		return turned.code == "ok" ? "" : "it is installed but off: " & ( turned.code == "conflict" ? "its review found a danger. See it: bxos plugins enable " & arguments.row.name : reason( turned ) );
+	}
+
+	/**
+	 * The text of an answer that is not ok.
+	 *
+	 * @param answer A recorded result.
+	 *
+	 * @return Its message, or its first line.
+	 */
+	private function reason( answer ) {
+		if ( arguments.answer.call == "fail" )
+			return arguments.answer.message;
+		return arguments.answer.lines.len() ? arguments.answer.lines[ 1 ] : "it did not work";
+	}
+}

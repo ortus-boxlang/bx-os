@@ -1,0 +1,44 @@
+// FileMerge: what happens to a file of a backup that is here already.
+failures = 0;
+function check( name, ok ) {
+	println( ( ok ? "ok   " : "FAIL " ) & name );
+	if ( !ok )
+		failures++;
+}
+base = getTempDirectory() & "/bxos-merge-" & createUUID();
+function fresh( existing ) {
+	if ( directoryExists( base ) )
+		directoryDelete( base, true );
+	for ( var folder in [ "/from/new/deep", "/from/docs", "/home/docs" ] )
+		directoryCreate( base & folder, true, true );
+	fileWrite( base & "/from/new/deep/a.txt", "a" );
+	fileWrite( base & "/from/docs/same.txt", "same" );
+	fileWrite( base & "/home/docs/same.txt", "same" );
+	fileWrite( base & "/from/docs/other.txt", "old" );
+	fileWrite( base & "/home/docs/other.txt", "mine" );
+	fileWrite( base & "/home/docs/only-here.txt", "x" );
+	var merge = new bxos.models.backup.FileMerge( existing, "2026-12-30" );
+	merge.put( base & "/from/new", base & "/home/new" );
+	merge.put( base & "/from/docs", base & "/home/docs" );
+	return merge.result();
+}
+r = fresh( "both" );
+check( "a folder that is not here is moved whole", fileRead( base & "/home/new/deep/a.txt" ) == "a" && r.added == 1 );
+check( "both: yours stays and the other one gets the date", fileRead( base & "/home/docs/other.txt" ) == "mine" && fileRead( base & "/home/docs/other (2026-12-30).txt" ) == "old" && r.both == 1 );
+check( "the same content is not copied again", r.same == 1 && !fileExists( base & "/home/docs/same (2026-12-30).txt" ) );
+check( "a file that is only here stays", fileExists( base & "/home/docs/only-here.txt" ) );
+directoryCreate( base & "/from/docs", true, true );
+fileWrite( base & "/from/docs/other.txt", "old" );
+again = new bxos.models.backup.FileMerge( "both", "2026-12-30" );
+again.put( base & "/from/docs", base & "/home/docs" );
+check( "a second run makes no third copy", again.result().same == 2 && again.result().both == 0 );
+r = fresh( "replace" );
+check( "replace", fileRead( base & "/home/docs/other.txt" ) == "old" && r.replaced == 1 );
+r = fresh( "skip" );
+check( "skip", fileRead( base & "/home/docs/other.txt" ) == "mine" && r.skipped == 1 );
+m = new bxos.models.backup.FileMerge( "both", "2026-12-30" );
+check( "names", m.secondName( "/h/.bashrc" ) == "/h/.bashrc (2026-12-30)" && m.secondName( "/h/a.tar.gz" ) == "/h/a (2026-12-30).tar.gz" && m.secondName( "/h/x.y/Makefile", 2 ) == "/h/x.y/Makefile (2026-12-30 2)" );
+directoryDelete( base, true );
+println( failures ? failures & " failed" : "file merge tests passed" );
+if ( failures )
+	exit( 1 );

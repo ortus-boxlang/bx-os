@@ -1,0 +1,560 @@
+/**
+ * The backup of the whole machine: the logic of `bxos backup machine`, `setup`, `now`, `list` and `schedule`.
+ * It saves the settings, themes, wallpapers, plugins, the list of apps and the keys (MachineContents) into one of the backup places, every day, and your
+ * files with them (BackupData). One passphrase opens it on a new computer (MachineRestore).
+ * Settings: the key machine in ~/.config/bxos/backup.json: { place, schedule, without, files, run: { ok, failed, why, told, keys, apps, plugins } }.
+ * Never prints or exits: each method that backs a command returns a result.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.fmt = new bxos.util.Fmt();
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.parts = new bxos.models.backup.MachineParts();
+		variables.places = new bxos.models.backup.MachinePlace( arguments.runner );
+		return this;
+	}
+
+	// ---- settings ----
+	/**
+	 * Reads the settings of the machine backup with the defaults filled in.
+	 *
+	 * @return { place, schedule (daily, weekly or off), without, files, run }.
+	 */
+	function settings() {
+		var found = { "place": "", "schedule": "off", "without": [], "files": true, "run": {} };
+		var saved = variables.data.readAll().machine ?: {};
+		if ( isStruct( saved ) )
+			for ( var key in saved )
+				found[ key ] = saved[ key ];
+		return found;
+	}
+
+	/**
+	 * Writes the settings of the machine backup.
+	 *
+	 * @param machine The settings (see settings()).
+	 *
+	 * @return Nothing.
+	 */
+	private function write( machine ) {
+		var all = variables.data.readAll();
+		all.machine = arguments.machine;
+		variables.data.writeAll( all );
+	}
+
+	/**
+	 * Remembers how the last save ended. `bxos backup status` reads it, so it needs no network.
+	 *
+	 * @param facts What to add to run.
+	 *
+	 * @return Nothing.
+	 */
+	private function mark( facts ) {
+		var machine = settings();
+		for ( var key in arguments.facts )
+			machine.run[ key ] = arguments.facts[ key ];
+		write( machine );
+	}
+
+	// ---- passphrase ----
+	/**
+	 * Gets a passphrase: from a file, or typed hidden. A file that a BxOS screen wrote in its runtime folder is deleted at once.
+	 *
+	 * @param file The file, or an empty string to ask for it.
+	 * @param isNew True to ask twice and refuse a short one.
+	 *
+	 * @return The passphrase, without spaces around it. Throws BxOS.Usage when there is none.
+	 */
+	function passphrase( file, isNew ) {
+		var secrets = variables.data.secrets();
+		var text = "";
+		if ( len( arguments.file ) ) {
+			if ( !fileExists( arguments.file ) )
+				preconditionError( "there is no file " & arguments.file );
+			var runtime = variables.environ.runtime() & "/";
+			text = left( arguments.file, len( runtime ) ) == runtime && !find( "..", arguments.file ) ? new bxos.util.Sudo().takeFile( arguments.file ) : listFirst( fileRead( arguments.file ), char( 10 ) & char( 13 ) );
+		} else
+			text = secrets.ask( arguments.isNew ? "Choose a passphrase: " : "Passphrase of the backup: " );
+		text = trim( text );
+		if ( !len( text ) )
+			usageError( "a passphrase is needed: type it, or use --passphrase-file=FILE" );
+		if ( arguments.isNew && len( text ) < 10 )
+			usageError( "a passphrase needs 10 characters or more. A few words are easy to remember" );
+		if ( arguments.isNew && !len( arguments.file ) && trim( secrets.ask( "Type it again: " ) ) != text )
+			usageError( "the two passphrases are not the same" );
+		return text;
+	}
+
+	// ---- commands ----
+	/**
+	 * What is saved, where and when, for `backup machine`.
+	 *
+	 * @param restore How far the last restore is (MachineRestore.summary()).
+	 *
+	 * @return The result, with { ready, place, schedule, last, last_epoch, parts, files, folders, never, restore, command }.
+	 */
+	function status( restore ) {
+		var machine = settings();
+		var run = machine.run;
+		var clock = new bxos.util.Clock();
+		var last = val( run.ok ?: 0 );
+		var parts = [];
+		for ( var part in variables.parts.all() )
+			parts.append( { "id": part.id, "label": part.label, "on": !arrayFind( machine.without, part.id ), "count": run[ part.id ] ?: 0 } );
+		var folders = variables.data.readAll().data.include;
+		var data = { "ready": len( machine.place ) > 0, "place": machine.place, "schedule": machine.schedule, "last": last > 0 ? clock.iso( last ) : "", "last_epoch": last, "failed": val( run.failed ?: 0 ) > last ? run.why ?: "the last save failed" : "", "parts": parts, "files": machine.files, "folders": folders, "never": variables.parts.never(), "restore": arguments.restore };
+		var lines = [];
+		if ( !data.ready )
+			lines.append( "Your machine is not saved yet. Start: bxos backup machine setup --place=FOLDER|NAME" );
+		else {
+			lines.append( "Saved to " & machine.place & ( machine.schedule == "off" ? ", only when you ask" : ", " & machine.schedule ) & ". Last: " & ( last > 0 ? variables.fmt.age( clock.nowEpoch() - last ) : "never" ) & "." );
+			if ( len( data.failed ) )
+				lines.append( "The last try failed: " & data.failed );
+		}
+		lines.append( "" );
+		for ( var shown in parts )
+			lines.append( ( shown.on ? "  yes  " : "  no   " ) & shown.label );
+		lines.append( ( machine.files ? "  yes  " : "  no   " ) & "Your files: " & folders.toList( ", " ) );
+		lines.append( "  never  " & data.never.toList( ", " ) & " (they belong to one computer)" );
+		if ( arguments.restore.unfinished )
+			lines.append( "" ).append( "A restore is not finished. Go on: bxos backup machine restore --continue --yes" );
+		return say( "ok", data, lines );
+	}
+
+	/**
+	 * Chooses the place and the passphrase, and turns on the daily save, for `backup machine setup`.
+	 *
+	 * @param place A target name or a folder (default: the one in the settings).
+	 * @param passphraseFile A file with the passphrase, or an empty string to ask for it.
+	 * @param without The parts that are not saved, with commas between them; none for all (default: as it is).
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The result.
+	 */
+	function setup( place = "", passphraseFile = "", without = "", yes = false, dry = false ) {
+		var missing = variables.data.needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		var where = variables.places.resolve( arguments.place );
+		var machine = settings();
+		var off = machine.without;
+		if ( len( arguments.without ) )
+			off = arguments.without == "none" ? [] : variables.parts.read( arguments.without, "without" );
+		var saved = [];
+		for ( var part in variables.parts.all() )
+			if ( !arrayFind( off, part.id ) )
+				saved.append( part.label );
+		var withFiles = !arrayFind( off, "files" );
+		if ( withFiles )
+			saved.append( "Your files: " & variables.data.readAll().data.include.toList( ", " ) );
+		var when = machine.schedule == "off" ? "daily" : machine.schedule;
+		var facts = { "place": where.name, "repository": variables.data.repositoryOf( where.name, where.target ), "schedule": when, "without": off };
+		if ( !arguments.yes || arguments.dry ) {
+			var lines = [ "  where: " & facts.repository ];
+			for ( var label in saved )
+				lines.append( "  saves: " & label );
+			lines.append( "  when:  " & when );
+			lines.append( "  You choose one passphrase. It opens the backup on any computer, and nobody can recover it for you." );
+			return plan( "save this machine to " & where.name, facts, arguments.dry, lines );
+		}
+		var words = passphrase( arguments.passphraseFile, true );
+		var opened = openForSetup( where, words );
+		if ( len( opened ) )
+			return fail( "failed", opened );
+		variables.places.remember( where );
+		machine.place = where.name;
+		machine.without = off.filter( function( id ) {
+			return id != "files";
+		} );
+		machine.files = withFiles;
+		machine.schedule = when;
+		write( machine );
+		var isTimed = setTask( when );
+		var told = [ "This machine is saved to " & where.name & ( isTimed ? ", " & when & "." : "." ), "Keep your passphrase safe: without it a new computer cannot open the backup." ];
+		if ( !isTimed )
+			told.append( "It is not saved by itself yet: bxos scheduler install --yes" );
+		told.append( "Save now: bxos backup machine now --yes" );
+		return say( "ok", facts, told );
+	}
+
+	/**
+	 * Makes a place ready: creates it when it is empty, and gives it the password of the keyring and the passphrase.
+	 *
+	 * @param where The answer of MachinePlace.resolve().
+	 * @param words The passphrase.
+	 *
+	 * @return An empty string, or why it cannot be used.
+	 */
+	private function openForSetup( where, words ) {
+		var secrets = variables.data.secrets();
+		var keyName = variables.data.passwordKey( arguments.where.name );
+		var byKeyring = variables.places.environment( arguments.where );
+		var byPassphrase = variables.places.environment( arguments.where, arguments.words );
+		var seen = variables.places.look( byPassphrase );
+		if ( seen.state == "unreachable" )
+			return "could not reach " & arguments.where.name & ": " & seen.why;
+		var isKept = seen.state != "empty" && len( byKeyring.RESTIC_PASSWORD ) && variables.places.look( byKeyring ).state == "open";
+		if ( seen.state == "open" && isKept )
+			return "";
+		if ( seen.state == "locked" && !isKept )
+			return "that place has backups with another passphrase. Type that one, or choose another folder";
+		if ( isKept ) {
+			// a new passphrase for a place that is in use: the old one stops working
+			var changed = variables.places.addKey( byKeyring, arguments.words, true );
+			return len( changed ) ? "could not set the passphrase: " & changed : variables.places.removeOldPassphrases( byKeyring, arguments.words );
+		}
+		var password = seen.state == "empty" && len( byKeyring.RESTIC_PASSWORD ) ? byKeyring.RESTIC_PASSWORD : variables.data.newPassword();
+		if ( len( password ) < 32 )
+			return "could not make a password";
+		// stored first: a place whose password is lost could not be saved to again
+		var stored = secrets.store( keyName, password );
+		if ( len( stored ) )
+			return "could not store the password of the place: " & stored;
+		byKeyring.RESTIC_PASSWORD = password;
+		if ( seen.state == "open" ) {
+			var joined = variables.places.addKey( byPassphrase, password, false );
+			return len( joined ) ? "could not add this computer to the place: " & joined : "";
+		}
+		if ( arguments.where.target.type == "local" )
+			directoryCreate( getDirectoryFromPath( arguments.where.target.path ), true, true );
+		var made = variables.data.restic( byKeyring, [ "init" ], 600 );
+		if ( made.exitCode != 0 )
+			return "could not make the place: " & variables.proc.why( made );
+		var added = variables.places.addKey( byKeyring, arguments.words, true );
+		return len( added ) ? "could not set the passphrase: " & added : "";
+	}
+
+	/**
+	 * Saves the machine now, for `backup machine now`.
+	 *
+	 * @param to A new file to save into, instead of the place. Your files are not in it.
+	 * @param passphraseFile With to: a file with the passphrase, or an empty string to ask for it.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 * @param scheduled True when the scheduler asks: nothing happens when the last save is new enough, and a failure is told once a day.
+	 *
+	 * @return The result.
+	 */
+	function saveNow( to = "", passphraseFile = "", yes = false, dry = false, scheduled = false ) {
+		var missing = variables.data.needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		var machine = settings();
+		if ( len( arguments.to ) )
+			return saveToFile( arguments.to, arguments.passphraseFile, machine, arguments.yes, arguments.dry );
+		if ( !len( machine.place ) )
+			return fail( "precondition", "choose a place first: bxos backup machine setup --place=FOLDER|NAME" );
+		var now = new bxos.util.Clock().nowEpoch();
+		if ( arguments.scheduled && !isDue( machine, now ) )
+			return say( "ok", { "saved": false }, [ "Saved already." ] );
+		if ( !arguments.yes || arguments.dry )
+			return plan(
+				"save this machine to " & machine.place,
+				{
+					"place": machine.place,
+					"parts": variables.parts.ids().filter( function( id ) {
+						return !arrayFind( machine.without, id );
+					} ),
+					"files": machine.files
+				},
+				arguments.dry,
+				machine.files ? [ "  and your files: " & variables.data.readAll().data.include.toList( ", " ) ] : []
+			);
+		var answer = {};
+		try {
+			var where = variables.places.resolve( machine.place );
+			var environment = variables.places.environment( where );
+			if ( !len( environment.RESTIC_PASSWORD ) )
+				preconditionError( "the password of " & where.name & " is not in your keyring. Run: bxos backup machine setup" );
+			answer = save( environment, machine.without );
+		} catch ( any e ) {
+			answer = { ok: false, why: e.message, warnings: [] };
+		}
+		if ( !answer.ok ) {
+			noteFailure( machine, answer.why, now, arguments.scheduled );
+			return fail( "failed", "the machine was not saved: " & answer.why );
+		}
+		mark( answer.counts );
+		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "" } );
+		var lines = [ "Saved to " & machine.place & ": " & answer.text & "." ];
+		for ( var warning in answer.warnings )
+			lines.append( warning );
+		var facts = { "saved": true, "place": machine.place, "id": answer.id, "counts": answer.counts, "warnings": answer.warnings };
+		// the file backup has its own schedule when it is on, and then it must not run twice
+		if ( machine.files && !( arguments.scheduled && variables.data.readAll().data.schedule != "off" ) ) {
+			var files = variables.data.backUp( machine.place, true, false, false );
+			facts.files = files.code == "ok";
+			if ( files.code != "ok" && !( files.call == "fail" && find( "nothing to back up", files.message ) ) ) {
+				var reason = files.call == "fail" ? files.message : files.lines[ 1 ];
+				noteFailure( settings(), "your files: " & reason, now, arguments.scheduled );
+				lines.append( "Your files were not saved: " & reason );
+				return say( "failed", facts, lines );
+			}
+			lines.append( files.code == "ok" ? "Your files are saved too." : "You have no folders to save yet (bxos backup data folders)." );
+		}
+		return say( "ok", facts, lines );
+	}
+
+	/**
+	 * Tells whether the scheduler should save now. It asks every hour, so a computer that was off is saved soon after it starts.
+	 *
+	 * @param machine The settings.
+	 * @param now The time now, as seconds since 1970.
+	 *
+	 * @return True when the last save is too old.
+	 */
+	function isDue( machine, now ) {
+		if ( arguments.machine.schedule == "off" )
+			return false;
+		var every = arguments.machine.schedule == "weekly" ? 7 * 86400 : 86400;
+		return arguments.now - val( arguments.machine.run.ok ?: 0 ) >= every - 1800;
+	}
+
+	/**
+	 * Notes a failed save, and tells you about it at most once a day.
+	 *
+	 * @param machine The settings.
+	 * @param why The reason.
+	 * @param now The time now, as seconds since 1970.
+	 * @param isScheduled True when the scheduler asked: only then there is a notification.
+	 *
+	 * @return Nothing.
+	 */
+	private function noteFailure( machine, why, now, isScheduled ) {
+		mark( { "failed": new bxos.util.Clock().nowEpoch(), "why": arguments.why } );
+		if ( !arguments.isScheduled || arguments.now - val( arguments.machine.run.told ?: 0 ) < 86400 )
+			return;
+		mark( { "told": arguments.now } );
+		variables.data.notify( "Your machine was not saved", arguments.why );
+	}
+
+	/**
+	 * Saves the machine into an open place.
+	 *
+	 * @param environment The environment that opens it.
+	 * @param without The parts that are left out.
+	 *
+	 * @return { ok, why, id, counts, text, warnings }.
+	 */
+	private function save( environment, without ) {
+		var contents = new bxos.models.backup.MachineContents( variables.runner );
+		var found = contents.gather( arguments.without );
+		try {
+			var argv = [ "backup", "--json", "--tag", variables.places.tag(), "--exclude-caches" ];
+			for ( var pattern in found.exclude ) {
+				argv.append( "--exclude" );
+				argv.append( pattern );
+			}
+			for ( var path in found.paths )
+				argv.append( path );
+			var run = variables.data.restic( arguments.environment, argv, 14400 );
+			// 3: it is saved, but a file could not be read
+			if ( run.exitCode != 0 && run.exitCode != 3 )
+				return { ok: false, why: variables.proc.why( run ), warnings: found.warnings };
+			if ( run.exitCode == 3 )
+				found.warnings.append( "Some files could not be read and are not saved." );
+			var summary = lastOf( run.output );
+			var about = found.about;
+			var counts = { "settings": val( summary.total_files_processed ?: 0 ), "keys": about.keys, "plugins": about.plugins.len(), "apps": ( about.apps.packages ?: [] ).len() + ( about.apps.foreign ?: [] ).len() + ( about.apps.flatpaks ?: [] ).len() + ( about.apps.catalog ?: [] ).len() };
+			return { ok: true, why: "", id: left( summary.snapshot_id ?: "", 8 ), counts: counts, warnings: found.warnings, text: counts.settings & " files, " & counts.apps & " apps and packages, " & counts.plugins & " plugins, " & counts.keys & " passwords and keys" };
+		} finally {
+			contents.forget( found.notes );
+		}
+	}
+
+	/**
+	 * The summary restic prints last.
+	 *
+	 * @param output What restic printed, one JSON text per line.
+	 *
+	 * @return The summary, or an empty struct.
+	 */
+	private function lastOf( output ) {
+		var found = {};
+		for ( var line in listToArray( arguments.output & "", char( 10 ) ) )
+			if ( find( """summary""", line ) )
+				try {
+					found = jsonDeserialize( line );
+				} catch ( any e ) {
+					found = {};
+				}
+		return found;
+	}
+
+	/**
+	 * Saves the machine into one new file, which your passphrase opens.
+	 *
+	 * @param to The file typed (a relative name is under the folder you are in).
+	 * @param passphraseFile A file with the passphrase, or an empty string to ask for it.
+	 * @param machine The settings.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The result.
+	 */
+	private function saveToFile( to, passphraseFile, machine, yes, dry ) {
+		var file = left( arguments.to, 1 ) == "~" ? variables.environ.home() & mid( arguments.to, 2, len( arguments.to ) ) : expandPath( arguments.to );
+		if ( fileExists( file ) || directoryExists( file ) )
+			return fail( "precondition", file & " exists already" );
+		if ( !directoryExists( getDirectoryFromPath( file ) ) )
+			return fail( "precondition", "there is no folder " & getDirectoryFromPath( file ) );
+		if ( !arguments.yes || arguments.dry )
+			return plan( "save this machine into " & file, { "file": file }, arguments.dry, [ "  It has everything except your files. You choose a passphrase for it." ] );
+		var words = passphrase( arguments.passphraseFile, true );
+		var folder = variables.environ.state( "machine-file" );
+		variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
+		directoryCreate( folder, true, true );
+		try {
+			var where = { name: "file", target: { "type": "local", "path": folder }, isNew: true };
+			var environment = variables.places.environment( where, words );
+			var made = variables.data.restic( environment, [ "init" ], 300 );
+			if ( made.exitCode != 0 )
+				return fail( "failed", "could not make the file: " & variables.proc.why( made ) );
+			var answer = save( environment, arguments.machine.without );
+			if ( !answer.ok )
+				return fail( "failed", "the machine was not saved: " & answer.why );
+			var packed = variables.places.pack( folder, file );
+			if ( len( packed ) )
+				return fail( "failed", "could not write " & file & ": " & packed );
+			var lines = [ "Saved into " & file & ": " & answer.text & "." ];
+			for ( var warning in answer.warnings )
+				lines.append( warning );
+			lines.append( "On another computer: bxos backup machine restore --from=FILE" );
+			return say( "ok", { "file": file, "counts": answer.counts, "warnings": answer.warnings }, lines );
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
+		}
+	}
+
+	/**
+	 * Lists the saved machines of a place, for `backup machine list`.
+	 *
+	 * @param from A target name, a folder, a file, or an empty string for the place in the settings.
+	 * @param passphraseFile A file with the passphrase, for a place this computer has no password of.
+	 *
+	 * @return The result, with { place, backups: [ { id, time, epoch, computer } ] }.
+	 */
+	function list( from = "", passphraseFile = "" ) {
+		var missing = variables.data.needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		var opened = open( arguments.from, arguments.passphraseFile );
+		try {
+			var now = new bxos.util.Clock().nowEpoch();
+			var rows = [];
+			var lines = [];
+			for ( var row in variables.places.snapshots( opened.environment ) ) {
+				rows.append( { "id": row.id, "time": row.time, "epoch": row.epoch, "computer": row.computer } );
+				lines.append( row.id & "   " & replace( row.time, "T", " " ) & "   " & row.computer & "   " & variables.fmt.age( now - row.epoch ) );
+			}
+			return say( "ok", { "place": opened.place.name, "backups": rows }, lines.len() ? lines : [ "No machine is saved there yet: bxos backup machine now --yes" ] );
+		} finally {
+			close( opened );
+		}
+	}
+
+	/**
+	 * Opens a place to read from: with the password of the keyring when there is one, else with the passphrase.
+	 *
+	 * @param from A target name, a folder, a file, or an empty string for the place in the settings.
+	 * @param passphraseFile A file with the passphrase, or an empty string to ask for it when it is needed.
+	 *
+	 * @return { place, environment, folder }: folder is set for a file, and must be deleted with close(). Throws BxOS.Precondition when it does not open.
+	 */
+	function open( from, passphraseFile = "" ) {
+		var file = left( arguments.from, 1 ) == "~" ? variables.environ.home() & mid( arguments.from, 2, len( arguments.from ) ) : arguments.from;
+		var folder = "";
+		var where = {};
+		if ( len( file ) && fileExists( expandPath( file ) ) ) {
+			folder = variables.environ.state( "machine-restore/file" );
+			where = variables.places.unpack( expandPath( file ), folder );
+		} else
+			where = variables.places.resolve( arguments.from );
+		var opened = { place: where, environment: variables.places.environment( where ), folder: folder };
+		if ( !len( folder ) && len( opened.environment.RESTIC_PASSWORD ) && !len( arguments.passphraseFile ) ) {
+			var seen = variables.places.look( opened.environment );
+			if ( seen.state == "open" )
+				return opened;
+			if ( seen.state != "locked" )
+				preconditionError( seen.state == "empty" ? "there are no backups in " & where.name : "could not reach " & where.name & ": " & seen.why );
+		}
+		try {
+			opened.environment = variables.places.environment( where, passphrase( arguments.passphraseFile, false ) );
+			var tried = variables.places.look( opened.environment );
+			if ( tried.state == "locked" )
+				preconditionError( "that is not the passphrase of this backup" );
+			if ( tried.state != "open" )
+				preconditionError( tried.state == "empty" ? "there are no backups in " & where.name : "could not reach " & where.name & ": " & tried.why );
+		} catch ( any e ) {
+			close( opened );
+			rethrow;
+		}
+		return opened;
+	}
+
+	/**
+	 * Deletes what open() unpacked.
+	 *
+	 * @param opened The answer of open().
+	 *
+	 * @return Nothing.
+	 */
+	function close( opened ) {
+		if ( len( arguments.opened.folder ) )
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.opened.folder ], 60 );
+	}
+
+	/**
+	 * Shows or changes when the machine is saved, for `backup machine schedule`.
+	 *
+	 * @param value daily, weekly, off or status.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The result.
+	 */
+	function schedule( value = "status", yes = false, dry = false ) {
+		var machine = settings();
+		if ( arguments.value == "status" )
+			return say( "ok", { "schedule": machine.schedule }, [ "schedule: " & machine.schedule ] );
+		if ( arguments.value != "off" && !len( machine.place ) )
+			return fail( "precondition", "choose a place first: bxos backup machine setup --place=FOLDER|NAME" );
+		if ( arguments.value != "off" && !new bxos.models.scheduler.Scheduler( "", variables.runner ).isInstalled() )
+			return fail( "precondition", "the scheduler is not installed (bxos scheduler install --yes)" );
+		if ( !arguments.yes || arguments.dry )
+			return plan( arguments.value == "off" ? "stop saving this machine by itself" : "save this machine " & arguments.value, { "schedule": arguments.value }, arguments.dry );
+		machine.schedule = arguments.value;
+		write( machine );
+		setTask( arguments.value );
+		return say( "ok", { "schedule": arguments.value }, [ "schedule: " & arguments.value ] );
+	}
+
+	/**
+	 * Gives the scheduler its task, or pauses it.
+	 *
+	 * @param when daily, weekly or off.
+	 *
+	 * @return True when the scheduler will save by itself.
+	 */
+	private function setTask( when ) {
+		var scheduler = new bxos.models.scheduler.Scheduler( "", variables.runner );
+		if ( !scheduler.isInstalled() )
+			return false;
+		if ( arguments.when != "off" )
+			scheduler.upsert( scheduler.machineTask() );
+		scheduler.ensureBuiltin( "backup-machine", arguments.when != "off" );
+		return arguments.when != "off";
+	}
+}

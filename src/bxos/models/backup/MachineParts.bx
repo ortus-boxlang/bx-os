@@ -1,0 +1,141 @@
+/**
+ * What belongs to a backup of the whole machine: the parts, the files of each part, and what is never saved because it belongs to one computer.
+ * Only names and paths: nothing is read or changed here. Works with MachineContents (saves), MachineRestore (brings back) and BackupMachine (shows).
+ *   settings    the BxOS setup, the desktop and the apps that keep their settings in plain files
+ *   themes      the themes you added
+ *   wallpapers  the pictures in the BxOS library
+ *   keys        the passwords and keys BxOS keeps (bxos secrets)
+ *   apps        the list of installed apps and packages, not the programs themselves
+ *   plugins     the address, version and settings of each plugin; the code only of plugins you are writing
+ *   files       your own folders: saved by `bxos backup data`, to the same place
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * The parts in the order they are brought back: keys before apps, so a place that needs a key can be read, and plugins last, because they use everything else.
+	 *
+	 * @return An array of { id, label }.
+	 */
+	function all() {
+		return [ { id: "settings", label: "Settings" }, { id: "themes", label: "Themes" }, { id: "wallpapers", label: "Wallpapers" }, { id: "keys", label: "Passwords and keys" }, { id: "apps", label: "Apps and packages" }, { id: "plugins", label: "Plugins" } ];
+	}
+
+	/**
+	 * The name of a part for people.
+	 *
+	 * @param id The part's id.
+	 *
+	 * @return Its label, or the id when it is not known.
+	 */
+	function label( id ) {
+		if ( arguments.id == "files" )
+			return "Your files";
+		for ( var part in all() )
+			if ( part.id == arguments.id )
+				return part.label;
+		return arguments.id;
+	}
+
+	/**
+	 * The ids of the parts.
+	 *
+	 * @param withFiles True to add files at the end (default false).
+	 *
+	 * @return An array of ids.
+	 */
+	function ids( withFiles = false ) {
+		var found = [];
+		for ( var part in all() )
+			found.append( part.id );
+		if ( arguments.withFiles )
+			found.append( "files" );
+		return found;
+	}
+
+	/**
+	 * Reads a list of parts the user typed.
+	 *
+	 * @param text The ids with commas between them, for example plugins,themes.
+	 * @param option The name of the option, for the error text.
+	 *
+	 * @return The ids in the order of all(). Throws BxOS.Usage for an unknown part.
+	 */
+	function read( text, option ) {
+		var wanted = {};
+		var known = ids( true );
+		for ( var word in listToArray( arguments.text, "," ) ) {
+			var id = lCase( trim( word ) );
+			if ( !arrayFind( known, id ) )
+				usageError( "--" & arguments.option & " takes " & known.toList( ", " ) & "; not " & id );
+			wanted[ id ] = true;
+		}
+		return known.filter( function( id ) {
+			return structKeyExists( wanted, id );
+		} );
+	}
+
+	/**
+	 * Settings that are not in the list of the config snapshots, but that a new machine needs too.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function moreSettings() {
+		return [ ".config/autostart", ".config/environment.d", ".config/fontconfig", ".config/gtk-3.0", ".config/gtk-4.0", ".config/lazygit", ".config/rclone/rclone.conf", ".config/tmux", ".config/user-dirs.dirs", ".config/xremap", ".config/zed", ".config/zellij", ".config/Code/User/settings.json", ".config/Code/User/keybindings.json", ".config/Code/User/snippets", ".local/share/applications", ".local/state/bxos/clipboard-pins.json", ".bash_profile", ".profile", ".tmux.conf", ".zprofile", ".zshenv" ];
+	}
+
+	/**
+	 * The folders with themes you added.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function themes() {
+		return [ ".config/bxos/themes", ".config/omarchy/themes", ".local/share/omarchy/themes" ];
+	}
+
+	/**
+	 * The folder with the pictures.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function wallpapers() {
+		return [ ".local/share/bxos/wallpapers" ];
+	}
+
+	/**
+	 * The settings and the kept values of the plugins.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function plugins() {
+		return [ ".config/bxos/plugins", ".local/state/bxos/plugins/storage" ];
+	}
+
+	/**
+	 * Files inside the settings that describe this computer and nothing else: its screens. They are never saved.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function ofThisComputer() {
+		return [ ".config/bxos/display.json", ".config/bxos/theme/monitors.lua", ".config/hypr/monitors.conf", ".config/hypr/monitors.lua" ];
+	}
+
+	/**
+	 * What is never saved, for people.
+	 *
+	 * @return An array of texts.
+	 */
+	function never() {
+		return [ "screens", "disks", "drivers", "fingerprints and your face" ];
+	}
+
+	/**
+	 * Tells whether a package belongs to the hardware or the start of one computer, so another one must not get it from a backup.
+	 *
+	 * @param name The package name.
+	 *
+	 * @return True for drivers, processor updates, kernels, their headers and boot loaders.
+	 */
+	function isHardware( name ) {
+		return reFind( "^(linux|linux-.*|.*-ucode|nvidia.*|lib32-nvidia.*|opencl-nvidia.*|xf86-video-.*|vulkan-(radeon|intel|nouveau|asahi)|lib32-vulkan-.*|intel-media-driver|libva-.*driver.*|broadcom-wl.*|sof-firmware|grub|grub-.*|limine|limine-.*|refind|systemd-boot.*|efibootmgr|mkinitcpio|dracut|cachyos-.*-settings|kernel-.*|xserver-xorg-video-.*|firmware-.*|shim-signed)$", arguments.name ) > 0;
+	}
+}

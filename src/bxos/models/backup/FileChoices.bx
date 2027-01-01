@@ -1,0 +1,378 @@
+/**
+ * Which of your folders and files are saved: the logic of `bxos backup data folders`, `tick` and `untick`, and the data a screen needs to show them.
+ * A ticked folder is saved with everything in it, also what you add later. Something unticked inside it is the only thing left out. A ticked file is saved alone.
+ * Settings: data.include and data.left_out in ~/.config/bxos/backup.json. data.exclude has the names that are skipped everywhere (caches, node_modules).
+ * Works with BackupData.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.fmt = new bxos.util.Fmt();
+		variables.home = new bxos.util.Env().home();
+		return this;
+	}
+
+	// ---- paths ----
+	/**
+	 * Turns what the user typed into a path under the home folder.
+	 *
+	 * @param path ~/Documents, Documents or /home/me/Documents; empty for the home folder itself.
+	 *
+	 * @return The path without the home folder; empty for the home folder. Throws BxOS.Usage for a path outside it.
+	 */
+	function under( path ) {
+		var text = reReplace( arguments.path, "/+$", "" );
+		if ( text == "~" || text == variables.home || !len( text ) )
+			return "";
+		if ( left( text, 2 ) == "~/" )
+			text = mid( text, 3, len( text ) );
+		else if ( left( text, len( variables.home ) + 1 ) == variables.home & "/" )
+			text = mid( text, len( variables.home ) + 2, len( text ) );
+		if ( left( text, 1 ) == "/" || arrayFind( listToArray( text, "/" ), ".." ) || find( char( 10 ), text ) )
+			usageError( "a folder or file in your home folder is needed" );
+		return reReplace( text, "^\./", "" );
+	}
+
+	/**
+	 * Tells whether a path is another one or inside it.
+	 *
+	 * @param path The path.
+	 * @param outer The folder.
+	 *
+	 * @return True when it is.
+	 */
+	private function isIn( path, outer ) {
+		return compare( arguments.path, arguments.outer ) == 0 || !len( arguments.outer ) || compare( left( arguments.path, len( arguments.outer ) + 1 ), arguments.outer & "/" ) == 0;
+	}
+
+	/**
+	 * The saved lists as paths under the home folder.
+	 *
+	 * @param settings The settings (BackupData.readAll()).
+	 *
+	 * @return { include, left }. A folder outside your home is not in include, but it stays in the settings.
+	 */
+	private function lists( settings ) {
+		var found = { include: [], left: arguments.settings.data.left_out };
+		for ( var one in arguments.settings.data.include ) {
+			var path = one;
+			if ( left( path, len( variables.home ) + 1 ) == variables.home & "/" )
+				path = mid( path, len( variables.home ) + 2, len( path ) );
+			if ( left( path, 1 ) != "/" )
+				found.include.append( path );
+		}
+		return found;
+	}
+
+	/**
+	 * Tells how much of a folder or file is saved.
+	 *
+	 * @param path The path under your home.
+	 * @param chosen The answer of lists().
+	 *
+	 * @return all, some or none.
+	 */
+	function stateOf( path, chosen ) {
+		var covered = false;
+		var inside = false;
+		for ( var one in arguments.chosen.include ) {
+			covered = covered || isIn( arguments.path, one );
+			inside = inside || isIn( one, arguments.path );
+		}
+		if ( !covered )
+			return inside ? "some" : "none";
+		for ( var out in arguments.chosen.left ) {
+			if ( isIn( arguments.path, out ) )
+				return "none";
+			if ( isIn( out, arguments.path ) )
+				return "some";
+		}
+		return "all";
+	}
+
+	// ---- choosing ----
+	/**
+	 * Ticks or unticks folders and files, for `backup data tick` and `untick`.
+	 *
+	 * @param paths The paths the user typed.
+	 * @param isOn True to save them, false to leave them out.
+	 *
+	 * @return The result, with the lists as they are now.
+	 */
+	function choose( paths, isOn ) {
+		var wanted = [];
+		for ( var typed in arguments.paths ) {
+			var path = under( typed );
+			if ( !len( path ) )
+				usageError( "choose a folder or a file, not your whole home folder" );
+			if ( arguments.isOn && !fileExists( variables.home & "/" & path ) && !directoryExists( variables.home & "/" & path ) )
+				preconditionError( "there is no ~/" & path );
+			wanted.append( path );
+		}
+		var settings = variables.data.readAll();
+		var chosen = lists( settings );
+		for ( var one in wanted )
+			chosen = arguments.isOn ? tick( one, chosen ) : untick( one, chosen );
+		// folders outside your home were not in the list, so they are put back
+		var include = chosen.include;
+		for ( var old in settings.data.include )
+			if ( left( old, 1 ) == "/" && left( old, len( variables.home ) + 1 ) != variables.home & "/" )
+				include.append( old );
+		settings.data.include = include;
+		settings.data.left_out = chosen.left;
+		variables.data.writeAll( settings );
+		var lines = [];
+		for ( var shown in wanted )
+			lines.append( "~/" & shown & ( arguments.isOn ? " is saved." : " is not saved." ) );
+		return say( "ok", { "include": include, "left_out": chosen.left }, lines );
+	}
+
+	/**
+	 * The lists without the entries at or inside a path.
+	 *
+	 * @param list The list.
+	 * @param path The path.
+	 *
+	 * @return A new list.
+	 */
+	private function without( list, path ) {
+		return arguments.list.filter( function( one ) {
+			return !isIn( one, path );
+		} );
+	}
+
+	/**
+	 * Ticks one path.
+	 *
+	 * @param path The path under your home.
+	 * @param chosen The answer of lists().
+	 *
+	 * @return The new lists.
+	 */
+	private function tick( path, chosen ) {
+		if ( stateOf( arguments.path, arguments.chosen ) == "all" )
+			return arguments.chosen;
+		var next = { include: without( arguments.chosen.include, arguments.path ), left: without( arguments.chosen.left, arguments.path ) };
+		for ( var out in arguments.chosen.left )
+			if ( compare( out, arguments.path ) != 0 && isIn( arguments.path, out ) )
+				next.left = openUp( out, arguments.path, next.left );
+		if ( stateOf( arguments.path, next ) != "all" )
+			next.include.append( arguments.path );
+		return next;
+	}
+
+	/**
+	 * Saves one thing inside a folder that is left out: instead of the folder, everything next to that thing is left out. restic cannot bring back something
+	 * from inside a folder it skips.
+	 *
+	 * @param out The folder that is left out.
+	 * @param path The path inside it that is ticked.
+	 * @param list The list of what is left out.
+	 *
+	 * @return The new list.
+	 */
+	private function openUp( out, path, list ) {
+		var next = arguments.list.filter( function( one ) {
+			return compare( one, out ) != 0;
+		} );
+		var level = arguments.out;
+		while ( compare( level, arguments.path ) != 0 ) {
+			var step = level & "/" & listFirst( mid( arguments.path, len( level ) + 2, len( arguments.path ) ), "/" );
+			for ( var row in read( level ) )
+				if ( compare( level & "/" & row.name, step ) != 0 )
+					next.append( level & "/" & row.name );
+			level = step;
+		}
+		return next;
+	}
+
+	/**
+	 * Unticks one path.
+	 *
+	 * @param path The path under your home.
+	 * @param chosen The answer of lists().
+	 *
+	 * @return The new lists.
+	 */
+	private function untick( path, chosen ) {
+		var next = { include: without( arguments.chosen.include, arguments.path ), left: without( arguments.chosen.left, arguments.path ) };
+		if ( stateOf( arguments.path, next ) != "none" )
+			next.left.append( arguments.path );
+		return next;
+	}
+
+	// ---- showing ----
+	/**
+	 * Reads the names in a folder.
+	 *
+	 * @param path The path under your home; empty for the home folder.
+	 *
+	 * @return An array of { name, type (folder, file or link), size }.
+	 */
+	private function read( path ) {
+		var run = variables.proc.exec( [ "find", variables.home & ( len( arguments.path ) ? "/" & arguments.path : "" ), "-mindepth", "1", "-maxdepth", "1", "-printf", "%y %s %f/" ], 60 );
+		var rows = [];
+		for ( var line in listToArray( run.output & "", "/" ) ) {
+			var kind = listFirst( line, " " );
+			var rest = mid( line, len( kind ) + 2, len( line ) );
+			var size = listFirst( rest, " " );
+			if ( arrayFind( [ "d", "f", "l" ], kind ) )
+				rows.append( { name: mid( rest, len( size ) + 2, len( rest ) ), type: kind == "d" ? "folder" : ( kind == "l" ? "link" : "file" ), size: val( size ) } );
+		}
+		return rows;
+	}
+
+	/**
+	 * Tells whether a name is skipped wherever it is.
+	 *
+	 * @param name The name.
+	 * @param patterns data.exclude.
+	 *
+	 * @return True when one of the patterns means it.
+	 */
+	private function isSkipped( name, patterns ) {
+		for ( var pattern in arguments.patterns )
+			if ( compare( pattern, arguments.name ) == 0 || ( left( pattern, 1 ) == "*" && len( pattern ) > 1 && right( arguments.name, len( pattern ) - 1 ) == mid( pattern, 2, len( pattern ) ) ) )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Shows a folder with what is saved of it, for `backup data folders`.
+	 *
+	 * @param path The folder; empty for the home folder.
+	 * @param options { hidden: show names that start with a dot, files: in the home folder, show its loose files instead of its folders, search: only names
+	 *   with this text, limit: how many at most, sizes: also measure the folders, which can take a while }.
+	 *
+	 * @return The result, with { path, parent, entries: [ { name, path, label, type, size, state, hidden, skipped } ], total, hidden_count, hidden_ticked, loose,
+	 *   saved_size, free }. state is all, some or none; a size is -1 when it was not measured.
+	 */
+	function show( path, options ) {
+		var folder = under( arguments.path );
+		if ( !directoryExists( variables.home & ( len( folder ) ? "/" & folder : "" ) ) )
+			preconditionError( "there is no folder ~/" & folder );
+		var settings = variables.data.readAll();
+		var chosen = lists( settings );
+		var isHome = !len( folder );
+		var entries = [];
+		var loose = { "count": 0, "size": 0, "ticked": 0 };
+		var hiddenCount = 0;
+		var hiddenTicked = 0;
+		for ( var row in read( folder ) ) {
+			var full = isHome ? row.name : folder & "/" & row.name;
+			var entry = { "name": row.name, "path": full, "label": isHome && row.name == ".ssh" ? "SSH keys" : row.name, "type": row.type, "size": row.type == "folder" ? -1 : row.size, "state": stateOf( full, chosen ), "hidden": left( row.name, 1 ) == ".", "skipped": isSkipped( row.name, settings.data.exclude ) };
+			if ( isHome && row.type != "folder" ) {
+				loose.count++;
+				loose.size += row.size;
+				if ( entry.state == "all" )
+					loose.ticked++;
+			}
+			if ( isHome && ( row.type == "folder" ) == arguments.options.files )
+				continue;
+			// SSH keys always have a row, because losing them locks you out
+			if ( entry.hidden && entry.label == entry.name ) {
+				hiddenCount++;
+				if ( entry.state != "none" )
+					hiddenTicked++;
+				if ( !arguments.options.hidden )
+					continue;
+			}
+			if ( len( arguments.options.search ) && !findNoCase( arguments.options.search, entry.label ) )
+				continue;
+			entries.append( entry );
+		}
+		arraySort( entries, function( a, b ) {
+			if ( ( a.type == "folder" ) != ( b.type == "folder" ) )
+				return a.type == "folder" ? -1 : 1;
+			return compareNoCase( a.label, b.label );
+		} );
+		var total = entries.len();
+		if ( total > arguments.options.limit )
+			entries = entries.slice( 1, arguments.options.limit );
+		var facts = { "path": folder, "parent": isHome ? "" : ( listLen( folder, "/" ) > 1 ? left( folder, len( folder ) - len( listLast( folder, "/" ) ) - 1 ) : "" ), "entries": entries, "total": total, "hidden_count": hiddenCount, "hidden_ticked": hiddenTicked, "saved_size": -1, "free": -1 };
+		if ( isHome )
+			facts.loose = loose;
+		if ( arguments.options.sizes )
+			measure( facts, settings );
+		return say( "ok", facts, linesOf( facts, arguments.options ) );
+	}
+
+	/**
+	 * Measures the folders that are shown, everything that is saved, and the free space of the place.
+	 *
+	 * @param facts The data of show(); its sizes are filled in. What takes too long stays -1.
+	 * @param settings The settings.
+	 *
+	 * @return Nothing.
+	 */
+	private function measure( facts, settings ) {
+		var argv = [ "du", "-s", "-B1", "--" ];
+		var rows = {};
+		for ( var entry in arguments.facts.entries )
+			if ( entry.type == "folder" ) {
+				argv.append( variables.home & "/" & entry.path );
+				rows[ entry.path ] = entry;
+			}
+		if ( argv.len() > 4 )
+			for ( var line in listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) ) ) {
+				var path = mid( listRest( line, char( 9 ) ), len( variables.home ) + 2, len( line ) );
+				if ( structKeyExists( rows, path ) )
+					rows[ path ].size = val( listFirst( line, char( 9 ) ) );
+			}
+		var all = [ "du", "-s", "-c", "-B1" ];
+		for ( var pattern in arguments.settings.data.exclude )
+			all.append( "--exclude=" & pattern );
+		for ( var out in arguments.settings.data.left_out )
+			all.append( "--exclude=" & variables.data.patternOf( variables.home & "/" & out ) );
+		all.append( "--" );
+		for ( var source in variables.data.sources( arguments.settings ) )
+			all.append( source );
+		if ( all[ all.len() ] != "--" ) {
+			var last = listLast( trim( variables.proc.exec( all, 120 ).output & "" ), char( 10 ) );
+			if ( reFind( "^[0-9]+\s+total$", last ) )
+				arguments.facts.saved_size = val( last );
+		} else
+			arguments.facts.saved_size = 0;
+		var place = ( arguments.settings.machine ?: {} ).place ?: arguments.settings.data.default;
+		if ( len( place ) && structKeyExists( arguments.settings.targets, place ) && arrayFind( [ "local", "nas" ], arguments.settings.targets[ place ].type ) ) {
+			var folder = getDirectoryFromPath( variables.data.repositoryOf( place, arguments.settings.targets[ place ] ) );
+			var free = variables.proc.exec( [ "df", "-B1", "--output=avail", folder ], 15 );
+			if ( free.exitCode == 0 )
+				arguments.facts.free = val( trim( listLast( trim( free.output ), char( 10 ) ) ) );
+		}
+	}
+
+	/**
+	 * The folder for people.
+	 *
+	 * @param facts The data of show().
+	 * @param options The options of show().
+	 *
+	 * @return An array of lines.
+	 */
+	private function linesOf( facts, options ) {
+		var lines = [ "~/" & arguments.facts.path ];
+		var signs = { all: "[x]", some: "[-]", none: "[ ]" };
+		for ( var entry in arguments.facts.entries )
+			lines.append( "  " & ( entry.skipped ? " . " : signs[ entry.state ] ) & " " & entry.label & ( entry.type == "folder" ? "/" : "" ) & ( entry.size >= 0 ? "   " & variables.fmt.bytes( entry.size ) : "" ) & ( entry.skipped ? "   (always skipped)" : "" ) );
+		if ( arguments.facts.total > arguments.facts.entries.len() )
+			lines.append( "  and " & ( arguments.facts.total - arguments.facts.entries.len() ) & " more: add --search=TEXT or --limit=N" );
+		if ( structKeyExists( arguments.facts, "loose" ) && arguments.facts.loose.count && !arguments.options.files )
+			lines.append( "  Files in your home folder: " & arguments.facts.loose.count & ", " & arguments.facts.loose.ticked & " saved (--files)" );
+		if ( arguments.facts.hidden_count && !arguments.options.hidden )
+			lines.append( "  Hidden: " & arguments.facts.hidden_count & ", " & arguments.facts.hidden_ticked & " saved (--hidden)" );
+		if ( arguments.facts.saved_size >= 0 )
+			lines.append( "Saved in all: " & variables.fmt.bytes( arguments.facts.saved_size ) & ( arguments.facts.free >= 0 ? ", free in the place: " & variables.fmt.bytes( arguments.facts.free ) : "" ) );
+		lines.append( "Change it: bxos backup data tick PATH, bxos backup data untick PATH" );
+		return lines;
+	}
+}

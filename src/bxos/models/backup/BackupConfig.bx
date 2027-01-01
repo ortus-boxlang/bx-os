@@ -11,6 +11,7 @@
  * A snapshot is one tar.gz in ~/.local/share/bxos/backups/config/ with a small JSON beside it:
  *   files/...        your files, as paths under your home (the default list below, plus the ones you add)
  *   packages.txt     the packages you installed on purpose (pacman -Qqe); foreign.txt are the AUR and local ones (pacman -Qqm)
+ *   desktop.dconf    the settings of GTK apps, when dconf is there
  *   secrets.bxs      only with --with-secrets: `bxos secrets export`, encrypted with a passphrase you type
  * Secrets, SSH keys and the keyring are never in a snapshot unless you ask for the encrypted secrets bundle. `.git` folders are skipped.
  * Never prints or exits: each method that backs a command returns a result (a "say" or a "fail") for the command to print.
@@ -233,16 +234,21 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param reason The label stored with it (default manual).
 	 * @param withSecrets True to include the encrypted secrets export (asks for a passphrase).
+	 * @param more Files under your home that are in this one snapshot only, for example what a restore is about to replace (default none).
 	 *
 	 * @return A struct { code: 0, id, meta } or { code: 6, error }.
 	 */
-	function take( reason, withSecrets ) {
+	function take( reason, withSecrets, more = [] ) {
 		var id = stamp();
 		id = nextId( id );
 		var work = getTempDirectory() & "/bxos-bk-" & createUUID();
 		var files = work & "/files";
 		directoryCreate( files, true, true );
-		var paths = trackedPaths().filter( function( p ) {
+		var wanted = trackedPaths();
+		for ( var one in arguments.more )
+			if ( !arrayFind( wanted, one ) )
+				wanted.append( one );
+		var paths = wanted.filter( function( p ) {
 			return fileExists( variables.environ.home() & "/" & p ) || directoryExists( variables.environ.home() & "/" & p );
 		} );
 		if ( paths.len() ) {
@@ -259,6 +265,11 @@ class extends="bxos.core.BaseModel" {
 		var foreign = variables.pacman.foreign();
 		fileWrite( work & "/packages.txt", explicit.len() ? explicit.toList( char( 10 ) ) & char( 10 ) : "" );
 		fileWrite( work & "/foreign.txt", foreign.len() ? foreign.toList( char( 10 ) ) & char( 10 ) : "" );
+		if ( variables.proc.has( "dconf" ) ) {
+			var desktop = variables.proc.exec( [ "dconf", "dump", "/" ], 30 );
+			if ( desktop.exitCode == 0 && len( trim( desktop.output ) ) )
+				fileWrite( work & "/desktop.dconf", desktop.output );
+		}
 		var hasSecrets = false;
 		if ( arguments.withSecrets ) {
 			var secretsRun = variables.proc.exec( [ variables.environ.self(), "secrets", "export", work & "/secrets.bxs", "--yes" ], 300 );
@@ -537,6 +548,9 @@ class extends="bxos.core.BaseModel" {
 			if ( copy.exitCode == 0 )
 				restored.append( t2.file );
 		}
+		// the settings of GTK apps are not a file you can copy. With --only the user asked for one path
+		if ( !len( onlyPath ) && fileExists( directory & "/desktop.dconf" ) && variables.proc.has( "dconf" ) )
+			variables.proc.exec( [ "sh", "-c", "dconf load / < ""$1""", "sh", directory & "/desktop.dconf" ], 30 );
 		variables.proc.exec( [ "rm", "-rf", directory ], 30 );
 		var resultLines = [ "Restored " & restored.len() & " of " & todo.len() & " files. The state before is snapshot " & safety.id & "." ];
 		if ( wantPackages && missingPackages.len() ) {

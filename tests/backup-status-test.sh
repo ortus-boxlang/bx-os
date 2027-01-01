@@ -38,10 +38,10 @@ run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tm
 code() { set +e; run "$@" >/dev/null 2>&1 < /dev/null; local c=$?; set -e; echo "$c"; }
 row() { jq -c --arg id "$1" '.data.rows[] | select(.id == $id)'; }   # one row of the JSON on stdin
 
-# ---- nothing is set up: three rows, nothing to judge ----
+# ---- nothing is set up: four rows, nothing to judge ----
 [[ "$(code "$binary" backup status)" == 0 ]] || fail 'status exits 0'
 [[ "$(code "$binary" backup status extra)" == 2 ]] || fail 'status takes no words'
-run "$binary" backup status --json | jq -e '(.data.rows | map(.id)) == ["config","system","data"] and .data.health == "none" and .data.warn_count == 0' >/dev/null || fail "empty: $(run "$binary" backup status --json)"
+run "$binary" backup status --json | jq -e '(.data.rows | map(.id)) == ["machine","config","system","data"] and .data.health == "none" and .data.warn_count == 0' >/dev/null || fail "empty: $(run "$binary" backup status --json)"
 run "$binary" backup status --json | row system | jq -e '.health == "none" and .configured == false and .action == [] and (.note | test("snapshot tool"))' >/dev/null || fail 'system without a tool'
 run "$binary" backup status --json | row data | jq -e '.health == "none" and .configured == false and .action == [] and (.note | test("backup place"))' >/dev/null || fail 'data without a target'
 run "$binary" backup status --json | row config | jq -e '.health == "none" and .count == 0 and .action == ["backup","config","now"] and .next == "before the next update"' >/dev/null || fail 'config without a snapshot'
@@ -91,9 +91,10 @@ NOWE=$(( NOW + 121 )) run "$binary" backup status --json | row data | jq -e '.he
 touch "$FAKEDIR/failed-bxos-backup.service"
 run "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("scheduled backup failed"))' >/dev/null || fail 'a failed timer service warns'
 rm "$FAKEDIR/failed-bxos-backup.service"
-# without restic
+# without restic, also when this computer has the real one
 mv "$tmp/bin/restic" "$tmp/restic.off"
-run env PATH="$tmp/bin:/usr/bin:/bin" "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("restic"))' >/dev/null || fail 'no restic warns'
+mkdir "$tmp/system"; ln -s /usr/bin/* "$tmp/system/"; rm -f "$tmp/system/restic"
+run env PATH="$tmp/bin:$tmp/system" "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("restic"))' >/dev/null || fail 'no restic warns'
 mv "$tmp/restic.off" "$tmp/bin/restic"
 # the worst row is the overall health
 NOWE=$(( NOW + 40 * 86400 )) run "$binary" backup status --json | jq -e '.data.health == "warn" and .data.warn_count >= 2' >/dev/null || fail 'overall health is the worst row'

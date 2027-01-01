@@ -1,0 +1,334 @@
+/**
+ * A place that holds backups of whole machines: opening it with the password BxOS keeps or with your passphrase, and reading what is in it.
+ * A place is one of the backup targets (`bxos backup data targets`), a folder, or one file made with `bxos backup machine now --to=FILE`.
+ * It is a restic repository with two keys: a generated password that stays in the keyring for the daily save, and your passphrase, which opens it on any computer.
+ * Your passphrase is never stored. Works with BackupData (targets and restic), BackupMachine and MachineRestore.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The tag of a snapshot of a whole machine.
+	 *
+	 * @return The tag.
+	 */
+	function tag() {
+		return "bxos-machine";
+	}
+
+	/**
+	 * Finds the place the user means.
+	 *
+	 * @param text The name of a target, a folder, or an empty string for the one in the settings.
+	 *
+	 * @return { name, target, isNew }: isNew is true for a folder that is not a target yet. Throws BxOS.Precondition when there is none.
+	 */
+	function resolve( text ) {
+		var settings = variables.data.readAll();
+		var wanted = trim( arguments.text );
+		if ( !len( wanted ) )
+			wanted = ( settings.machine ?: {} ).place ?: "";
+		if ( left( wanted, 1 ) == "~" )
+			wanted = variables.environ.home() & mid( wanted, 2, len( wanted ) );
+		if ( left( wanted, 1 ) != "/" ) {
+			var picked = variables.data.pickTarget( settings, wanted );
+			if ( structKeyExists( picked, "error" ) )
+				preconditionError( len( wanted ) ? picked.error : "choose a place: --place=FOLDER, or the name of one from bxos backup data targets" );
+			return { name: picked.name, target: picked.target, isNew: false };
+		}
+		if ( find( "/../", wanted & "/" ) || find( char( 10 ), wanted ) )
+			usageError( "a folder without .. is needed" );
+		if ( !directoryExists( wanted ) )
+			preconditionError( "there is no folder " & wanted & ". Is the disk connected?" );
+		wanted = reReplace( wanted, "/+$", "" );
+		var path = isRepository( wanted ) ? wanted : wanted & "/bxos-backup";
+		for ( var known in structKeyArray( settings.targets ) )
+			if ( settings.targets[ known ].type == "local" && ( settings.targets[ known ].path ?: "" ) == path )
+				return { name: known, target: settings.targets[ known ], isNew: false };
+		return { name: newName( listLast( wanted, "/" ), settings.targets ), target: { "type": "local", "path": path }, isNew: true };
+	}
+
+	/**
+	 * Tells whether a folder is a restic repository itself.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return True when it has the files of one.
+	 */
+	private function isRepository( folder ) {
+		return fileExists( arguments.folder & "/config" ) && directoryExists( arguments.folder & "/keys" ) && directoryExists( arguments.folder & "/snapshots" );
+	}
+
+	/**
+	 * A target name made from the name of a folder.
+	 *
+	 * @param text The folder's name.
+	 * @param targets The targets there are.
+	 *
+	 * @return A name that is free.
+	 */
+	private function newName( text, targets ) {
+		var base = left( reReplace( reReplace( lCase( arguments.text ), "[^a-z0-9]+", "-", "all" ), "^[^a-z]+|-+$", "", "all" ), 24 );
+		if ( !len( base ) )
+			base = "disk";
+		var name = base;
+		var n = 2;
+		while ( structKeyExists( arguments.targets, name ) ) {
+			name = base & "-" & n;
+			n++;
+		}
+		return name;
+	}
+
+	/**
+	 * Writes a new folder into the targets, so the daily save can use it.
+	 *
+	 * @param place The answer of resolve().
+	 *
+	 * @return Nothing.
+	 */
+	function remember( place ) {
+		if ( !arguments.place.isNew )
+			return;
+		var settings = variables.data.readAll();
+		settings.targets[ arguments.place.name ] = arguments.place.target;
+		if ( !len( settings.data.default ) )
+			settings.data.default = arguments.place.name;
+		variables.data.writeAll( settings );
+	}
+
+	/**
+	 * What restic needs to read a place.
+	 *
+	 * @param place The answer of resolve() or unpack().
+	 * @param passphrase The passphrase; empty to use the password in the keyring.
+	 *
+	 * @return The environment. Throws BxOS.Precondition when a NAS share is not connected.
+	 */
+	function environment( place, passphrase = "" ) {
+		var found = variables.data.envFor( arguments.place.name, arguments.place.target );
+		if ( structKeyExists( found, "__unmounted" ) )
+			preconditionError( "the NAS share is not connected (bxos nas mount " & arguments.place.target.nas & " " & arguments.place.target.share & " --yes)" );
+		if ( len( arguments.passphrase ) )
+			found.RESTIC_PASSWORD = arguments.passphrase;
+		// one line of progress a minute, or a long save answers with megabytes of text
+		found.RESTIC_PROGRESS_FPS = "0.016";
+		return found;
+	}
+
+	/**
+	 * Tries to open a place.
+	 *
+	 * @param environment The answer of environment().
+	 *
+	 * @return { state, why }: open, locked (another password), empty (nothing there yet) or unreachable.
+	 */
+	function look( environment ) {
+		if ( !len( arguments.environment.RESTIC_PASSWORD ) )
+			return { state: "locked", why: "no password is stored for it" };
+		var run = variables.data.restic( arguments.environment, [ "cat", "config" ], 120 );
+		if ( run.exitCode == 0 )
+			return { state: "open", why: "" };
+		var text = trim( run.output & "" );
+		if ( run.exitCode == 12 || findNoCase( "wrong password", text ) )
+			return { state: "locked", why: "another password opens it" };
+		if ( run.exitCode == 10 || findNoCase( "Is there a repository at", text ) || findNoCase( "repository does not exist", text ) )
+			return { state: "empty", why: listFirst( text, char( 10 ) ) };
+		return { state: "unreachable", why: variables.proc.why( run ) };
+	}
+
+	/**
+	 * Adds a key to an open place.
+	 *
+	 * @param environment The environment that opens it.
+	 * @param password The new password or passphrase. It goes through standard input, never on a command line.
+	 * @param isPassphrase True for your passphrase, false for the password in the keyring.
+	 *
+	 * @return An empty string, or why it failed.
+	 */
+	function addKey( environment, password, isPassphrase ) {
+		var run = variables.data.restic( arguments.environment, [ "key", "add", "--host", arguments.isPassphrase ? passphraseLabel() : "bxos", "--new-password-file", "/dev/stdin" ], 300, arguments.password & char( 10 ) );
+		return run.exitCode == 0 ? "" : variables.proc.why( run );
+	}
+
+	/**
+	 * Takes away every older passphrase of a place, so a changed one stops working.
+	 *
+	 * @param environment The environment that opens it with the password of the keyring.
+	 * @param passphrase The passphrase that stays.
+	 *
+	 * @return An empty string, or why it failed.
+	 */
+	function removeOldPassphrases( environment, passphrase ) {
+		var now = duplicate( arguments.environment );
+		now.RESTIC_PASSWORD = arguments.passphrase;
+		for ( var key in readList( variables.data.restic( now, [ "key", "list", "--json" ], 120 ) ) )
+			if ( ( key.hostName ?: "" ) == passphraseLabel() && !( key.current ?: false ) ) {
+				var run = variables.data.restic( now, [ "key", "remove", key.id ], 120 );
+				if ( run.exitCode != 0 )
+					return variables.proc.why( run );
+			}
+		return "";
+	}
+
+	/**
+	 * The label of the key that is a passphrase.
+	 *
+	 * @return The label.
+	 */
+	private function passphraseLabel() {
+		return "bxos-passphrase";
+	}
+
+	/**
+	 * Reads a list from an answer of restic.
+	 *
+	 * @param run The result.
+	 *
+	 * @return The array, or an empty one.
+	 */
+	private function readList( run ) {
+		var start = find( "[", arguments.run.output & "" );
+		if ( arguments.run.exitCode != 0 || !start )
+			return [];
+		try {
+			var list = jsonDeserialize( mid( arguments.run.output, start, len( arguments.run.output ) ) );
+			return isArray( list ) ? list : [];
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	/**
+	 * The saved machines in a place, newest first.
+	 *
+	 * @param environment The environment that opens it.
+	 * @param tag Which snapshots: bxos-machine, or bxos for the ones of your files.
+	 *
+	 * @return An array of { id, time, epoch, computer, paths, notes }: notes is the folder of the notes in it, paths what was saved.
+	 */
+	function snapshots( environment, tag = "bxos-machine" ) {
+		var run = variables.data.restic( arguments.environment, [ "snapshots", "--tag", arguments.tag, "--json" ], 300 );
+		if ( run.exitCode != 0 )
+			preconditionError( "could not read the place: " & variables.proc.why( run ) );
+		var clock = new bxos.util.Clock();
+		var notesName = new bxos.models.backup.MachineContents().notesName();
+		var rows = [];
+		for ( var one in readList( run ) ) {
+			var time = left( one.time ?: "", 19 );
+			var row = { "id": left( one.id, 8 ), "time": time, "epoch": clock.epoch( time ), "computer": one.hostname ?: "", "paths": one.paths ?: [], "notes": "" };
+			for ( var path in row.paths )
+				if ( listLast( path, "/" ) == notesName )
+					row.notes = path;
+			rows.append( row );
+		}
+		arraySort( rows, function( a, b ) {
+			return b.epoch - a.epoch;
+		} );
+		return rows;
+	}
+
+	/**
+	 * Chooses one of the saved machines.
+	 *
+	 * @param rows The answer of snapshots().
+	 * @param id Its id, or an empty string or latest for the newest one.
+	 *
+	 * @return The row. Throws BxOS.Precondition when it is not there.
+	 */
+	function choose( rows, id ) {
+		if ( !arguments.rows.len() )
+			preconditionError( "no machine is saved there yet" );
+		if ( !len( arguments.id ) || arguments.id == "latest" )
+			return arguments.rows[ 1 ];
+		if ( !reFind( "^[a-f0-9]{4,64}$", arguments.id ) )
+			usageError( "ID is from bxos backup machine list" );
+		for ( var row in arguments.rows )
+			if ( left( row.id, min( 8, len( arguments.id ) ) ) == left( arguments.id, 8 ) )
+				return row;
+		preconditionError( "there is no backup " & arguments.id & " (bxos backup machine list)" );
+	}
+
+	/**
+	 * Reads one of the notes of a saved machine, without writing it to the disk.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The row of snapshots().
+	 * @param name The file, for example machine.json.
+	 *
+	 * @return Its text, or an empty string when it is not there.
+	 */
+	function note( environment, row, name ) {
+		if ( !len( arguments.row.notes ) )
+			return "";
+		var run = variables.data.restic( arguments.environment, [ "--quiet", "dump", arguments.row.id, arguments.row.notes & "/" & arguments.name ], 300 );
+		return run.exitCode == 0 ? run.output : "";
+	}
+
+	/**
+	 * Reads what a saved machine is.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The row of snapshots().
+	 *
+	 * @return The content of machine.json. Throws BxOS.Precondition when it cannot be read or a newer BxOS made it.
+	 */
+	function about( environment, row ) {
+		var found = {};
+		try {
+			found = jsonDeserialize( note( arguments.environment, arguments.row, "machine.json" ) );
+		} catch ( any e ) {
+			preconditionError( "the backup " & arguments.row.id & " cannot be read" );
+		}
+		if ( !isStruct( found ) || !reFind( "^/[^" & char( 10 ) & "]+$", found.home ?: "" ) )
+			preconditionError( "the backup " & arguments.row.id & " cannot be read" );
+		if ( val( found.format ?: 0 ) > 1 )
+			preconditionError( "a newer BxOS made this backup. Update BxOS first: bxos update apply" );
+		return found;
+	}
+
+	/**
+	 * Opens the single file of a backup in a folder of its own. The folder holds only encrypted data.
+	 *
+	 * @param file The file.
+	 * @param folder The new folder. It is emptied first.
+	 *
+	 * @return A place for environment(), which needs the passphrase.
+	 */
+	function unpack( file, folder ) {
+		variables.proc.exec( [ "rm", "-rf", "--", arguments.folder ], 60 );
+		directoryCreate( arguments.folder, true, true );
+		var run = variables.proc.exec( [ "tar", "-xf", arguments.file, "-C", arguments.folder, "--no-same-owner" ], 3600 );
+		if ( run.exitCode != 0 || !isRepository( arguments.folder ) ) {
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.folder ], 60 );
+			preconditionError( arguments.file & " is not a backup of a machine" );
+		}
+		return { name: "file", target: { "type": "local", "path": arguments.folder }, isNew: true };
+	}
+
+	/**
+	 * Packs a place in a folder into one file, which only you can read.
+	 *
+	 * @param folder The folder.
+	 * @param file The new file.
+	 *
+	 * @return An empty string, or why it failed.
+	 */
+	function pack( folder, file ) {
+		var run = variables.proc.exec( [ "sh", "-c", "umask 077; tar -cf ""$2"" -C ""$1"" .", "sh", arguments.folder, arguments.file ], 3600 );
+		return run.exitCode == 0 ? "" : variables.proc.why( run );
+	}
+}

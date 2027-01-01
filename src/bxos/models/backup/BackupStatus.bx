@@ -1,6 +1,7 @@
 /**
  * One row per kind of backup, with when it last ran, when it runs next, how big it is and whether it is healthy: the logic of `bxos backup status`.
  * The Noctalia System panel (Backups tab) draws this. Everything here is read from the layers that already exist, nothing is duplicated:
+ *   machine  BackupMachine settings and the last run they record (the whole machine: settings, apps, plugins and keys)
  *   config   BackupTimeline.configRow (the snapshots of your setup) and BackupConfig settings (auto before updates)
  *   system   BackupTimeline.systemRow (snapper snapshots) and the snapper timeline timer; Timeshift keeps its own schedule and is not read
  *   data     BackupData targets and the last run it records for each target (data.runs in backup.json, written by `backup data run`), the
@@ -157,7 +158,49 @@ class extends="bxos.core.BaseModel" {
 		return x;
 	}
 
-	// ---- the three rows ----
+	// ---- the rows ----
+	/**
+	 * The row of the saves of the whole machine. Nothing is read over the network: the last run is in the settings.
+	 *
+	 * @param now The current epoch seconds.
+	 *
+	 * @return The row.
+	 */
+	function machineRow( now ) {
+		var machine = new bxos.models.backup.BackupMachine( variables.runner ).settings();
+		var r = row( "machine", "Whole machine", "machine", "restic", arguments.now );
+		if ( !len( machine.place ) ) {
+			r.note = "not saved yet: bxos backup machine setup --place=FOLDER|NAME";
+			return r;
+		}
+		r.configured = true;
+		r.targets = [ machine.place ];
+		r.schedule = machine.schedule;
+		r = withAction( r, [ "backup", "machine", "now", "--yes" ] );
+		var lastOk = val( machine.run.ok ?: 0 );
+		var every = machine.schedule == "weekly" ? 7 * 86400 : 86400;
+		if ( machine.schedule == "off" )
+			r.next = "manual";
+		else {
+			r.next_epoch = lastOk > 0 ? max( arguments.now, lastOk + every ) : arguments.now;
+			r.next = inText( r.next_epoch, arguments.now );
+		}
+		if ( lastOk > 0 ) {
+			r.count = 1;
+			r = withLast( r, lastOk, arguments.now );
+		}
+		if ( val( machine.run.failed ?: 0 ) > lastOk ) {
+			r.health = "warn";
+			r.note = "the last save failed: " & ( machine.run.why ?: "" );
+			return r;
+		}
+		if ( lastOk == 0 ) {
+			r.note = "nothing is saved yet: bxos backup machine now --yes";
+			return r;
+		}
+		return judge( r, arguments.now - lastOk, machine.schedule == "weekly" ? 9 * 86400 : limit( "data", true, machine.schedule ) );
+	}
+
 	/**
 	 * The row of the config snapshots.
 	 *
@@ -295,7 +338,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function build() {
 		var now = variables.clock.nowEpoch();
-		var rows = [ configRow( now ), systemRow( now ), dataRow( now ) ];
+		var rows = [ machineRow( now ), configRow( now ), systemRow( now ), dataRow( now ) ];
 		var warns = 0;
 		for ( var r in rows )
 			if ( compare( r.health, "warn" ) == 0 )
