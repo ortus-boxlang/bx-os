@@ -375,6 +375,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `plugins` | `--ai` | value |  | On checks: on or off, whether Boxy reads the code |
 | `plugins` | `--profile` | value |  | On checks: bxos or boxy-cloud, the model Boxy uses |
 | `plugins` | `--updates` | value |  | On checks: on or off, whether BxOS looks for new versions once a day |
+| `plugins` | `--off` | bool |  | On keep: offer new versions again |
 | `plugins` | `--notify` | bool |  | On update --check: show a notice about a new version, once |
 | `plugins` | `--folder` | value |  | On new: where to write it |
 | `plugins` | `--wait` | value |  | On develop: stop showing the log after this many seconds |

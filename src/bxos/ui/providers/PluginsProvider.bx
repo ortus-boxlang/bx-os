@@ -93,6 +93,8 @@ class extends="bxos.ui.BaseUi" {
 		else if ( len( r.description ) )
 			lines.append( r.description );
 		lines.append( r.permissions.len() ? "may use " & r.permissions.toList( ", " ) : "asks for no permissions" );
+		if ( r.kept ?: false )
+			lines.append( "Kept at " & r.version & ": newer versions are not offered. n offers them again." );
 		if ( !structIsEmpty( r.previous ) )
 			lines.append( "b goes back to " & r.previous.version );
 		for ( var task in r.tasks ) {
@@ -156,6 +158,23 @@ class extends="bxos.ui.BaseUi" {
 				}
 			},
 			{
+				key  : "v",
+				label: "versions",
+				run  : function( r ) {
+					return r.kind == "plugin" && !r.developed ? me.versionsIntent( r.name ) : {};
+				}
+			},
+			{
+				key  : "n",
+				label: "keep",
+				run  : function( r ) {
+					if ( r.kind != "plugin" || r.developed )
+						return {};
+					var isKept = r.kept ?: false;
+					return { action: "cli", title: isKept ? "Offer new versions of " & r.name & " again" : "Keep " & r.name & " at " & r.version, args: isKept ? [ "plugins", "keep", r.name, "--off" ] : [ "plugins", "keep", r.name ] };
+				}
+			},
+			{
 				key  : "b",
 				label: "back",
 				run  : function( r ) {
@@ -207,6 +226,27 @@ class extends="bxos.ui.BaseUi" {
 			return {};
 		var isOn = arrayFind( [ "running", "waiting", "failed" ], r.state ) > 0;
 		return { action: "cli", title: ( isOn ? "Turn off " : "Turn on " ) & r.name, args: [ "plugins", isOn ? "disable" : "enable", r.name ] };
+	}
+
+	/**
+	 * Asks for a version, then shows its review. Without one it lists all versions.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return An "ask" intent.
+	 */
+	function versionsIntent( name ) {
+		var plugin = arguments.name;
+		return {
+			action: "ask",
+			title : "Versions of " & plugin,
+			prompt: "Version to get, newer or older (type list to see them all)",
+			make  : function( version ) {
+				if ( version == "list" )
+					return { action: "show", title: "Versions of " & plugin, args: [ "plugins", "versions", plugin ] };
+				return { action: "cli", title: "Get " & plugin & " " & version, args: [ "plugins", "update", plugin & "@" & version ] };
+			}
+		};
 	}
 
 	/**

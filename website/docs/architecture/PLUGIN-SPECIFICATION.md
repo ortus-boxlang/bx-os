@@ -115,6 +115,8 @@ BxOS refuses a plugin whose `interfaceVersion` is newer than it knows, and says 
 
 An update is offered only when `version` is higher by the rules of semantic versions. The same files with another commit, or other files with the same version, are not an update. A higher first number is shown as a major version.
 
+Versions are git tags, `v1.4.0` or `1.4.0`, read with one `git ls-remote`, so they work with every git server. The newest one without a prerelease part is offered, and its files are fetched at exactly that tag. `plugin.json` must name the same version. A repository without version tags offers its newest files; one with only test versions offers nothing. For a plugin on GitHub the releases add the date, the notes as plain text and the mark of a test version; code never comes from a release.
+
 ## 5. `PluginConfig.bx`
 
 ```java
@@ -371,6 +373,9 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins enable NAME`, `disable NAME` | Starts or stops it. Enabling needs a review of this exact version |
 | `bxos plugins pause`, `resume` | Stops all plugins, and starts the same ones again |
 | `bxos plugins update [NAME]` | Reviews the new version, shows what changed, then updates |
+| `bxos plugins update NAME@VERSION` | The same for one version, newer or older |
+| `bxos plugins versions NAME [VERSION]` | Lists all versions, or shows what the author wrote about one |
+| `bxos plugins keep NAME [--off]` | Stays on this version: newer ones are not offered |
 | `bxos plugins back NAME` | Goes back to the version before the last update, after its review. Settings stay |
 | `bxos plugins remove NAME` | Removes it. Keeps your settings unless `--settings` |
 | `bxos plugins settings NAME [KEY] [VALUE]` | Reads or changes settings |

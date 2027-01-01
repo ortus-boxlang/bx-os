@@ -32,7 +32,7 @@ A plugin is a folder with BoxLang classes, found by folder as in ColdBox. You ne
 | `menu/menu.json`, `translations/en.json` | Menu rows, and texts by name |
 | `tests/specs/MainTest.bx` | `extends="bxos.plugins.BasePluginTest"`. Never installed on a user's computer |
 
-A widget and a panel need different names. `version` is a semantic version (`1.0.0`): raise the last number for a repair, the middle one for something new, the first one when it works differently.
+A widget and a panel need different names. `version` is a semantic version (`1.0.0`): raise the last number for a repair, the middle one for something new, the first one when it works differently. Once the repository has tags such as `v1.4.0`, people only get tagged versions, so tag each one; the tag and `version` must be the same.
 
 ## A view
 
