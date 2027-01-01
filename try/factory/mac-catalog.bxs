@@ -1,0 +1,397 @@
+/**
+ * The signed catalog the Mac installer reads first (installer-mac contract, section 5): which image and which Asahi engine to download,
+ * with their sizes and SHA-256s, and which Macs are supported. It is signed with the BxOS release key (Ed25519), so the installer
+ * refuses a catalog nobody at BxOS made. tests/mac_catalog_test.bxs runs it with a throwaway key.
+ *
+ *   matchbox try/factory/mac-catalog.bxs build OUT
+ *       Writes OUT/catalog.json and OUT/catalog.json.sig (the raw 64-byte signature, as `openssl pkeyutl -sign -rawin` makes it), then
+ *       checks the pair with the public key. Needs:
+ *         CHANNEL            stable or snapshot (it must be the channel in the image's BUILD)
+ *         PACKAGE_DIR        mac-package.bxs pack's output: bxos-mac-VERSION.zip, installer_data.json and BUILD
+ *         ENGINE_FILE        Asahi's engine, installer-vX.Y.Z.tar.gz, already checked against the lock file
+ *         ENGINE_VERSION     the engine's version, for example 0.9.2
+ *         SIGNING_KEY_FILE   the Ed25519 private key, PEM (the BXOS_SIGNING_KEY secret written to a file)
+ *       Optional:
+ *         PREVIOUS           the catalog published now on this channel: the new sequence is its sequence plus 1 (without it, 1)
+ *         PUBLISHED          the publish time, RFC 3339 in UTC, for example 2027-01-15T10:00:00Z (default: now)
+ *         BASE_URL           where the files are served (default https://downloads.ortussolutions.com/ortussolutions/bxos/mac)
+ *         MODELS             the supported Macs (default try/factory/mac-models.json)
+ *         PUBLIC_KEY         the public key to check with (default src/resources/keys/release.pub)
+ *   matchbox try/factory/mac-catalog.bxs verify CATALOG SIGNATURE [PUBLIC_KEY]
+ *       Checks the signature and the catalog's fields; every problem is printed to stderr as "FAIL ...".
+ *
+ * Exit codes: 0 done, 1 the signature or the catalog is not right, 2 bad input.
+ */
+HERE = getDirectoryFromPath( getCurrentTemplatePath() );
+DEFAULT_BASE_URL = "https://downloads.ortussolutions.com/ortussolutions/bxos/mac";
+SHA256_PATTERN = "^[0-9a-f]{64}$";
+VERSION_PATTERN = "^[0-9]+[.][0-9]+[.][0-9]+$";
+IMAGE_VERSION_PATTERN = "^[0-9]+[.][0-9]+[.][0-9]+(-snapshot)?$";
+TIME_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
+CHANNELS = [ "stable", "snapshot" ];
+USAGE = [ "usage:", "  mac-catalog.bxs build OUT                             the signed catalog (see the header for its settings)", "  mac-catalog.bxs verify CATALOG SIGNATURE [PUBLIC_KEY]  checks a catalog and its signature" ].toList( char( 10 ) );
+
+/**
+ * Prints a line to stderr.
+ *
+ * @param message The line to print.
+ *
+ * @return Nothing.
+ */
+function printError( message ) {
+	systemOutput( arguments.message, true, true );
+}
+
+/**
+ * The SHA-256 of a file, read in chunks.
+ *
+ * @param path The file.
+ *
+ * @return The digest as lowercase hex.
+ */
+function sha256( path ) {
+	return lCase( hash( arguments.path, "SHA-256", "utf-8", 1, true ) );
+}
+
+/**
+ * The size of a file in bytes.
+ *
+ * @param path The file.
+ *
+ * @return The size in bytes.
+ */
+function fileBytes( path ) {
+	return getFileInfo( arguments.path ).size;
+}
+
+/**
+ * Reads a JSON file.
+ *
+ * @param path The file.
+ *
+ * @return The parsed value, or "" when the file is missing or is not JSON.
+ */
+function readJson( path ) {
+	if ( !fileExists( arguments.path ) )
+		return "";
+	try {
+		return deserializeJSON( fileRead( arguments.path ) );
+	} catch ( any error ) {
+		return "";
+	}
+}
+
+/**
+ * The value of a key in a KEY=VALUE file (the image's BUILD).
+ *
+ * @param path The file.
+ * @param key The key, for example version.
+ *
+ * @return The value, or "" when the key is not there.
+ */
+function propertyValue( path, key ) {
+	for ( var line in fileRead( arguments.path ).listToArray( char( 10 ) ) )
+		if ( listFirst( line, "=" ) == arguments.key )
+			return mid( line, len( arguments.key ) + 2, len( line ) );
+	return "";
+}
+
+/**
+ * The time now in UTC, as RFC 3339.
+ *
+ * @return For example 2027-01-15T10:00:00Z.
+ */
+function utcNow() {
+	var moment = dateConvert( "local2utc", now() );
+	return dateTimeFormat( moment, "yyyy-MM-dd" ) & "T" & dateTimeFormat( moment, "HH:mm:ss" ) & "Z";
+}
+
+/**
+ * Whether a value is a whole number of at least a minimum.
+ *
+ * @param value The value.
+ * @param minimum The smallest allowed number.
+ *
+ * @return true when the value is a whole number not below the minimum.
+ */
+function isCount( value, minimum ) {
+	return isSimpleValue( arguments.value ) && reFind( "^[0-9]+$", arguments.value ) && arguments.value >= arguments.minimum;
+}
+
+/**
+ * The problems with a list of supported Macs.
+ *
+ * @param models The models array, each { board, name, chip, support }.
+ *
+ * @return An array of problems ([] when the list is good).
+ */
+function modelProblems( models ) {
+	var problems = [];
+	if ( !isArray( arguments.models ) || !arguments.models.len() )
+		return [ "models is not a list of Macs" ];
+	var boards = [];
+	for ( var model in arguments.models ) {
+		if ( !isStruct( model ) || !structKeyExists( model, "board" ) || !structKeyExists( model, "name" ) || !structKeyExists( model, "chip" ) || !structKeyExists( model, "support" ) ) {
+			problems.append( "a model needs board, name, chip and support" );
+			continue;
+		}
+		if ( !reFind( "^j[0-9]{3}[a-z]*ap$", model.board ) )
+			problems.append( "the board " & model.board & " is not an Apple board id (j...ap)" );
+		if ( !reFind( "^t[0-9]{4}$", model.chip ) )
+			problems.append( "the chip " & model.chip & " of " & model.board & " is not a chip id (t....)" );
+		if ( model.support != "full" )
+			problems.append( "the support of " & model.board & " is " & model.support & ", not full" );
+		if ( !len( trim( model.name ) ) )
+			problems.append( "the board " & model.board & " has no name" );
+		if ( arrayFind( boards, model.board ) )
+			problems.append( "the board " & model.board & " is listed twice" );
+		boards.append( model.board );
+	}
+	return problems;
+}
+
+/**
+ * The problems with a catalog's fields (not its signature).
+ *
+ * @param catalog The parsed catalog.
+ *
+ * @return An array of problems ([] when every field is right).
+ */
+function catalogProblems( catalog ) {
+	if ( !isStruct( catalog ) )
+		return [ "the catalog is not a JSON object" ];
+	var problems = [];
+	for ( var key in [ "v", "channel", "sequence", "published", "engine", "image", "models", "minimum_app" ] )
+		if ( !structKeyExists( catalog, key ) )
+			problems.append( "the catalog has no " & key );
+	if ( problems.len() )
+		return problems;
+	if ( catalog.v != 1 )
+		problems.append( "the catalog version is " & catalog.v & ", not 1" );
+	if ( !arrayFind( CHANNELS, catalog.channel ) )
+		problems.append( "the channel " & catalog.channel & " is not stable or snapshot" );
+	if ( !isCount( catalog.sequence, 1 ) )
+		problems.append( "the sequence is not a whole number from 1" );
+	if ( !reFind( TIME_PATTERN, catalog.published ) )
+		problems.append( "published is not an RFC 3339 time in UTC" );
+	if ( !reFind( VERSION_PATTERN, catalog.minimum_app ) )
+		problems.append( "minimum_app is not a version like 1.0.0" );
+	var parts = [ { name: "engine", fields: [ "version", "url", "sha256", "bytes" ] }, { name: "image", fields: [ "version", "installer_data", "package", "sha256", "bytes" ] } ];
+	for ( var part in parts ) {
+		var entry = catalog[ part.name ];
+		if ( !isStruct( entry ) ) {
+			problems.append( "the " & part.name & " is not an object" );
+			continue;
+		}
+		var missing = false;
+		for ( var field in part.fields )
+			if ( !structKeyExists( entry, field ) ) {
+				problems.append( "the " & part.name & " has no " & field );
+				missing = true;
+			}
+		if ( missing )
+			continue;
+		if ( !reFind( SHA256_PATTERN, entry.sha256 ) )
+			problems.append( "the " & part.name & " sha256 is not 64 lowercase hex digits" );
+		if ( !isCount( entry.bytes, 1 ) )
+			problems.append( "the " & part.name & " bytes is not a size above 0" );
+		for ( var field in [ "url", "installer_data", "package" ] )
+			if ( structKeyExists( entry, field ) && left( entry[ field ], 8 ) != "https://" )
+				problems.append( "the " & part.name & " " & field & " is not an https URL" );
+	}
+	if ( isStruct( catalog.engine ) && structKeyExists( catalog.engine, "version" ) && !reFind( VERSION_PATTERN, catalog.engine.version ) )
+		problems.append( "the engine version is not like 0.9.2" );
+	if ( isStruct( catalog.image ) && structKeyExists( catalog.image, "version" ) && !reFind( IMAGE_VERSION_PATTERN, catalog.image.version ) )
+		problems.append( "the image version is not like 1.1.0 or 1.1.0-snapshot" );
+	problems.append( modelProblems( catalog.models ), true );
+	return problems;
+}
+
+/**
+ * Whether a signature is a valid Ed25519 signature of a file's bytes.
+ *
+ * @param catalogFile The signed file.
+ * @param signatureFile The raw 64-byte signature.
+ * @param publicKeyFile The Ed25519 public key, PEM.
+ *
+ * @return true when the signature is valid; false when it is not or cannot be read.
+ */
+function signatureValid( catalogFile, signatureFile, publicKeyFile ) {
+	try {
+		return signatureVerify( fileRead( arguments.catalogFile ), fileReadBinary( arguments.signatureFile ), fileRead( arguments.publicKeyFile ) );
+	} catch ( any error ) {
+		return false;
+	}
+}
+
+/**
+ * The settings of the build command, read from the environment.
+ *
+ * @return A struct of the settings, with the defaults filled in.
+ */
+function buildSettings() {
+	return { channel: getSystemSetting( "CHANNEL", "" ), packageFolder: getSystemSetting( "PACKAGE_DIR", "" ), engineFile: getSystemSetting( "ENGINE_FILE", "" ), engineVersion: getSystemSetting( "ENGINE_VERSION", "" ), signingKeyFile: getSystemSetting( "SIGNING_KEY_FILE", "" ), previousFile: getSystemSetting( "PREVIOUS", "" ), published: getSystemSetting( "PUBLISHED", utcNow() ), baseUrl: reReplace( getSystemSetting( "BASE_URL", DEFAULT_BASE_URL ), "/+$", "" ), modelsFile: getSystemSetting( "MODELS", HERE & "mac-models.json" ), publicKeyFile: getSystemSetting( "PUBLIC_KEY", HERE & "../../src/resources/keys/release.pub" ) };
+}
+
+/**
+ * Checks the build command's settings and reads what the catalog is made from.
+ *
+ * @param settings The settings from buildSettings().
+ *
+ * @return A struct { problem, imageVersion, zipFile, models, minimumApp, sequence }; problem is "" when the inputs are good.
+ */
+function readInputs( settings ) {
+	var result = { problem: "" };
+	if ( !arrayFind( CHANNELS, settings.channel ) )
+		return { problem: "build: CHANNEL must be stable or snapshot" };
+	if ( !directoryExists( settings.packageFolder ) || !fileExists( settings.packageFolder & "/BUILD" ) || !fileExists( settings.packageFolder & "/installer_data.json" ) )
+		return { problem: "build: PACKAGE_DIR must hold mac-package.bxs pack's BUILD and installer_data.json" };
+	result.imageVersion = propertyValue( settings.packageFolder & "/BUILD", "version" );
+	if ( !reFind( IMAGE_VERSION_PATTERN, result.imageVersion ) )
+		return { problem: "build: the image's BUILD has no version like 1.1.0" };
+	if ( propertyValue( settings.packageFolder & "/BUILD", "channel" ) != settings.channel )
+		return { problem: "build: the image was built for the " & propertyValue( settings.packageFolder & "/BUILD", "channel" ) & " channel, not " & settings.channel };
+	var zipName = "bxos-mac-" & result.imageVersion & ".zip";
+	var installerData = readJson( settings.packageFolder & "/installer_data.json" );
+	if ( !isStruct( installerData ) || !structKeyExists( installerData, "os_list" ) || !installerData.os_list.len() || installerData.os_list[ 1 ].package != zipName )
+		return { problem: "build: installer_data.json does not name the package " & zipName };
+	result.zipFile = settings.packageFolder & "/" & zipName;
+	if ( !fileExists( result.zipFile ) )
+		return { problem: "build: PACKAGE_DIR has no " & zipName };
+	if ( !fileExists( settings.engineFile ) )
+		return { problem: "build: ENGINE_FILE must be the engine's tar.gz" };
+	if ( !reFind( VERSION_PATTERN, settings.engineVersion ) )
+		return { problem: "build: ENGINE_VERSION must look like 0.9.2" };
+	if ( !fileExists( settings.signingKeyFile ) )
+		return { problem: "build: SIGNING_KEY_FILE must be the Ed25519 private key (PEM)" };
+	if ( !fileExists( settings.publicKeyFile ) )
+		return { problem: "build: no public key at " & settings.publicKeyFile };
+	if ( !reFind( TIME_PATTERN, settings.published ) )
+		return { problem: "build: PUBLISHED must be an RFC 3339 time in UTC, like 2027-01-15T10:00:00Z" };
+	if ( left( settings.baseUrl, 8 ) != "https://" )
+		return { problem: "build: BASE_URL must be an https URL" };
+	var modelsData = readJson( settings.modelsFile );
+	if ( !isStruct( modelsData ) || !structKeyExists( modelsData, "models" ) || !structKeyExists( modelsData, "minimum_app" ) )
+		return { problem: "build: MODELS must be a JSON file with models and minimum_app" };
+	var problems = modelProblems( modelsData.models );
+	if ( problems.len() )
+		return { problem: "build: " & settings.modelsFile & ": " & problems[ 1 ] };
+	if ( !reFind( VERSION_PATTERN, modelsData.minimum_app ) )
+		return { problem: "build: minimum_app in " & settings.modelsFile & " is not a version like 1.0.0" };
+	result.models = modelsData.models;
+	result.minimumApp = modelsData.minimum_app;
+	// the sequence only goes up per channel: the installer refuses a catalog older than the newest it has seen
+	result.sequence = 1;
+	if ( len( settings.previousFile ) ) {
+		var previous = readJson( settings.previousFile );
+		if ( !isStruct( previous ) || !structKeyExists( previous, "sequence" ) || !isCount( previous.sequence, 1 ) )
+			return { problem: "build: PREVIOUS is not a catalog with a sequence" };
+		if ( !structKeyExists( previous, "channel" ) || previous.channel != settings.channel )
+			return { problem: "build: PREVIOUS is a catalog of another channel" };
+		result.sequence = previous.sequence + 1;
+	}
+	return result;
+}
+
+/**
+ * The catalog, as the contract's section 5 lays it out.
+ *
+ * @param settings The settings from buildSettings().
+ * @param inputs What readInputs() read.
+ *
+ * @return An ordered struct.
+ */
+function catalogData( settings, inputs ) {
+	var baseUrl = arguments.settings.baseUrl;
+	var version = arguments.inputs.imageVersion;
+	var models = [];
+	for ( var model in arguments.inputs.models )
+		models.append( [ "board": model.board, "name": model.name, "chip": model.chip, "support": model.support ] );
+	return [ "v": 1, "channel": arguments.settings.channel, "sequence": arguments.inputs.sequence, "published": arguments.settings.published, "engine": [ "version": arguments.settings.engineVersion, "url": baseUrl & "/engine/installer-v" & arguments.settings.engineVersion & ".tar.gz", "sha256": sha256( arguments.settings.engineFile ), "bytes": fileBytes( arguments.settings.engineFile ) ], "image": [ "version": version, "installer_data": baseUrl & "/" & version & "/installer_data.json", "package": baseUrl & "/" & version & "/bxos-mac-" & version & ".zip", "sha256": sha256( arguments.inputs.zipFile ), "bytes": fileBytes( arguments.inputs.zipFile ) ], "models": models, "minimum_app": arguments.inputs.minimumApp ];
+}
+
+/**
+ * Runs the build command: writes, signs and checks the catalog.
+ *
+ * @param out The folder to write catalog.json and catalog.json.sig into (made when missing).
+ *
+ * @return The exit code: 0 done, 1 the signature does not check with the public key, 2 bad input.
+ */
+function runBuild( out ) {
+	var settings = buildSettings();
+	var inputs = readInputs( settings );
+	if ( len( inputs.problem ) ) {
+		printError( inputs.problem );
+		return 2;
+	}
+	var outFolder = arguments.out;
+	if ( !directoryExists( outFolder ) )
+		directoryCreate( outFolder, true, true );
+	var catalogFile = outFolder & "/catalog.json";
+	var signatureFile = catalogFile & ".sig";
+	fileWrite( catalogFile, jsonPrettify( serializeJSON( catalogData( settings, inputs ) ) ) & char( 10 ) );
+	try {
+		fileWrite( signatureFile, signatureCreate( fileRead( catalogFile ), fileRead( settings.signingKeyFile ) ) );
+	} catch ( any error ) {
+		fileDelete( catalogFile );
+		printError( "build: the catalog could not be signed: " & error.message );
+		return 2;
+	}
+	// the same check the installer makes: a key that is not the release key is caught here, not on someone's Mac
+	if ( !signatureValid( catalogFile, signatureFile, settings.publicKeyFile ) ) {
+		fileDelete( catalogFile );
+		fileDelete( signatureFile );
+		printError( "FAIL the signature does not check with " & settings.publicKeyFile & " (is SIGNING_KEY_FILE the release key?)" );
+		return 1;
+	}
+	println( "build: " & catalogFile & " (" & settings.channel & ", sequence " & inputs.sequence & ", image " & inputs.imageVersion & ", engine " & settings.engineVersion & ", " & inputs.models.len() & " Macs), signed" );
+	return 0;
+}
+
+/**
+ * Runs the verify command: checks a catalog's signature and fields.
+ *
+ * @param catalogFile The catalog.
+ * @param signatureFile Its raw 64-byte signature.
+ * @param publicKeyFile The Ed25519 public key, PEM.
+ *
+ * @return The exit code: 0 good, 1 a check failed, 2 bad input.
+ */
+function runVerify( catalogFile, signatureFile, publicKeyFile ) {
+	for ( var path in [ arguments.catalogFile, arguments.signatureFile, arguments.publicKeyFile ] )
+		if ( !fileExists( path ) ) {
+			printError( "verify: no file at " & path );
+			return 2;
+		}
+	var problems = [];
+	if ( !signatureValid( arguments.catalogFile, arguments.signatureFile, arguments.publicKeyFile ) )
+		problems.append( "the signature does not match the catalog and the public key" );
+	problems.append( catalogProblems( readJson( arguments.catalogFile ) ), true );
+	for ( var problem in problems )
+		printError( "FAIL " & problem );
+	if ( problems.len() )
+		return 1;
+	var catalog = readJson( arguments.catalogFile );
+	println( "verify: " & arguments.catalogFile & " is signed and complete (" & catalog.channel & ", sequence " & catalog.sequence & ", image " & catalog.image.version & ")" );
+	return 0;
+}
+
+/**
+ * Runs the command the arguments name.
+ *
+ * @param positionals The command line's words: the command and its arguments.
+ *
+ * @return The exit code (2 for a usage error).
+ */
+function main( positionals ) {
+	var words = arguments.positionals;
+	var command = words.len() ? words[ 1 ] : "";
+	if ( command == "build" && words.len() == 2 )
+		return runBuild( words[ 2 ] );
+	if ( command == "verify" && ( words.len() == 3 || words.len() == 4 ) )
+		return runVerify( words[ 2 ], words[ 3 ], words.len() == 4 ? words[ 4 ] : HERE & "../../src/resources/keys/release.pub" );
+	printError( USAGE );
+	return 2;
+}
+
+CLIExit( main( CLIGetArgs().positionals ) );
