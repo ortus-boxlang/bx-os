@@ -421,6 +421,12 @@ class extends="bxos.core.BaseModel" {
 		var machine = new bxos.util.JsonStore().load( variables.env.config( "backup.json" ), {} );
 		if ( isStruct( machine ) && isStruct( machine.machine ?: "" ) && len( machine.machine.place ?: "" ) && arrayFind( [ "daily", "weekly" ], machine.machine.schedule ?: "" ) )
 			out.append( machineTask() );
+		if (
+			out.some( function( task ) {
+				return task.group == "backups";
+			} )
+		)
+			out.append( checkTask() );
 		out.append( { name: "boxlang-check", group: "boxlang", when: "daily 10:13", run: [ "boxlang", "check" ], ok_codes: [ 0, 10 ], notify: "attention", builtin: true, enabled: true } );
 		out.append( { name: "plugin-updates", group: "system", when: "daily 12:17", run: [ "plugins", "update", "--check", "--notify" ], ok_codes: [ 0 ], notify: "failure", timeout: 1800, builtin: true, enabled: true } );
 		// calendars and reminders added before the scheduler was installed
@@ -442,6 +448,26 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function machineTask() {
 		return { name: "backup-machine", group: "backups", when: "hourly", run: [ "backup", "machine", "now", "--yes", "--scheduled" ], ok_codes: [ 0 ], notify: "never", timeout: 57600, builtin: true, enabled: true };
+	}
+
+	/**
+	 * Makes the task that looks whether the backups are good. It asks every hour, and the command does only what it is time for: most hours nothing.
+	 * The command tells about a problem itself, once a week.
+	 *
+	 * @return A task struct.
+	 */
+	function checkTask() {
+		return { name: "backup-check", group: "backups", when: "hourly", run: [ "backup", "check", "--scheduled" ], ok_codes: [ 0 ], notify: "never", timeout: 57600, builtin: true, enabled: true };
+	}
+
+	/**
+	 * Adds the two tasks of the machine backup, or brings them up to date: the save and the checks.
+	 *
+	 * @return Nothing.
+	 */
+	function ownBackups() {
+		upsert( machineTask() );
+		upsert( checkTask() );
 	}
 
 	/**

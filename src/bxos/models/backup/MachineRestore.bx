@@ -1,10 +1,11 @@
 /**
  * Brings a saved machine back, on the same computer or on a new one: the logic of `bxos backup machine restore`.
- * It shows the plan, saves what is here now, and then does one step after the other: settings, themes, wallpapers, keys, apps, plugins, Boxy and the local AI,
+ * It shows the plan, saves what is here now, and then does one step after the other: settings, themes, wallpapers, keys, apps, fonts and tools, plugins,
+ * Boxy and the local AI, system settings, services,
  * your files, and the AI models you chose.
  * Every step is written down in ~/.local/state/bxos/machine-restore/state.json, so a restore that was stopped goes on with --continue, and a screen can
  * show how far it is. What cannot come back is listed with the reason, and never stops the rest.
- * Works with BackupMachine and MachinePlace (the place), MachineParts, MachineApps, MachinePlugins, MachineAi, FileMerge and BackupConfig (the undo).
+ * Works with BackupMachine and MachinePlace (the place), MachineParts, MachineApps, MachinePlugins, MachineAi, MachineExtras, MachineSystem, MachineServices, FileMerge and BackupConfig (the undo).
  */
 class extends="bxos.core.BaseModel" {
 
@@ -207,13 +208,19 @@ class extends="bxos.core.BaseModel" {
 	 * @return { id, time, computer, distribution, parts, apps, plugins, ai, keys, never }: apps, plugins and the models in ai are the ones that are missing here.
 	 */
 	private function describe( row, about, chosen ) {
-		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "ai": {}, "never": variables.parts.never() };
+		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "ai": {}, "extras": {}, "system": {}, "services": {}, "never": variables.parts.never() };
 		if ( arrayFind( arguments.chosen, "apps" ) )
 			facts.apps = new bxos.models.backup.MachineApps( variables.runner ).missing( arguments.about.apps );
 		if ( arrayFind( arguments.chosen, "plugins" ) )
 			facts.plugins = new bxos.models.backup.MachinePlugins( variables.runner ).missing( arguments.about.plugins ?: [] );
 		if ( arrayFind( arguments.chosen, "ai" ) )
 			facts.ai = new bxos.models.backup.MachineAi( variables.runner ).missing( arguments.about.ai ?: {} );
+		if ( arrayFind( arguments.chosen, "extras" ) )
+			facts.extras = new bxos.models.backup.MachineExtras( variables.runner ).missing( arguments.about.extras ?: {} );
+		if ( arrayFind( arguments.chosen, "system" ) )
+			facts.system = new bxos.models.backup.MachineSystem( variables.runner ).missing( arguments.about.system ?: {} );
+		if ( arrayFind( arguments.chosen, "services" ) )
+			facts.services = new bxos.models.backup.MachineServices( variables.runner ).missing( arguments.about.services ?: {}, arguments.about.home );
 		return facts;
 	}
 
@@ -287,7 +294,13 @@ class extends="bxos.core.BaseModel" {
 			else if ( id == "ai" ) {
 				var ai = aiLines( arguments.facts.ai, arguments.facts.models );
 				line &= ai.text & ( len( ai.models ) ? char( 10 ) & ai.models : "" );
-			} else if ( id == "files" )
+			} else if ( id == "extras" )
+				line &= ": " & new bxos.models.backup.MachineExtras( variables.runner ).planText( arguments.facts.extras );
+			else if ( id == "system" )
+				line &= ": " & new bxos.models.backup.MachineSystem( variables.runner ).planText( arguments.facts.system );
+			else if ( id == "services" )
+				line &= ": " & new bxos.models.backup.MachineServices( variables.runner ).planText( arguments.facts.services );
+			else if ( id == "files" )
 				line &= ". A file that is here already: " & ( arguments.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.existing == "replace" ? "the one from the backup replaces it" : "it stays, and the one from the backup is left out" ) );
 			lines.append( line );
 		}
@@ -409,6 +422,19 @@ class extends="bxos.core.BaseModel" {
 				return { text: plugins.installed & " installed", left: left };
 			case "ai":
 				return boxy( arguments.state, line );
+			case "extras":
+				var copied = copyPart( "extras", about );
+				var tools = new bxos.models.backup.MachineExtras( variables.runner ).setUp( about.extras ?: {}, line );
+				return { text: tools.text, left: copied.append( tools.left, true ) };
+			case "system":
+				var certificates = copyPart( "system", about );
+				var connections = ( about.system.connections ?: [] ).len() ? variables.places.note( place( arguments.state ).environment, arguments.state.row, "connections.json" ) : "";
+				var system = new bxos.models.backup.MachineSystem( variables.runner ).setUp( about.system ?: {}, connections, about.home, new bxos.models.backup.MachineContents( variables.runner ).memory(), line );
+				return { text: system.text, left: certificates.append( system.left, true ) };
+			case "services":
+				var units = copyPart( "services", about );
+				var services = new bxos.models.backup.MachineServices( variables.runner ).setUp( about.services ?: {}, about.home, line );
+				return { text: services.text, left: units.append( services.left, true ) };
 			case "models":
 				return new bxos.models.backup.MachineAi( variables.runner ).download( about.ai, arguments.state.models, line );
 			case "files":
@@ -451,8 +477,8 @@ class extends="bxos.core.BaseModel" {
 				throw( message = "could not read the whole backup, so nothing was changed: " & variables.proc.why( run ) );
 			sortParts( arguments.state, work, chosen );
 			var changed = [];
-			for ( var part in [ "settings", "themes", "wallpapers", "plugins", "ai" ] )
-				if ( structKeyExists( chosen, part ) )
+			for ( var part in chosen )
+				if ( directoryExists( work & "/parts/" & part ) )
 					for ( var file in changedFiles( work & "/parts/" & part ) )
 						changed.append( file );
 			var safety = new bxos.models.backup.BackupConfig( variables.runner ).take( "before bringing back " & arguments.state.computer, false, changed );
@@ -499,7 +525,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The paths of a part that is not the settings.
 	 *
-	 * @param part themes, wallpapers, plugins or ai.
+	 * @param part One of MachineParts.withPaths().
 	 * @param about The content of machine.json.
 	 *
 	 * @return An array of paths under your home.
@@ -509,6 +535,12 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.part == "ai" )
 			for ( var agent in new bxos.models.backup.MachineAi( variables.runner ).folders( arguments.about.ai ?: {} ) )
 				paths.append( agent );
+		if ( arguments.part == "extras" )
+			for ( var script in new bxos.models.backup.MachineExtras( variables.runner ).paths( arguments.about.extras ?: {} ) )
+				paths.append( script );
+		if ( arguments.part == "services" )
+			for ( var unit in new bxos.models.backup.MachineServices( variables.runner ).paths( arguments.about.services ?: {} ) )
+				paths.append( unit );
 		if ( arguments.part != "plugins" )
 			return paths;
 		for ( var folder in new bxos.models.backup.MachinePlugins( variables.runner ).ownFolders( arguments.about.plugins ?: [] ) )
@@ -887,7 +919,7 @@ class extends="bxos.core.BaseModel" {
 		if ( scheduler.isInstalled() ) {
 			// the service runs what it was compiled from, so the tasks that came back are compiled again
 			if ( new bxos.models.backup.BackupMachine( variables.runner ).settings().schedule != "off" )
-				scheduler.upsert( scheduler.machineTask() );
+				scheduler.ownBackups();
 			if ( scheduler.reload().code != "ok" )
 				left.append( { "name": "The timed tasks", "why": "the scheduler did not start again", "retry": true } );
 		}

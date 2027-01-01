@@ -1,0 +1,137 @@
+// `bxos backup repair` with the real restic: data on the disk is damaged on purpose, found by the checks, and repaired.
+// The homes and the fakes are in tests/lib/MachineHomes.bx.
+// Run from src/: (cd src && matchbox ../tests/backup_repair_test.bxs). BXOS_BINARY names the program (default ../dist/bxos).
+testkit = new lib.Check( "backup repair" );
+homes = new lib.MachineHomes( testkit, expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) ), expandPath( "../tests/lib/backup-machine" ) );
+work = homes.work();
+newline = char( 10 );
+ana = work & "/home/ana";
+
+place = homes.disk() & "/bxos-backup";
+name = "";
+
+/**
+ * Runs bxos as ana.
+ *
+ * @param text The command (see MachineHomes.bxos).
+ *
+ * @return { exitCode, output }.
+ */
+function bxos( text ) {
+	return homes.bxos( ana, arguments.text );
+}
+
+/**
+ * Runs restic on the place with the passphrase.
+ *
+ * @param words The arguments.
+ *
+ * @return { exitCode, output }.
+ */
+function restic( words ) {
+	var argv = [ "sh", "-c", "exec ""$REAL_RESTIC"" ""$@""", "sh" ];
+	for ( var word in arguments.words )
+		argv.append( word );
+	return homes.runAs( ana, argv, [ "RESTIC_REPOSITORY=" & place, "RESTIC_PASSWORD=correct horse battery" ] );
+}
+
+/**
+ * The settings of ana.
+ *
+ * @return The struct of backup.json.
+ */
+function settings() {
+	return jsonDeserialize( fileRead( ana & "/.config/bxos/backup.json" ) );
+}
+
+/**
+ * What ana's settings know about the place.
+ *
+ * @return The struct data.checks[NAME].
+ */
+function known() {
+	return settings().data.checks[ name ] ?: {};
+}
+
+/**
+ * Makes ana's checks look older, as if the time had passed.
+ *
+ * @param facts What to put in data.checks[NAME].
+ *
+ * @return Nothing.
+ */
+function pretend( facts ) {
+	var all = settings();
+	for ( var key in arguments.facts )
+		all.data.checks[ name ][ key ] = arguments.facts[ key ];
+	testkit.text( ana & "/.config/bxos/backup.json", jsonSerialize( all ) );
+}
+
+/**
+ * How many backups have a tag.
+ *
+ * @param tag The tag.
+ *
+ * @return The number.
+ */
+function countOf( tag ) {
+	return jsonDeserialize( restic( [ "snapshots", "--json", "--tag", arguments.tag ] ).output ).len();
+}
+
+// ---- a computer and a disk ----
+testkit.text( work & "/pass", "correct horse battery" & newline );
+testkit.text( work & "/packages-ana", "git" & newline );
+testkit.text( ana & "/.config/hypr/hyprland.conf", "bind = ana" );
+testkit.sh( "mkdir -p '#ana#/Documents/letters' && cd '#ana#/Documents' && head -c 400000 /dev/urandom > photo.bin && head -c 200000 /dev/urandom > letters/old.bin && head -c 200000 /dev/urandom > letters/kept.bin" );
+homes.checkAnswer( "set up and save", bxos( "backup machine setup --place=%D --passphrase-file=%P --yes" ).exitCode == 0 && bxos( "backup machine now --yes" ).exitCode == 0 );
+name = settings().machine.place;
+for ( tag in jsonDeserialize( restic( [ "snapshots", "--json" ] ).output )[ 1 ].tags )
+	if ( left( tag, 9 ) == "computer-" )
+		mine = tag;
+
+// ---- damage ----
+// old.bin is only in old backups after this; photo.bin and kept.bin are still here
+fileDelete( ana & "/Documents/letters/old.bin" );
+bigger = trim( testkit.sh( "ls -S '#place#'/data/*/* | head -2" ).output );
+pack = "";
+for ( candidate in listToArray( bigger, newline ) )
+	if ( find( "letters/old.bin", restic( [ "find", "--json", "--pack", listLast( candidate, "/" ) ] ).output ) )
+		pack = candidate;
+testkit.check( "the pack with the letters", len( pack ) > 0 );
+testkit.sh( "chmod u+w '#pack#' && head -c 790000 /dev/zero | dd of='#pack#' bs=1000 seek=1 conv=notrunc 2>/dev/null" );
+// restic puts a pack in the part that the first number of its name gives; the check before that part is pretended
+part = val( testkit.sh( "printf %d 0x$(basename '#pack#' | cut -c1-2)" ).output ) % 12 + 1;
+pretend( { "data": 1, "practice": 9999999999, "part": part - 1, "parts": 12 } );
+bxos( "backup check --scheduled" );
+homes.checkAnswer( "the monthly reading finds the damage", ( known().problem.why ?: "" ) == "some of the saved data cannot be read" && known().problem.packs.len() == 1 && known().problem.part == part );
+notices = () => val( trim( testkit.sh( "grep -c 'A backup has a problem' '#homes.logFile()#'" ).output ) );
+told = notices();
+pretend( { "data": 1 } );
+bxos( "backup check --scheduled" );
+testkit.check( "you are told once, not every hour", told == 1 && notices() == 1 );
+counted = countOf( mine );
+homes.checkAnswer( "no old backup is deleted now", bxos( "backup cleanup now --yes" ).exitCode == 6 && countOf( mine ) == counted );
+broken = homes.facts( ana, "backup status" ).rows.filter( ( one ) => one.id == "machine" )[ 1 ];
+testkit.check( "the status warns and has the repair", broken.health == "warn" && broken.repair.toList( " " ) == "backup repair --target=" & name && find( "Problem found", broken.check ) );
+facts = homes.facts( ana, "backup repair" );
+testkit.check( "the plan names what is here", arrayFind( facts.here ?: [], ana & "/Documents/photo.bin" ) > 0 && arrayFind( facts.here ?: [], ana & "/Documents/letters/kept.bin" ) > 0 );
+testkit.check( "and what is lost", ( facts.lost ?: [] ).toList() == ana & "/Documents/letters/old.bin" );
+homes.checkAnswer( "the plan changes nothing", bxos( "backup repair" ).exitCode == 2 && countOf( mine ) == counted && known().problem.packs.len() == 1 );
+homes.checkAnswer( "the repair", bxos( "backup repair --yes" ).exitCode == 0 );
+testkit.check( "the problem is gone", structIsEmpty( known().problem ) );
+homes.checkAnswer( "all data can be read", restic( [ "check", "--read-data" ] ).exitCode == 0 );
+restic( [ "restore", "latest", "--tag", "bxos," & mine, "--target", work & "/back" ] );
+testkit.check( "the files that are here are whole in the backup", testkit.sh( "cmp '#work#/back#ana#/Documents/photo.bin' '#ana#/Documents/photo.bin' && cmp '#work#/back#ana#/Documents/letters/kept.bin' '#ana#/Documents/letters/kept.bin'" ).exitCode == 0 );
+testkit.check( "the copies of the damaged data are gone", !directoryExists( ana & "/.local/state/bxos/backup-repair" ) );
+homes.checkAnswer( "there is nothing more to repair", bxos( "backup repair --yes" ).exitCode == 0 );
+
+// a list of contents that is gone
+smallest = "";
+for ( candidate in listToArray( testkit.sh( "ls -S '#place#'/data/*/*" ).output, newline ) )
+	if ( !len( smallest ) && find( "hypr", restic( [ "find", "--json", "--pack", listLast( candidate, "/" ) ] ).output ) )
+		smallest = candidate;
+testkit.sh( "rm -f '#smallest#'" );
+homes.checkAnswer( "something that is missing is found in a week", bxos( "backup check structure" ).exitCode == 6 && !structIsEmpty( known().problem ) );
+homes.checkAnswer( "and repaired", bxos( "backup repair --yes" ).exitCode == 0 && restic( [ "check", "--read-data" ] ).exitCode == 0 );
+homes.checkAnswer( "the checks are good again", bxos( "backup check all" ).exitCode == 0 );
+testkit.done();

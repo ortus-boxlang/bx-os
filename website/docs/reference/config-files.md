@@ -34,7 +34,7 @@ summary: Where BxOS keeps things.
 | `~/.config/bxos/theme/look.lua` | generated Hyprland window looks (gaps, corners, opacity); never edit |
 | `~/.config/bxos/theme/monitors.lua` | generated Hyprland monitor settings; never edit |
 | `~/.config/bxos/nas.json` | your NAS boxes (no passwords) |
-| `~/.config/bxos/backup.json` | backup places, what is backed up, retention, schedule (no keys) |
+| `~/.config/bxos/backup.json` | backup places, what is backed up, how many old backups stay, schedule, how the checks ended (no keys) |
 | `~/.local/share/bxos/backups/config/` | your BxOS config snapshots |
 | `/etc/bxos/nas/NAME.cred` | the SMB credentials of a NAS, root only (mode 600) |
 | `~/.config/systemd/user/bxos-backup.{service,timer}` | the automatic file backup |

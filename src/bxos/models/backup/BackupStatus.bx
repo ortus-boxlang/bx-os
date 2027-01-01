@@ -102,7 +102,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return The row with no health and no action.
 	 */
 	function row( id, label, kind, tool, now ) {
-		return { id: arguments.id, label: arguments.label, kind: arguments.kind, tool: arguments.tool, configured: false, count: 0, last: "", last_epoch: 0, last_ago: "", next: "none", next_epoch: 0, size: 0, size_text: "", health: "none", note: "", action: [], action_text: "" };
+		return { id: arguments.id, label: arguments.label, kind: arguments.kind, tool: arguments.tool, configured: false, count: 0, last: "", last_epoch: 0, last_ago: "", next: "none", next_epoch: 0, size: 0, size_text: "", health: "none", note: "", action: [], action_text: "", check: "", repair: [] };
 	}
 
 	/**
@@ -158,6 +158,33 @@ class extends="bxos.core.BaseModel" {
 		return x;
 	}
 
+	/**
+	 * Adds how the checks of the backups ended: check is the text, for example "Checked 2 days ago, all good". A problem gives the row health warn, and repair the
+	 * command that explains what can be saved.
+	 *
+	 * @param r The row.
+	 * @param places The names of the places it is saved to.
+	 *
+	 * @return The row.
+	 */
+	function withChecks( r, places ) {
+		var x = arguments.r;
+		var checks = new bxos.models.backup.BackupChecks( variables.runner );
+		for ( var place in arguments.places ) {
+			var seen = checks.summary( place );
+			if ( !seen.ok ) {
+				x.health = "warn";
+				x.check = seen.text;
+				x.note = "a backup in " & place & " has a problem: bxos backup repair";
+				x.repair = [ "backup", "repair", "--target=" & place ];
+				return x;
+			}
+			if ( !len( x.check ) )
+				x.check = seen.text;
+		}
+		return x;
+	}
+
 	// ---- the rows ----
 	/**
 	 * The row of the saves of the whole machine. Nothing is read over the network: the last run is in the settings.
@@ -189,6 +216,7 @@ class extends="bxos.core.BaseModel" {
 			r.count = 1;
 			r = withLast( r, lastOk, arguments.now );
 		}
+		r = withChecks( r, [ machine.place ] );
 		if ( val( machine.run.failed ?: 0 ) > lastOk ) {
 			r.health = "warn";
 			r.note = "the last save failed: " & ( machine.run.why ?: "" );
@@ -198,6 +226,8 @@ class extends="bxos.core.BaseModel" {
 			r.note = "nothing is saved yet: bxos backup machine now --yes";
 			return r;
 		}
+		if ( r.repair.len() )
+			return r;
 		return judge( r, arguments.now - lastOk, machine.schedule == "weekly" ? 9 * 86400 : limit( "data", true, machine.schedule ) );
 	}
 
@@ -314,6 +344,12 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( lastOk > 0 )
 			r = withLast( r, lastOk, arguments.now );
+		r = withChecks(
+			r,
+			names.filter( function( n ) {
+				return val( ( s.data.runs[ n ] ?: {} ).ok ?: 0 ) > 0;
+			} )
+		);
 		if ( len( failed ) ) {
 			r.health = "warn";
 			r.note = "the last backup to " & failed & " failed";
@@ -328,6 +364,8 @@ class extends="bxos.core.BaseModel" {
 			r.note = "no backup has run yet: bxos backup data run --all --yes";
 			return r;
 		}
+		if ( r.repair.len() )
+			return r;
 		return judge( r, arguments.now - lastOk, limit( "data", timerOn, s.data.schedule ) );
 	}
 

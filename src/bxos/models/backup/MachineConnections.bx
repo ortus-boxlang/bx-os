@@ -1,0 +1,367 @@
+/**
+ * The Wi-Fi, VPN and mobile connections of a machine backup, with their passwords: reading them from NetworkManager, and putting the ones that are missing into
+ * another computer. Wired connections are left out, because they belong to one computer.
+ * The passwords are only ever in memory: on the way out in the notes of MachineContents, on the way back in a file in memory that is installed for root.
+ * Works with MachineSystem.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		return this;
+	}
+
+	/**
+	 * The kinds that are saved.
+	 *
+	 * @return An array of NetworkManager connection types.
+	 */
+	private function kinds() {
+		return [ "802-11-wireless", "vpn", "wireguard", "gsm" ];
+	}
+
+	/**
+	 * The settings of a connection that can have a password.
+	 *
+	 * @return An array of setting names.
+	 */
+	private function secretSettings() {
+		return [ "802-11-wireless-security", "802-1x", "vpn", "wireguard", "gsm" ];
+	}
+
+	/**
+	 * Asks NetworkManager something, without ever opening a window that asks for a password.
+	 *
+	 * @param path The object path.
+	 * @param call The interface and the method, as an array with the arguments after them.
+	 *
+	 * @return The first value of the answer. Throws when there is no answer.
+	 */
+	private function ask( path, call ) {
+		var argv = [ "busctl", "--json=short", "--allow-interactive-authorization=no", "call", "org.freedesktop.NetworkManager", arguments.path ];
+		for ( var word in arguments.call )
+			argv.append( word );
+		var run = variables.proc.exec( argv, 15 );
+		if ( run.exitCode != 0 )
+			throw( message = variables.proc.why( run ) );
+		return jsonDeserialize( run.output ).data[ 1 ];
+	}
+
+	/**
+	 * The object paths of all connections.
+	 *
+	 * @return An array of paths. Empty when NetworkManager is not here.
+	 */
+	private function paths() {
+		try {
+			return ask( "/org/freedesktop/NetworkManager/Settings", [ "org.freedesktop.NetworkManager.Settings", "ListConnections" ] );
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	/**
+	 * Reads the connections with their passwords.
+	 *
+	 * @return { connections: [ the settings as NetworkManager gives them: setting, key, { type, data } ], unread: the names of those whose password
+	 *   could not be read }.
+	 */
+	function here() {
+		var found = { connections: [], unread: [] };
+		for ( var path in paths() ) {
+			var one = {};
+			try {
+				one = ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ] );
+			} catch ( any e ) {
+				continue;
+			}
+			if ( !arrayFind( kinds(), one.connection.type.data ) )
+				continue;
+			// one setting of a connection can have the password and another one none, so one answer is enough
+			var isAsked = false;
+			var isRead = false;
+			for ( var setting in secretSettings() ) {
+				// owe is an open network that only encrypts
+				if ( !structKeyExists( one, setting ) || ( one[ setting ][ "key-mgmt" ] ?: { data: "" } ).data == "owe" )
+					continue;
+				isAsked = true;
+				try {
+					join( one, ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSecrets", "s", setting ] ) );
+					isRead = true;
+				} catch ( any e ) {
+					continue;
+				}
+			}
+			if ( isAsked && !isRead )
+				found.unread.append( one.connection.id.data );
+			found.connections.append( one );
+		}
+		return found;
+	}
+
+	/**
+	 * Adds the passwords to the settings of a connection.
+	 *
+	 * @param one The settings. They are changed.
+	 * @param secrets The answer of GetSecrets.
+	 *
+	 * @return Nothing.
+	 */
+	private function join( one, secrets ) {
+		for ( var setting in arguments.secrets )
+			for ( var key in arguments.secrets[ setting ] ) {
+				var value = arguments.secrets[ setting ][ key ];
+				if ( key != "peers" || !structKeyExists( arguments.one[ setting ], "peers" ) ) {
+					arguments.one[ setting ][ key ] = value;
+					continue;
+				}
+				// the preshared key of a WireGuard peer comes in a list of its own
+				for ( var secret in value.data )
+					for ( var peer in arguments.one[ setting ].peers.data )
+						if ( compare( peer[ "public-key" ].data, secret[ "public-key" ].data ) == 0 )
+							for ( var part in secret )
+								peer[ part ] = secret[ part ];
+			}
+	}
+
+	// ---- bringing back ----
+	/**
+	 * The saved connections that are not here.
+	 *
+	 * @param saved An array of { id, uuid }, or of the settings of here().
+	 *
+	 * @return The same rows, without the ones whose name or number is here.
+	 */
+	function missing( saved ) {
+		var known = {};
+		for ( var path in paths() )
+			try {
+				var one = ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ] );
+				known[ "id " & one.connection.id.data ] = true;
+				known[ "uuid " & one.connection.uuid.data ] = true;
+			} catch ( any e ) {
+				continue;
+			}
+		return arguments.saved.filter( function( row ) {
+			var id = structKeyExists( row, "connection" ) ? row.connection.id.data : row.id;
+			var uuid = structKeyExists( row, "connection" ) ? row.connection.uuid.data : row.uuid;
+			return !structKeyExists( known, "id " & id ) && !structKeyExists( known, "uuid " & uuid );
+		} );
+	}
+
+	/**
+	 * Adds connections to this computer, with sudo.
+	 *
+	 * @param connections The settings of each, as here() gave them.
+	 * @param memory A folder in memory.
+	 * @param oldHome The home folder of the other computer, for certificates in it.
+	 *
+	 * @return { added, left }.
+	 */
+	function add( connections, memory, oldHome ) {
+		var answer = { added: 0, left: [] };
+		if ( !arguments.connections.len() )
+			return answer;
+		if ( !len( arguments.memory ) )
+			return { added: 0, left: [ { "name": "Wi-Fi and VPN", "why": "this system has no folder in memory to put the passwords in" } ] };
+		var folder = variables.environ.named( "nmConnections", "/etc/NetworkManager/system-connections" );
+		for ( var one in arguments.connections ) {
+			var uuid = one.connection.uuid.data;
+			if ( !reFind( "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", uuid ) )
+				continue;
+			// made with mktemp, so nobody else can have put a file or a link there
+			var made = variables.proc.exec( [ "mktemp", arguments.memory & "/bxos-connection-XXXXXXXX" ], 5 );
+			var file = trim( made.output );
+			try {
+				if ( made.exitCode != 0 )
+					throw( message = variables.proc.why( made ) );
+				fileWrite( file, keyfile( one, arguments.oldHome ) );
+				var run = variables.proc.exec( [ "sudo", "install", "-D", "-m", "600", "-o", "root", "-g", "root", file, folder & "/" & uuid & ".nmconnection" ], 120 );
+				if ( run.exitCode != 0 )
+					throw( message = variables.proc.why( run ) );
+				answer.added++;
+			} catch ( any e ) {
+				answer.left.append( { "name": one.connection.id.data, "why": e.message, "retry": true } );
+			} finally {
+				if ( made.exitCode == 0 )
+					variables.proc.exec( [ "rm", "-f", "--", file ], 5 );
+			}
+		}
+		if ( answer.added ) {
+			var read = variables.proc.exec( [ "sudo", "nmcli", "connection", "reload" ], 30 );
+			if ( read.exitCode != 0 )
+				answer.left.append( { "name": "Wi-Fi and VPN", "why": "they are used after a restart" } );
+		}
+		return answer;
+	}
+
+	/**
+	 * Writes a connection as a NetworkManager keyfile. What belongs to one computer is left out: its network card, its users and when it was last used.
+	 *
+	 * @param one The settings.
+	 * @param oldHome The old home folder; a certificate in it is looked for in yours.
+	 *
+	 * @return The text of the file.
+	 */
+	function keyfile( one, oldHome = "" ) {
+		var skipped = { "connection": [ "permissions", "timestamp", "read-only", "master", "slave-type", "controller", "port-type" ], "802-11-wireless": [ "mac-address", "seen-bssids", "security", "mac-address-blacklist", "mac-address-denylist" ], "ipv4": [ "addresses", "routes", "dns" ], "ipv6": [ "addresses", "routes", "dns" ], "gsm": [ "device-id", "sim-id", "sim-operator-id" ] };
+		if ( arguments.one.connection.type.data != "wireguard" )
+			skipped.connection.append( "interface-name" );
+		var lines = [];
+		for ( var setting in arguments.one ) {
+			if ( !reFind( "^[a-z0-9-]+$", setting ) || structIsEmpty( arguments.one[ setting ] ) )
+				continue;
+			lines.append( "[" & setting & "]" );
+			var after = [];
+			for ( var key in arguments.one[ setting ] ) {
+				if ( arrayFind( skipped[ setting ] ?: [], key ) )
+					continue;
+				var value = arguments.one[ setting ][ key ];
+				if ( key == "address-data" || key == "route-data" )
+					for ( var line in addresses( key == "address-data" ? "address" : "route", value.data ) )
+						lines.append( line );
+				else if ( key == "dns-data" )
+					lines.append( "dns=" & joined( value.data ) );
+				else if ( key == "peers" )
+					for ( var peer in value.data )
+						after.append( peerText( peer ) );
+				else if ( value.type == "a{ss}" ) {
+					// the values of a VPN are keys of the setting itself, and its passwords have a part of their own
+					var rows = [];
+					for ( var name in value.data )
+						if ( !reFind( "[=\[\]#char( 10 )#]", name ) )
+							rows.append( name & "=" & escaped( value.data[ name ] ) );
+					if ( key == "secrets" )
+						after.append( "[vpn-secrets]" & char( 10 ) & rows.toList( char( 10 ) ) );
+					else
+						for ( var row in rows )
+							lines.append( row );
+				} else {
+					var text = plain( value, arguments.oldHome );
+					if ( len( text ) )
+						lines.append( key & "=" & text );
+				}
+			}
+			for ( var block in after )
+				lines.append( block );
+		}
+		return lines.toList( char( 10 ) ) & char( 10 );
+	}
+
+	/**
+	 * The lines of the addresses or routes.
+	 *
+	 * @param name address or route.
+	 * @param rows The rows of address-data or route-data.
+	 *
+	 * @return An array of lines, for example address1=10.0.0.5/24.
+	 */
+	private function addresses( name, rows ) {
+		var lines = [];
+		var count = 0;
+		for ( var row in arguments.rows ) {
+			count++;
+			var text = ( row.address ?: row.dest ).data & "/" & row.prefix.data;
+			if ( arguments.name == "route" ) {
+				if ( structKeyExists( row, "next-hop" ) || structKeyExists( row, "metric" ) )
+					text &= "," & ( structKeyExists( row, "next-hop" ) ? row[ "next-hop" ].data : "" );
+				if ( structKeyExists( row, "metric" ) )
+					text &= "," & row.metric.data;
+			}
+			lines.append( arguments.name & count & "=" & text );
+		}
+		return lines;
+	}
+
+	/**
+	 * The part of a WireGuard peer.
+	 *
+	 * @param peer The peer.
+	 *
+	 * @return The text, with its heading.
+	 */
+	private function peerText( peer ) {
+		var lines = [ "[wireguard-peer." & arguments.peer[ "public-key" ].data & "]" ];
+		for ( var key in arguments.peer )
+			if ( key != "public-key" )
+				lines.append( key & "=" & plain( arguments.peer[ key ] ) );
+		return lines.toList( char( 10 ) );
+	}
+
+	/**
+	 * A value as the keyfile wants it.
+	 *
+	 * @param value { type, data }.
+	 * @param oldHome The old home folder, for a certificate in it.
+	 *
+	 * @return The text. Empty for a kind that is not known.
+	 */
+	private function plain( value, oldHome = "" ) {
+		switch ( arguments.value.type ) {
+			case "s":
+				return escaped( arguments.value.data );
+			case "b":
+				return arguments.value.data ? "true" : "false";
+			case "as":
+				return joined( arguments.value.data );
+			case "ay":
+				// the numbers of its letters: every name of a network can be written like this. A certificate is the path of its file
+				var text = "";
+				for ( var number in arguments.value.data )
+					text &= number > 0 && number < 128 ? char( number ) : "";
+				if ( left( text, 7 ) == "file://" ) {
+					var path = mid( text, 8, len( text ) );
+					return escaped( len( arguments.oldHome ) && left( path, len( arguments.oldHome ) + 1 ) == arguments.oldHome & "/" ? variables.environ.home() & mid( path, len( arguments.oldHome ) + 1, len( path ) ) : path );
+				}
+				return arguments.value.data.toList( ";" ) & ";";
+			case "i":
+
+			case "u":
+
+			case "x":
+
+			case "t":
+
+			case "y":
+				return arguments.value.data & "";
+			default:
+				return "";
+		}
+	}
+
+	/**
+	 * A list as the keyfile wants it.
+	 *
+	 * @param values An array of texts.
+	 *
+	 * @return The text, with ; after each.
+	 */
+	private function joined( values ) {
+		var text = "";
+		for ( var value in arguments.values )
+			text &= replace( escaped( value ), ";", "\;", "all" ) & ";";
+		return text;
+	}
+
+	/**
+	 * Writes a text so that the keyfile reads back the same one.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The text with \ for what has a meaning in the file.
+	 */
+	private function escaped( text ) {
+		var safe = replace( arguments.text & "", "\", "\\", "all" );
+		safe = replace( replace( replace( safe, char( 10 ), "\n", "all" ), char( 13 ), "\r", "all" ), char( 9 ), "\t", "all" );
+		return left( safe, 1 ) == " " ? "\s" & mid( safe, 2, len( safe ) ) : safe;
+	}
+}

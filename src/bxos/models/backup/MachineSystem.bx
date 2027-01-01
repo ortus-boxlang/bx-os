@@ -1,0 +1,210 @@
+/**
+ * The system settings of a machine backup: Wi-Fi and VPN connections, NAS folders that mount by themselves, the firewall, the login screen, the time zone and the
+ * language. Each one is set again with the command of BxOS that owns it, and only when this computer has another value.
+ * The firewall only gets what is missing; nothing that is open here is closed. Signing in without a password is never brought back.
+ * Works with MachineContents (saves), MachineRestore (brings back) and MachineConnections (Wi-Fi and VPN).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		variables.connections = new bxos.models.backup.MachineConnections( arguments.runner );
+		return this;
+	}
+
+	// ---- saving ----
+	/**
+	 * What is set on this machine. The passwords of the connections are not in it.
+	 *
+	 * @return { zone, isZoneAutomatic, isTimeFromNetwork, language, formats: empty when they follow the language, isLogin, firewall: { on, zone, zones: [ { name,
+	 *   ports, services } ] }, nas: [ { name, share } ], connections: [ { id, uuid, kind } ] }.
+	 */
+	function here() {
+		var time = new bxos.models.time.Time( variables.runner );
+		var clock = time.facts();
+		var words = new bxos.models.input.Locales( variables.runner ).current();
+		var firewall = new bxos.models.security.SecurityFirewall( variables.runner ).status();
+		var found = { "zone": clock.timezone, "isZoneAutomatic": time.autoActive(), "isTimeFromNetwork": clock.ntp, "language": words.language, "formats": words.follows ? "" : words.formats, "isLogin": new bxos.models.login.Greeter( variables.runner ).facts().enabled, "firewall": { "on": firewall.running, "zone": firewall.default_zone, "zones": [] }, "nas": [], "connections": [] };
+		for ( var zone in firewall.active_zones )
+			found.firewall.zones.append( { "name": zone.name, "ports": zone.ports, "services": zone.services } );
+		var known = new bxos.util.JsonStore().load( variables.environ.config( "nas.json" ), {} );
+		for ( var name in ( known.nas ?: {} ) )
+			for ( var share in ( known.nas[ name ].shares ?: {} ) )
+				if ( known.nas[ name ].shares[ share ].auto ?: false )
+					found.nas.append( { "name": name, "share": share } );
+		return found;
+	}
+
+	/**
+	 * Writes the connections with their passwords into the notes.
+	 *
+	 * @param file The file, in memory.
+	 *
+	 * @return { rows: [ { id, uuid, kind } ], unread: the names of those whose password could not be read }.
+	 */
+	function saveConnections( file ) {
+		var found = variables.connections.here();
+		if ( found.connections.len() ) {
+			variables.proc.exec( [ "sh", "-c", "umask 077; : > ""$1""", "sh", arguments.file ], 5 );
+			fileWrite( arguments.file, jsonSerialize( found.connections ) );
+		}
+		return {
+			rows  : found.connections.map( function( one ) {
+				return { "id": one.connection.id.data, "uuid": one.connection.uuid.data, "kind": one.connection.type.data };
+			} ),
+			unread: found.unread
+		};
+	}
+
+	// ---- bringing back ----
+	/**
+	 * Compares a saved machine with this one.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 *
+	 * @return { connections: the saved ones that are not here, steps: [ { text, argv } ] }: text is for people, argv the words after bxos.
+	 */
+	function missing( saved ) {
+		var found = { "connections": variables.connections.missing( arguments.saved.connections ?: [] ), "steps": [] };
+		var now = here();
+		var other = arguments.saved;
+		if ( other.isZoneAutomatic ?: false ) {
+			if ( !now.isZoneAutomatic )
+				found.steps.append( { "text": "a time zone that follows you", "argv": [ "time", "auto", "on", "--yes" ] } );
+		} else if ( isWord( other.zone ?: "" ) && other.zone != now.zone )
+			found.steps.append( { "text": "time zone " & other.zone, "argv": [ "time", "zone", other.zone, "--yes" ] } );
+		if ( ( other.isTimeFromNetwork ?: false ) && !now.isTimeFromNetwork )
+			found.steps.append( { "text": "time from the network", "argv": [ "time", "ntp", "on", "--yes" ] } );
+		if ( isWord( other.language ?: "" ) && other.language != now.language )
+			found.steps.append( { "text": "language " & other.language, "argv": [ "input", "language", other.language, "--yes" ] } );
+		if ( ( other.formats ?: "" ) != now.formats && ( isWord( other.formats ?: "" ) || ( len( now.formats ) && !len( other.formats ?: "" ) ) ) )
+			found.steps.append( { "text": "formats " & ( len( other.formats ?: "" ) ? other.formats : "as the language" ), "argv": [ "input", "locale", len( other.formats ?: "" ) ? other.formats : "auto", "--yes" ] } );
+		for ( var step in firewall( other.firewall ?: {}, now.firewall ) )
+			found.steps.append( step );
+		for ( var share in ( other.nas ?: [] ) ) {
+			var isHere = now.nas.some( function( one ) {
+				return one.name == share.name && one.share == share.share;
+			} );
+			if ( !isHere && left( share.name, 1 ) != "-" && left( share.share, 1 ) != "-" )
+				found.steps.append( { "text": "NAS folder " & share.name & "/" & share.share, "argv": [ "nas", "auto", "on", share.name, share.share, "--yes" ] } );
+		}
+		if ( ( other.isLogin ?: false ) && !now.isLogin )
+			found.steps.append( { "text": "the login screen", "argv": [ "login", "enable", "--yes" ] } );
+		return found;
+	}
+
+	/**
+	 * Tells whether a saved word can be given to a command, so nothing in a backup is read as an option.
+	 *
+	 * @param text The word.
+	 *
+	 * @return True for letters, digits and a few signs, starting with a letter or digit.
+	 */
+	private function isWord( text ) {
+		return reFind( "^[A-Za-z0-9][A-Za-z0-9_.@/+-]*$", arguments.text ) > 0;
+	}
+
+	/**
+	 * What the firewall is missing. Nothing here is closed or turned off.
+	 *
+	 * @param other The saved firewall.
+	 * @param now The firewall here.
+	 *
+	 * @return An array of { text, argv }; argv has sudo first for a service, which has no BxOS command.
+	 */
+	private function firewall( other, now ) {
+		var steps = [];
+		if ( !( arguments.other.on ?: false ) )
+			return steps;
+		if ( !arguments.now.on )
+			steps.append( { "text": "the firewall on", "argv": [ "security", "firewall", "on", "--yes" ] } );
+		if ( isWord( arguments.other.zone ?: "" ) && arguments.other.zone != arguments.now.zone )
+			steps.append( { "text": "firewall zone " & arguments.other.zone, "argv": [ "security", "firewall", "zone", arguments.other.zone, "--yes" ] } );
+		for ( var zone in ( arguments.other.zones ?: [] ) ) {
+			if ( !isWord( zone.name ) )
+				continue;
+			var open = { ports: [], services: [] };
+			for ( var one in arguments.now.zones )
+				if ( one.name == zone.name )
+					open = one;
+			for ( var port in zone.ports )
+				if ( isWord( port ) && !arrayFind( open.ports, port ) )
+					// a range is not taken by the command
+					steps.append( { "text": "open port " & port, "argv": find( "-", port ) ? [ "sudo", "firewall-cmd", "--permanent", "--zone=" & zone.name, "--add-port=" & port ] : [ "security", "firewall", "allow", port, "--zone=" & zone.name, "--yes" ] } );
+			for ( var service in zone.services )
+				if ( isWord( service ) && !arrayFind( open.services, service ) )
+					steps.append( { "text": "firewall service " & service, "argv": [ "sudo", "firewall-cmd", "--permanent", "--zone=" & zone.name, "--add-service=" & service ] } );
+		}
+		if (
+			steps.some( function( step ) {
+				return step.argv[ 1 ] == "sudo";
+			} )
+		)
+			steps.append( { "text": "", "argv": [ "sudo", "firewall-cmd", "--reload" ] } );
+		return steps;
+	}
+
+	/**
+	 * What the plan says after the name of the part.
+	 *
+	 * @param wanted The answer of missing().
+	 *
+	 * @return The text.
+	 */
+	function planText( wanted ) {
+		var words = [];
+		if ( arguments.wanted.connections.len() )
+			words.append( ( arguments.wanted.connections.len() == 1 ? "1 Wi-Fi or VPN connection with its password" : arguments.wanted.connections.len() & " Wi-Fi and VPN connections with their passwords" ) );
+		for ( var step in arguments.wanted.steps )
+			if ( len( step.text ) )
+				words.append( step.text );
+		return words.len() ? words.toList( ", " ) : "all here already";
+	}
+
+	/**
+	 * Sets what is missing.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 * @param connections The text of the connections from the notes, or an empty string.
+	 * @param oldHome The home folder of the other computer.
+	 * @param memory A folder in memory, for the passwords on their way.
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { text, left }.
+	 */
+	function setUp( saved, connections, oldHome, memory, tell ) {
+		var wanted = missing( arguments.saved );
+		var missed = [];
+		var done = 0;
+		if ( wanted.connections.len() ) {
+			if ( !len( arguments.connections ) )
+				missed.append( { "name": "Wi-Fi and VPN", "why": "they could not be read from the backup", "retry": true } );
+			else {
+				tell( "Wi-Fi and VPN" );
+				var added = variables.connections.add( variables.connections.missing( jsonDeserialize( arguments.connections ) ), arguments.memory, arguments.oldHome );
+				done += added.added;
+				for ( var one in added.left )
+					missed.append( one );
+			}
+		}
+		for ( var step in wanted.steps ) {
+			if ( len( step.text ) )
+				tell( step.text );
+			var run = step.argv[ 1 ] == "sudo" ? variables.proc.exec( step.argv, 120 ) : variables.proc.self( step.argv, 1800 );
+			if ( run.exitCode == 0 )
+				done += len( step.text ) ? 1 : 0;
+			else
+				missed.append( { "name": len( step.text ) ? uCase( left( step.text, 1 ) ) & mid( step.text, 2, len( step.text ) ) : "The firewall", "why": variables.proc.why( run ), "retry": true } );
+		}
+		return { text: done ? done & " set" : "all here already", left: missed };
+	}
+}

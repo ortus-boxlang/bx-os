@@ -56,13 +56,18 @@ The place is a folder, a disk, or the name of a place you added (see [Back up yo
 |---|---|
 | Settings, also the ones of GTK apps | Screens and disks |
 | Themes and wallpapers | Drivers |
+| Fonts, icons and your own scripts in `~/.local/bin` | Browser and mail profiles |
+| The lists of your VS Code extensions, Java and Node versions | Databases, containers and virtual machines |
+| Wi-Fi and VPN connections with their passwords | Signing in without a password |
+| NAS folders, firewall, login screen, time zone and language | |
+| Background services: cloud folders, night light, power automation, timed tasks, and the ones you wrote | |
 | Plugins: their address, exact version and settings; the code of the ones you are writing | Fingerprints |
 | The list of apps and packages, Flatpak too | Passwords that other apps keep in the desktop keyring |
 | Passwords and keys that BxOS keeps | The sign-ins of your coding assistants |
 | Boxy and AI: your agents and what they remember, speech to text, and the list of your AI models | The AI models themselves |
 | Your files, the folders you ticked | |
 
-`--without=wallpapers,keys` leaves parts out, and `bxos backup machine schedule daily|weekly|off --yes` changes when it saves. A computer that was off catches up. Old saves stay until you run `bxos backup data forget --yes`, which keeps 7 daily, 4 weekly and 6 monthly ones.
+`--without=wallpapers,keys` leaves parts out, and `bxos backup machine schedule daily|weekly|off --yes` changes when it saves. A computer that was off catches up. Old saves are deleted for you, see [Old backups](#old-backups).
 
 ## Restore your machine
 
@@ -81,12 +86,61 @@ What you have now is saved first, and the last lines say how to go back to it. G
 - AI models are not downloaded unless you choose them. The plan shows the size of each one. Take all with `--models=all`, or some with `--models=ID,ID`. They come last, so you can use the computer while they download.
 - Sign in to Claude Code, Codex and your other coding assistants again. Voxtype may ask for its speech model again: `voxtype setup model`.
 - An agent in a folder outside your home folder is not saved. The save and the restore both name it.
+- Wi-Fi and VPN connections, the firewall and the login screen need your administrator password. The firewall only opens what was open; nothing that is open here is closed.
+- Cloud folders, night light, power automation and your own services are turned on again when they were on.
 - A key that has another value here stays as it is.
 - When a file is here already with other content, both are kept: the one from the backup gets its date in the name. Use `--existing=replace` or `--existing=skip` to change that.
 - When the backup is damaged, nothing is replaced. In your own files, only the damaged ones are missing, and they are listed.
 - What could not come back, for example an app that is no longer in the repositories, is listed with the reason.
 
 Sign out and in again when it is done.
+
+## Old backups
+
+Old backups are deleted after a save that worked. Choose how many stay:
+
+```bash
+bxos backup cleanup                      # what is chosen, and the choices
+bxos backup cleanup long --yes           # less, normal, long or everything
+bxos backup cleanup custom --daily=10 --weekly=4 --monthly=12 --yes
+bxos backup cleanup now --yes            # clean up now
+```
+
+| Choice | What stays |
+|---|---|
+| `less` | 7 daily, 2 weekly |
+| `normal` (the default) | 7 daily, 4 weekly, 6 monthly |
+| `long` | 14 daily, 8 weekly, 24 monthly |
+| `custom` | your own numbers |
+| `everything` | nothing is ever deleted |
+
+Only the backups of this computer are touched, also when other computers use the same place. The newest one always stays. Nothing is deleted after a save that failed, or while a check has found a problem.
+
+## Checks
+
+BxOS looks after your backups by itself:
+
+| When | What |
+|---|---|
+| After every save | Opens the new backup. |
+| Every week | Looks whether anything is missing in the place. |
+| Every month | Reads part of the saved data and compares it, another part each time. A disk or NAS is read in 12 parts, a place on the internet in parts of about 500 MB. |
+| Every month | A practice restore: a few files are restored to a folder of their own, compared and deleted again. |
+
+```bash
+bxos backup check                        # how the checks ended
+bxos backup check all                    # check now: structure, data, practice or all
+bxos backup check --monthly-reading=off  # do not download data from places on the internet every month
+```
+
+When something is wrong you get a notification, the status turns to `warn`, and no old backup is deleted. Then run:
+
+```bash
+bxos backup repair        # shows what can be saved and which files are lost, changes nothing
+bxos backup repair --yes
+```
+
+The repair rescues what can be read, saves this computer again so files you still have fill the holes, and only then takes the damaged parts out of old backups. A place that cannot be reached, for example a disk that is not connected, is no problem: it is checked later.
 
 ## See the status
 
@@ -100,7 +154,7 @@ There is one row for each kind of backup: the **whole machine**, **config** snap
 | Health | Meaning |
 |---|---|
 | `ok` | The newest backup is within the limit and the last run did not fail. |
-| `warn` | It is older than the limit, the last run failed, or restic is missing. |
+| `warn` | It is older than the limit, the last run failed, a check found a problem, or restic is missing. |
 | `none` | Nothing to judge yet: not set up, or never run. |
 
 There is no separate "back up now" command: the row's own command does it, `backup machine now --yes`, `backup config now`, `backup snapshots create --yes` or `backup data run --all --yes` (the JSON says which in `action`).

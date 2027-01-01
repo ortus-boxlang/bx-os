@@ -1,0 +1,195 @@
+/**
+ * The background services of a machine backup: which ones of BxOS are on, such as cloud folders, night light and the timed tasks, and the services you wrote
+ * yourself in ~/.config/systemd/user. They are turned on again after the settings and the apps they need are back.
+ * Each one of BxOS is turned on with its own command, which writes the service for this computer. Works with MachineContents and MachineRestore.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		return this;
+	}
+
+	/**
+	 * The services of BxOS that can be on.
+	 *
+	 * @return An array of { id, label, unit, argv: the words after bxos that turn it on }. The timed tasks come first, because others use them when they are there.
+	 */
+	private function known() {
+		return [ { id: "scheduler", label: "Timed tasks", unit: "", argv: [ "scheduler", "install", "--yes" ] }, { id: "nightshift", label: "Night light", unit: "bxos-wlsunset.service", argv: [ "nightshift", "on" ] }, { id: "power", label: "Power automation", unit: "bxos-power-automation.timer", argv: [ "power", "automation", "on", "--yes" ] }, { id: "airplay", label: "AirPlay", unit: "bxos-airplay.service", argv: [ "airplay", "on" ] }, { id: "notifications", label: "Notification history", unit: "bxos-notify-watch.service", argv: [ "notify", "watch", "--start" ] }, { id: "updates", label: "Update notifications", unit: "bxos-update-check.timer", argv: [ "update", "notifications", "on" ] } ];
+	}
+
+	/**
+	 * The folder with the services of this user.
+	 *
+	 * @return The path.
+	 */
+	private function folder() {
+		return variables.environ.xdgConfig( "systemd/user" );
+	}
+
+	/**
+	 * Tells whether a service of BxOS is on.
+	 *
+	 * @param row A row of known().
+	 *
+	 * @return True when it runs, or starts when you sign in.
+	 */
+	private function isOn( row ) {
+		if ( arguments.row.id == "scheduler" )
+			return new bxos.models.scheduler.Scheduler( "", variables.runner ).isInstalled();
+		return variables.systemd.isActive( arguments.row.unit, true ) || variables.systemd.enabled( arguments.row.unit, true );
+	}
+
+	/**
+	 * Tells whether a file name is a service that is not made by BxOS.
+	 *
+	 * @param name The file name.
+	 *
+	 * @return True when it is one of yours.
+	 */
+	private function isYours( name ) {
+		return reFind( "^[A-Za-z0-9][A-Za-z0-9:_.\\@-]*\.(service|timer|socket|path|target|mount|automount|slice)$", arguments.name ) > 0 && !reFind( "^(bxos|bxagents?|bx-agents?)[-.]", arguments.name );
+	}
+
+	// ---- saving ----
+	/**
+	 * What is on here.
+	 *
+	 * @return { on: the ids of known(), clouds: [ { name, folder } ], units: the file names of your own services, enabled: the names of the services
+	 *   you turned on, also ones that came with a package }.
+	 */
+	function here() {
+		var found = { "on": [], "clouds": [], "units": [], "enabled": [] };
+		for ( var row in known() )
+			if ( isOn( row ) )
+				found.on.append( row.id );
+		if ( !directoryExists( folder() ) )
+			return found;
+		for ( var name in directoryList( folder(), false, "name" ) ) {
+			var file = folder() & "/" & name;
+			if ( left( name, 11 ) == "bxos-cloud-" && right( name, 8 ) == ".service" && variables.systemd.enabled( name, true ) ) {
+				var start = reFind( "ExecStart=[^#char( 10 )#]+ --vfs-cache-mode", fileRead( file ) );
+				if ( start ) {
+					var words = listToArray( listFirst( mid( fileRead( file ), start, 4000 ), char( 10 ) ), " " );
+					var place = arrayFind( words, "--vfs-cache-mode" );
+					found.clouds.append( { "name": mid( name, 12, len( name ) - 19 ), "folder": words[ place - 1 ] } );
+				}
+			}
+			// a link here is a service that is hidden or has another name, not one you wrote
+			if ( fileExists( file ) && isYours( name ) && variables.proc.exec( [ "test", "-L", file ], 5 ).exitCode != 0 )
+				found.units.append( name );
+			else if ( right( name, 2 ) == ".d" && directoryExists( file ) && isYours( left( name, len( name ) - 2 ) ) )
+				found.units.append( name );
+		}
+		// turning a service on makes a link to it in a folder NAME.wants
+		var links = variables.proc.exec( [ "find", folder(), "-mindepth", "2", "-maxdepth", "2", "-type", "l", "-path", "*.wants/*", "-printf", "%f" & char( 10 ) ], 10 );
+		for ( var link in listToArray( links.output & "", char( 10 ) ) )
+			if ( isYours( link ) && !arrayFind( found.enabled, link ) )
+				found.enabled.append( link );
+		return found;
+	}
+
+	/**
+	 * The files of your own services.
+	 *
+	 * @param saved What here() gave.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function paths( saved ) {
+		var found = [];
+		for ( var name in ( arguments.saved.units ?: [] ) )
+			if ( isYours( name ) || ( right( name, 2 ) == ".d" && isYours( left( name, len( name ) - 2 ) ) ) )
+				found.append( ".config/systemd/user/" & name );
+		return found;
+	}
+
+	// ---- bringing back ----
+	/**
+	 * Compares a saved machine with this one.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 * @param oldHome The home folder of the other computer.
+	 *
+	 * @return { steps: [ { text, argv } ], units: your own services, enabled: the ones to turn on }.
+	 */
+	function missing( saved, oldHome ) {
+		var found = { "steps": [], "units": arguments.saved.units ?: [], "enabled": [] };
+		for ( var row in known() )
+			if ( arrayFind( arguments.saved.on ?: [], row.id ) && !isOn( row ) )
+				found.steps.append( { "text": row.label, "argv": row.argv } );
+		for ( var cloud in ( arguments.saved.clouds ?: [] ) ) {
+			if ( !reFind( "^[A-Za-z0-9][A-Za-z0-9_-]*$", cloud.name ) || variables.systemd.enabled( "bxos-cloud-" & cloud.name & ".service", true ) )
+				continue;
+			var place = cloud.folder;
+			if ( left( place, len( arguments.oldHome ) + 1 ) == arguments.oldHome & "/" )
+				place = variables.environ.home() & mid( place, len( arguments.oldHome ) + 1, len( place ) );
+			found.steps.append( { "text": "Cloud folder " & cloud.name, "argv": [ "cloud", "mount", cloud.name, "--path=" & place, "--yes" ] } );
+		}
+		for ( var unit in ( arguments.saved.enabled ?: [] ) )
+			if ( isYours( unit ) && !variables.systemd.enabled( unit, true ) )
+				found.enabled.append( unit );
+		return found;
+	}
+
+	/**
+	 * What the plan says after the name of the part.
+	 *
+	 * @param wanted The answer of missing().
+	 *
+	 * @return The text.
+	 */
+	function planText( wanted ) {
+		var words = arguments.wanted.steps.map( function( step ) {
+			return step.text;
+		} );
+		for ( var unit in arguments.wanted.enabled )
+			words.append( unit );
+		return words.len() ? words.toList( ", " ) : "all on already";
+	}
+
+	/**
+	 * Turns on what was on. The files of your own services are copied already.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 * @param oldHome The home folder of the other computer.
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { text, left }.
+	 */
+	function setUp( saved, oldHome, tell ) {
+		var wanted = missing( arguments.saved, arguments.oldHome );
+		var missed = [];
+		var done = 0;
+		for ( var step in wanted.steps ) {
+			tell( step.text );
+			var run = variables.proc.self( step.argv, 600 );
+			if ( run.exitCode == 0 )
+				done++;
+			else
+				missed.append( { "name": step.text, "why": variables.proc.why( run ), "retry": true } );
+		}
+		if ( wanted.units.len() )
+			variables.systemd.reload( true );
+		for ( var unit in wanted.enabled ) {
+			tell( unit );
+			var started = variables.systemd.enable( unit, true );
+			if ( started.exitCode == 0 )
+				done++;
+			else
+				missed.append( { "name": unit, "why": variables.proc.why( started ), "retry": true } );
+		}
+		return { text: done ? done & " turned on" : "all on already", left: missed };
+	}
+}

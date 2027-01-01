@@ -1664,9 +1664,6 @@ bxos backup data run [--target=NAME] [--yes]
 bxos backup data list [--target=NAME]
 bxos backup data files ID [PATH]
 bxos backup data restore ID --to=DIR [--include=PATH] [--yes]
-bxos backup data verify [--deep]
-bxos backup data forget [--yes]
-bxos backup data retention [--daily=N --weekly=N --monthly=N]
 bxos backup data schedule hourly|daily|off|status [--yes]
 bxos backup data folders [PATH] [--hidden] [--files] [--search=TEXT] [--sizes]
 bxos backup data tick|untick PATH...
@@ -1674,6 +1671,9 @@ bxos backup data include|exclude add|remove PATH_OR_PATTERN
 bxos backup send ID|all --to=TARGET [--from=TARGET] [--yes]
 bxos backup export data ID --to=FILE.tar|FILE.zip [--path=/PATH] [--target=NAME] [--yes]
 bxos backup export config ID --to=FILE.tar.gz [--yes]
+bxos backup cleanup [less|normal|long|custom|everything|now] [--daily=N --weekly=N --monthly=N] [--target=NAME] [--yes]
+bxos backup check [all|structure|data|practice] [--target=NAME] [--monthly-reading=on|off]
+bxos backup repair [--target=NAME] [--yes]
 bxos backup status [--json]
 bxos backup timeline [--local] [--json]
 ```
@@ -1700,6 +1700,9 @@ bxos backup data restore latest --to=~/restored --yes
 bxos backup send latest --from=usb --to=do --yes
 bxos backup export data latest --to=~/projects.zip --path=/home/me/Projects --yes
 bxos backup export config 20261113T153000 --to=~/my-setup.tar.gz --yes
+bxos backup cleanup long --yes
+bxos backup check all
+bxos backup repair
 bxos backup timeline --local
 ```
 

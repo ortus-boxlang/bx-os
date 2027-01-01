@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Backups look after themselves**: old backups are deleted after a save that worked (`bxos backup cleanup`, with choices from *less space* to *keep everything*). Every backup is opened after the save, the place is checked every week, and every month part of the data is read and a few files are restored for practice (`bxos backup check`). `bxos backup repair` shows what can be saved of a damaged backup, and repairs it.
+- **More in the machine backup**: Wi-Fi and VPN connections with their passwords, NAS folders, firewall, login screen, time zone and language, background services, fonts, icons, your own scripts, and the lists of VS Code extensions, Java and Node versions.
 - **Boxy and AI in the machine backup**: `bxos backup machine` now saves your agents and what they remember, Boxy's settings, speech to text and the list of your AI models. A restore sets Boxy and the local AI up again and starts what was on. Models are downloaded again only when you choose them with `--models`, and the plan shows their size.
 - **Save and restore your whole machine**: `bxos backup machine` saves your settings, themes, wallpapers, plugins with their exact versions, the list of your apps (Flatpak too), and your passwords and keys, encrypted with one passphrase, every day, to a disk, a NAS or the cloud, or into one file. `bxos backup machine restore` brings it back on the same computer or a new one: it shows the plan, saves what you have first, goes on after a stop with `--continue`, and lists what it could not bring back.
 - **Choose what is saved of your files**: `bxos backup data folders`, `tick` and `untick`, for folders and single files, hidden ones too.

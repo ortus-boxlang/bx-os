@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# NetworkManager with the connections in $PACKAGES.connections: N.json has the settings of one, N.secrets.json its passwords.
+folder="$PACKAGES.connections"
+[[ -d "$folder" ]] || { echo "Call failed: The name is not activatable" >&2; exit 1; }
+for word in "$@"; do case "$word" in /*) path="$word" ;; esac; done
+number="${path##*/}"
+case "$*" in
+	*ListConnections) (cd "$folder" && ls | sed -n 's/^\([0-9]*\)\.json$/"\/Settings\/\1"/p' | paste -sd, | sed 's/.*/{"type":"ao","data":[[&]]}/') ;;
+	*GetSettings) printf '{"type":"a{sa{sv}}","data":[%s]}' "$(cat "$folder/$number.json")" ;;
+	*"GetSecrets s "*) setting="${*: -1}"; secrets="$(jq -c --arg name "$setting" 'if has($name) then {($name): .[$name]} else empty end' "$folder/$number.secrets.json" 2>/dev/null)"
+		[[ -n "$secrets" ]] || { echo "Call failed: No agents were available for this request." >&2; exit 1; }
+		printf '{"type":"a{sa{sv}}","data":[%s]}' "$secrets" ;;
+esac
