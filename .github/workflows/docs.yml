@@ -1,4 +1,4 @@
-name: Publish Docs
+name: Publish Website
 
 # Builds the website (website/ + bxsites.yaml, with bxSites; the manual is website/docs/) and publishes site/ to GitHub Pages at https://bxos.ai
 # on every push to development. Needs GitHub Pages enabled (Settings -> Pages -> Source: Deploy from a branch -> gh-pages, / root)
@@ -6,11 +6,13 @@ name: Publish Docs
 # A pull request builds and audits the site without publishing it.
 # The command reference check (gen-docs.sh --check) runs in ci.yml, where MatchBox is available.
 on:
+  # Only website changes run this: the source has its own workflow (ci.yml).
   push:
     branches: [development]
+    paths: ['website/**', 'bxsites.yaml', '.github/workflows/docs.yml', 'tools/site_apps.bxs', 'tools/SiteApps.bx', 'tests/site_apps_test.bxs']
   pull_request:
     branches: [development]
-    paths: ['website/**', 'bxsites.yaml', 'src/bxos/commands/**', 'tools/gen_docs.bxs', 'bootstrap/gen-docs.sh', '.github/workflows/docs.yml']
+    paths: ['website/**', 'bxsites.yaml', '.github/workflows/docs.yml', 'tools/site_apps.bxs', 'tools/SiteApps.bx', 'tests/site_apps_test.bxs']
   workflow_dispatch:
 
 permissions:
@@ -18,7 +20,7 @@ permissions:
 
 # a newer push or pull request update cancels the older build: only the newest site is worth publishing
 concurrency:
-  group: "docs-${{ github.ref_name }}"
+  group: "website-${{ github.ref_name }}"
   cancel-in-progress: true
 
 jobs:
@@ -32,6 +34,12 @@ jobs:
         uses: ortus-boxlang/setup-boxlang@1.8.0
         with:
           modules: bx-sites bx-image
+
+      # the Apps page lists the app catalog (src/resources/catalog) as it is now
+      - name: Refresh and test the app list
+        run: |
+          boxlang tools/site_apps.bxs
+          cd tools && boxlang ../tests/site_apps_test.bxs
 
       - name: Build the site
         run: boxlang bxSites build
