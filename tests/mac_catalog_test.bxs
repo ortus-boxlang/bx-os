@@ -173,12 +173,21 @@ testkit.check( "and then 3", result.exitCode == 0 && deserializeJSON( fileRead( 
 // ---- bad input ----
 badSettings = [ { label: "a channel that is not stable or snapshot", change: { CHANNEL: "nightly" } }, { label: "the snapshot channel for a stable image", change: { CHANNEL: "snapshot" } }, { label: "a missing package folder", change: { PACKAGE_DIR: work & "/none" } }, { label: "a missing engine", change: { ENGINE_FILE: work & "/none.tar.gz" } }, { label: "an engine version that is not X.Y.Z", change: { ENGINE_VERSION: "latest" } }, { label: "a missing signing key", change: { SIGNING_KEY_FILE: work & "/none.key" } }, { label: "a time that is not RFC 3339 UTC", change: { PUBLISHED: "2027-01-15 10:00" } }, { label: "a base URL that is not https", change: { BASE_URL: "http://example.com" } }, { label: "a previous catalog of another channel", change: { PREVIOUS: work & "/snapshot.json" } } ];
 fileWrite( work & "/snapshot.json", serializeJSON( { "channel": "snapshot", "sequence": 7 } ) );
+fileWrite( work & "/snapshot.json.sig", signatureCreate( fileRead( work & "/snapshot.json" ), keys.privatePem ) );
 for ( bad in badSettings ) {
 	environment = duplicate( buildEnvironment );
 	environment.append( bad.change );
 	result = runScript( environment, [ "build", work & "/bad" ] );
 	testkit.check( "build refuses " & bad.label & " (exit 2)", result.exitCode == 2 );
 }
+// the previous catalog's sequence counts only when its signature checks: a changed or unsigned copy is refused
+unsignedFile = work & "/unsigned.json";
+fileWrite( unsignedFile, serializeJSON( { "channel": "stable", "sequence": 90 } ) );
+environment = duplicate( buildEnvironment );
+environment.PREVIOUS = unsignedFile;
+testkit.check( "build refuses a previous catalog without a signature (exit 2)", runScript( environment, [ "build", work & "/bad" ] ).exitCode == 2 );
+fileWrite( unsignedFile & ".sig", fileReadBinary( signatureFile ) );
+testkit.check( "build refuses a previous catalog whose signature is for another file (exit 2)", runScript( environment, [ "build", work & "/bad" ] ).exitCode == 2 );
 testkit.check( "nothing is written for bad input", !directoryExists( work & "/bad" ) );
 fileWrite( packageFolder & "/installer_data.json", serializeJSON( { "os_list": [ { "name": "BxOS", "package": "bxos-mac-9.9.9.zip" } ] } ) );
 testkit.check( "build refuses installer data that names another zip", runScript( buildEnvironment, [ "build", work & "/bad" ] ).exitCode == 2 );

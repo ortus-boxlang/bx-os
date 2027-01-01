@@ -1,0 +1,66 @@
+name: Build and boot the BxOS Mac image
+description: >
+  Builds the Apple Silicon image (EDITION=mac on Asahi Alarm, COMMAND-CONTRACT 13.98) and its package for Asahi's installer
+  (try/factory/mac-package.bxs), then boots the disk under QEMU with U-Boot as the firmware and waits for the BxOS menu on the serial
+  line. Used by CI job 9b (ci.yml) and by the Mac publish workflow (mac.yml), so both build the image the same way. The caller checks out
+  the source and downloads the aarch64 bxos to work/bin/bxos and the aarch64 packages to work/packages/aarch64 first.
+  Leaves out/bxos-mac-aarch64.img, the package in out/mac/ and the logs in out/.
+inputs:
+  image:
+    description: The image version, X.Y.Z-snapshot (snapshot channel) or X.Y.Z (stable)
+    required: true
+  snap:
+    description: The Arch Linux ARM snapshot date, YYYY/MM/DD
+    required: true
+  commit:
+    description: The bx-os commit the image and its bxos come from
+    required: true
+  github-token:
+    description: A token for the factory's GitHub downloads
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build the Mac image and its package (privileged Arch Linux ARM container)
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        IMAGE: ${{ inputs.image }}
+        SNAP: ${{ inputs.snap }}
+        IMAGE_COMMIT: ${{ inputs.commit }}
+      run: |
+        set -euo pipefail
+        chmod +x work/bin/bxos
+        mkdir -p out
+        builder=$(bash scripts/alarm-container.sh)
+        # the package phase runs try/factory/mac-package.bxs with the MatchBox box.json names (the arm64 snapshot)
+        bash scripts/get-matchbox.sh work/matchbox
+        sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
+          -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/aarch64:/pkgs:ro" -v "$PWD/work/matchbox:/matchbox:ro" \
+          -e EDITION=mac -e PACKAGE_MATCHBOX=/matchbox -e IMAGE="$IMAGE" -e SNAP="$SNAP" -e IMAGE_COMMIT="${IMAGE_COMMIT::7}" -e PKG_DIR=/pkgs -e GITHUB_TOKEN="$GITHUB_TOKEN" \
+          "$builder" bash /src/try/factory/build-image.sh
+        sudo chown -R "$(id -u)" out
+        ls -l out out/mac
+        jq . out/mac/installer_data.json; cat out/mac/BUILD
+    - name: Boot it under QEMU with U-Boot and wait for the BxOS menu
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -y -q qemu-system-arm u-boot-qemu >/dev/null
+        accel=tcg; [[ -w /dev/kvm ]] || sudo chmod 666 /dev/kvm 2>/dev/null || true; [[ -w /dev/kvm ]] && accel=kvm
+        cpu=max; [[ "$accel" == kvm ]] && cpu=host
+        timeout 300 qemu-system-aarch64 -M virt -accel "$accel" -cpu "$cpu" -m 2048 -nographic -no-reboot \
+          -bios /usr/lib/u-boot/qemu_arm64/u-boot.bin \
+          -drive file=out/bxos-mac-aarch64.img,format=raw,if=virtio,snapshot=on > out/mac-boot.log 2>&1 &
+        qemu=$!
+        # Limine draws its menu one letter at a time with cursor moves, so the escape codes are removed before searching
+        menu() { sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' out/mac-boot.log | grep -aq 'BxOS'; }
+        for _ in $(seq 1 120); do
+          if menu; then break; fi
+          kill -0 "$qemu" 2>/dev/null || break
+          sleep 2
+        done
+        kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true
+        tail -c 4000 out/mac-boot.log | tr -cd '[:print:]\n' | tail -40
+        menu || { echo "::error::U-Boot did not reach the BxOS menu (Limine at EFI/BOOT/BOOTAA64.EFI)"; exit 1; }
+        echo "U-Boot started Limine, and Limine showed the BxOS menu"

@@ -269,6 +269,7 @@ jobs:
           (cd src && matchbox ../tests/sounds_test.bxs)
           (cd src && matchbox ../tests/mac_package_test.bxs)
           (cd src && matchbox ../tests/mac_catalog_test.bxs)
+          (cd src && matchbox ../tests/mac_publish_test.bxs)
           (cd src && matchbox ../tests/shortcuts_test.bxs)
           (cd src && matchbox ../tests/keystyle_test.bxs)
           (cd src && matchbox ../tests/keyboard_catalog_test.bxs)
@@ -572,6 +573,7 @@ jobs:
           (cd src && matchbox ../tests/sounds_test.bxs)
           (cd src && matchbox ../tests/mac_package_test.bxs)
           (cd src && matchbox ../tests/mac_catalog_test.bxs)
+          (cd src && matchbox ../tests/mac_publish_test.bxs)
       - name: Publish verified aarch64 artifact
         uses: actions/upload-artifact@v7
         with:
@@ -948,7 +950,7 @@ jobs:
           set -euo pipefail
           if [[ "${{ github.event_name }}" == workflow_dispatch ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD")"
-          if grep -E '^(try/factory/build-image\.sh$|try/factory/mac-package\.bxs$|packaging/bxos-full-os/|src/resources/keys/asahi-alarm\.|tests/mac_package_test\.bxs$|tests/mac-first-boot-test\.sh$|\.github/workflows/ci\.yml$)' <<<"$files"; then
+          if grep -E '^(try/factory/build-image\.sh$|try/factory/mac-package\.bxs$|\.github/actions/mac-image/|packaging/bxos-full-os/|src/resources/keys/asahi-alarm\.|tests/mac_package_test\.bxs$|tests/mac-first-boot-test\.sh$|\.github/workflows/ci\.yml$)' <<<"$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "The Mac image is not touched: no build"
@@ -956,6 +958,9 @@ jobs:
       - name: Make room
         if: steps.touch.outputs.run == 'true'
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - name: The Arch Linux ARM snapshot (the 1st of yesterday's month)
+        id: snap
+        run: echo "snap=$(date -u -d yesterday +%Y/%m)/01" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         if: steps.touch.outputs.run == 'true'
         with:
@@ -966,46 +971,15 @@ jobs:
         with:
           name: bxos-packages-aarch64
           path: work/packages
-      - name: Build the Mac image and its package (privileged Arch Linux ARM container)
+      # the same build and boot check as the Mac publish workflow (mac.yml): .github/actions/mac-image
+      - name: Build the Mac image and boot it to the BxOS menu
         if: steps.touch.outputs.run == 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          chmod +x work/bin/bxos
-          mkdir -p out
-          builder=$(bash scripts/alarm-container.sh)
-          # the package phase runs try/factory/mac-package.bxs with the MatchBox box.json names (the arm64 snapshot)
-          bash scripts/get-matchbox.sh work/matchbox
-          sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
-            -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/aarch64:/pkgs:ro" -v "$PWD/work/matchbox:/matchbox:ro" \
-            -e EDITION=mac -e PACKAGE_MATCHBOX=/matchbox -e IMAGE=0.0.0-snapshot -e SNAP="$(date -u -d yesterday +%Y/%m)/01" -e IMAGE_COMMIT="${GITHUB_SHA::7}" -e PKG_DIR=/pkgs -e GITHUB_TOKEN="$GITHUB_TOKEN" \
-            "$builder" bash /src/try/factory/build-image.sh
-          sudo chown -R "$(id -u)" out
-          ls -l out out/mac
-          jq . out/mac/installer_data.json; cat out/mac/BUILD
-      - name: Boot it under QEMU with U-Boot and wait for the BxOS menu
-        if: steps.touch.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -y -q qemu-system-arm u-boot-qemu >/dev/null
-          accel=tcg; [[ -w /dev/kvm ]] || sudo chmod 666 /dev/kvm 2>/dev/null || true; [[ -w /dev/kvm ]] && accel=kvm
-          cpu=max; [[ "$accel" == kvm ]] && cpu=host
-          timeout 300 qemu-system-aarch64 -M virt -accel "$accel" -cpu "$cpu" -m 2048 -nographic -no-reboot \
-            -bios /usr/lib/u-boot/qemu_arm64/u-boot.bin \
-            -drive file=out/bxos-mac-aarch64.img,format=raw,if=virtio,snapshot=on > out/mac-boot.log 2>&1 &
-          qemu=$!
-          # Limine draws its menu one letter at a time with cursor moves, so the escape codes are removed before searching
-          menu() { sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' out/mac-boot.log | grep -aq 'BxOS'; }
-          for _ in $(seq 1 120); do
-            if menu; then break; fi
-            kill -0 "$qemu" 2>/dev/null || break
-            sleep 2
-          done
-          kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true
-          tail -c 4000 out/mac-boot.log | tr -cd '[:print:]\n' | tail -40
-          menu || { echo "::error::U-Boot did not reach the BxOS menu (Limine at EFI/BOOT/BOOTAA64.EFI)"; exit 1; }
-          echo "U-Boot started Limine, and Limine showed the BxOS menu"
+        uses: ./.github/actions/mac-image
+        with:
+          image: 0.0.0-snapshot
+          snap: ${{ steps.snap.outputs.snap }}
+          commit: ${{ github.sha }}
+          github-token: ${{ github.token }}
       - uses: actions/upload-artifact@v7
         if: always() && steps.touch.outputs.run == 'true'
         with:
