@@ -30,7 +30,7 @@ flowchart LR
   A --> D["Contrast theme"]
 ```
 
-<video src="../../assets/clips/accessibility-page.webm" poster="../../assets/screenshots/accessibility-page.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/accessibility-page.webm" poster="/assets/screenshots/accessibility-page.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The accessibility commands and the zoom keys](../../assets/screenshots/accessibility-cli.webp)
 

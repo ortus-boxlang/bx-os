@@ -16,7 +16,7 @@ bxos ai agents setup --yes        # makes ~/Agents/Boxy, starts it, makes it you
 bxos ai agents ask how is my battery
 ```
 
-<video src="../../assets/clips/boxy-cli.webm" poster="../../assets/screenshots/boxy-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/boxy-cli.webm" poster="/assets/screenshots/boxy-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 ```mermaid
 flowchart LR
@@ -64,7 +64,7 @@ bxos ai agents new Boxy --model=openai-compatible/qwen3.5-0.8b --no-wizard
 bxos ai agents                             # your agents: running or not, the address, the default one
 ```
 
-<video src="../../assets/clips/ai-agents-cli.webm" poster="../../assets/screenshots/ai-agents-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/ai-agents-cli.webm" poster="/assets/screenshots/ai-agents-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 `new` runs `bxAgents new` in your projects folder, so every question and flag is bx-agents' own. You can make one anywhere else with `bxAgents new` and tell BxOS about it: `bxos ai agents add ~/work/shop-support`.
 

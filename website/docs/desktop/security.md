@@ -12,7 +12,7 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 
 A walk through every page, at twice the real speed:
 
-<video src="../../assets/clips/security-tour.webm" poster="../../assets/screenshots/security-overview.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/security-tour.webm" poster="/assets/screenshots/security-overview.webp" autoplay loop muted playsinline width="100%"></video>
 
 | Page | What it shows and does |
 |---|---|

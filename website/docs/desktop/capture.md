@@ -8,7 +8,7 @@ summary: Screenshots that copy and save themselves, an editor with arrows, text 
 
 Take a screenshot and it is on your clipboard and in a folder, with no clicks. Turn on **Edit first** and you get an editor before it goes anywhere. The same panel reads text, QR codes and colors off the screen and records the screen.
 
-<video src="../../assets/clips/capture-panel.webm" poster="../../assets/screenshots/capture-panel.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/capture-panel.webm" poster="/assets/screenshots/capture-panel.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Capture panel](../../assets/screenshots/capture-panel.webp)
 
@@ -44,7 +44,7 @@ If copy, save and edit are all off, a screenshot would go nowhere, so the comman
 
 After a screenshot that was saved (and did not open the editor first), a small BxOS preview card appears at the top right with the picture, its file name and three buttons: **Edit** opens it in the annotation editor, the folder button shows it in your file manager, and the bin deletes it. It is separate from the full Capture panel, and Noctalia's screenshot notification is not shown.
 
-<video src="../../assets/clips/preview-card.webm" poster="../../assets/screenshots/preview-card.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/preview-card.webm" poster="/assets/screenshots/preview-card.webp" autoplay loop muted playsinline width="100%"></video>
 
 Turn it off with the **Preview card** switch in the panel or `bxos screenshot settings --card=off`. It needs Noctalia and **Save a file** to be on, because the card shows the saved file.
 
@@ -77,7 +77,7 @@ The options you chose are remembered until the shell restarts. It is `bxos recor
 
 While a screen recording runs, a red timer ("● 00:42") shows at the left of the bar's right side, on every bar layout. Click it to stop and save the recording. It disappears when the recording ends, however it was stopped.
 
-<video src="../../assets/clips/recording-pill.webm" poster="../../assets/screenshots/recording-pill.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/recording-pill.webm" poster="/assets/screenshots/recording-pill.webp" autoplay loop muted playsinline width="100%"></video>
 
 `bxos record status --json` gives the same facts to your own scripts: `recording`, and while it runs `since` (epoch seconds), `seconds`, `file`, `region`, `audio` and `webcam`.
 

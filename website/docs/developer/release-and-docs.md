@@ -81,7 +81,7 @@ Images live in `website/assets/screenshots/` (`.webp`) and clips in `website/ass
 ```markdown
 ![The Control Center dashboard](../../assets/screenshots/control-center-dashboard.webp)
 
-<video src="../../assets/clips/control-center.webm" poster="../../assets/screenshots/control-center-dashboard.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/control-center.webm" poster="/assets/screenshots/control-center-dashboard.webp" autoplay loop muted playsinline width="100%"></video>
 ```
 
 Always write alt text that says what the picture shows. A clip needs a `poster` screenshot. `tools/record-term.py` records a terminal command for docs and pull requests.

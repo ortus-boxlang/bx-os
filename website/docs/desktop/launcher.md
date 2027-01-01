@@ -19,7 +19,7 @@ On the Noctalia desktop, `Super+Space` opens the BxOS launcher: one flat search 
 - a **Clipboard history** row, which opens the clipboard panel: the history on the left, the full text of the highlighted entry on the right, Enter copies it back (`Super+Ctrl+V` opens it directly);
 - **web searches** (DuckDuckGo, Google, GitHub, BoxLang docs) at the end.
 
-<video src="../../assets/clips/launcher-panel.webm" poster="../../assets/screenshots/launcher-answer.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/launcher-panel.webm" poster="/assets/screenshots/launcher-answer.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The launcher with a calculator answer](../../assets/screenshots/launcher-answer.webp)
 
@@ -45,7 +45,7 @@ Press **Tab** (or Enter on the *Ask Boxy* row, or `Super+Alt+B` to open the laun
 
 ![The app grid with theme icons](../../assets/screenshots/apps-grid-theme-icons.webp)
 
-<video src="../../assets/clips/apps-grid.webm" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/apps-grid.webm" autoplay loop muted playsinline width="100%"></video>
 
 ### The emoji picker
 
@@ -90,7 +90,7 @@ noctalia msg panel-toggle bxos/launcher:apps-window
 
 ![A level of the menu panel](../../assets/screenshots/menu-panel-capture.webp)
 
-<video src="../../assets/clips/menu-panel.webm" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/menu-panel.webm" autoplay loop muted playsinline width="100%"></video>
 
 Things you run often rise to the top (kept in `~/.local/state/bxos/launcher.json`). F2 opens the Actions list for the highlighted row. The menu panel is on `Super+Alt+Space`, for browsing by section.
 
@@ -116,7 +116,7 @@ bxos launcher setup --yes
 bxos launcher                  # what is set up
 ```
 
-<video src="../../assets/clips/launcher-cli.webm" poster="../../assets/screenshots/launcher-status.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/launcher-cli.webm" poster="/assets/screenshots/launcher-status.webp" autoplay loop muted playsinline width="100%"></video>
 
 `bxos launcher setup` shows its plan first. With `--yes` it:
 

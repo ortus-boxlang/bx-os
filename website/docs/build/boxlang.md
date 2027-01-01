@@ -67,7 +67,7 @@ bxos boxlang vscode                  # the BoxLang extension and developer pack
 
 VS Code is a default app; the wizard offers to add the BoxLang extension (`ortus-solutions.vscode-boxlang`) and the developer pack.
 
-<video src="../../assets/clips/boxlang-modules-page.webm" poster="../../assets/screenshots/modules-page.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/boxlang-modules-page.webm" poster="/assets/screenshots/modules-page.webp" autoplay loop muted playsinline width="100%"></video>
 
 The **Control Center** has a Modules page (`bxos tui modules`): `u` updates a module (or all outdated, on the first row), `x` removes one, `i` installs one. The **System panel** has a BoxLang tab: the version you run and the latest, an Update button, the modules with the ForgeBox version of each outdated one, Update modules, Open home folder and the Modules page. It asks ForgeBox at most every 10 minutes.
 
@@ -82,7 +82,7 @@ bxos boxlang servers start shop-api
 bxos boxlang servers open shop-api         # in the browser
 ```
 
-<video src="../../assets/clips/servers-cli.webm" poster="../../assets/screenshots/servers-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/servers-cli.webm" poster="/assets/screenshots/servers-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Servers page](../../assets/screenshots/servers-page.webp)
 

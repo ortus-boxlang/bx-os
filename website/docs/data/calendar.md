@@ -17,7 +17,7 @@ bxos calendar sync
 bxos calendar agenda --days=3
 ```
 
-<video src="../../assets/clips/calendar-cli.webm" poster="../../assets/screenshots/calendar-agenda.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/calendar-cli.webm" poster="/assets/screenshots/calendar-agenda.webp" autoplay loop muted playsinline width="100%"></video>
 
 ```mermaid
 flowchart LR
@@ -67,7 +67,7 @@ Click the clock in the bar. **Overview** shows the month and today's agenda; **R
 
 On **Reminders**, type what to be reminded about, pick a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or **at…** for a time such as 14:30) and press Enter or **Add reminder**. "Tonight" hides itself after 20:00. Each reminder has **Done** and **Remove**. **Clear all** asks twice before it forgets them.
 
-<video src="../../assets/clips/reminders.webm" poster="../../assets/screenshots/clock-reminders.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/reminders.webm" poster="/assets/screenshots/clock-reminders.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Reminders tab](../../assets/screenshots/clock-reminders.webp)
 
