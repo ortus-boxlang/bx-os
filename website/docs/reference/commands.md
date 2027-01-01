@@ -1634,9 +1634,10 @@ Backups of the whole machine, of your BxOS setup, of the system and of your file
 ```text
 bxos backup machine [--json]
 bxos backup machine setup --place=FOLDER|NAME [--without=PARTS] [--passphrase-file=FILE] [--yes]
-bxos backup machine now [--to=FILE] [--yes]
+bxos backup machine now [--to=FILE] [--background] [--yes]
 bxos backup machine list [--from=PLACE|FILE]
 bxos backup machine restore [ID] [--from=PLACE|FILE] [--only=PARTS] [--files] [--models=all|ID,ID] [--existing=both|replace|skip] [--continue] [--yes]
+bxos backup machine compare ID [LATER] [--from=PLACE]
 bxos backup machine schedule daily|weekly|off [--yes]
 bxos backup config now [--reason=TEXT] [--with-secrets]
 bxos backup config list
@@ -1656,13 +1657,17 @@ bxos backup snapshots delete ID
 bxos backup snapshots changes ID
 bxos backup snapshots restore ID PATH [--yes]
 bxos backup data status
+bxos backup data places [--json]
+bxos backup data connect SERVICE [--name=NAME] [--bucket=B --region=R --container=C --project=ID --credentials=FILE --endpoint=URL --host=H --user=U --path=P --port=N] [--keys-file=F]
+bxos backup data sign-in SERVICE [--name=NAME] [--yes] | --status | --cancel
 bxos backup data targets [--json]
 bxos backup data target add NAME --type=local|sftp|rest|s3|b2|azure|gs|rclone [--path=P --host=H --user=U --url=U --bucket=B --endpoint=URL --region=R --container=C --project=ID --credentials=FILE --remote=R] [--ask-keys | --keys-file=F]
 bxos backup data target remove NAME [--yes]
 bxos backup data init NAME [--yes]
-bxos backup data run [--target=NAME] [--yes]
+bxos backup data run [--target=NAME] [--background] [--yes]
 bxos backup data list [--target=NAME]
 bxos backup data files ID [PATH]
+bxos backup data bring-back ID PATH... [--to=DIR] [--existing=both|replace|skip] [--target=NAME] [--yes]
 bxos backup data restore ID --to=DIR [--include=PATH] [--yes]
 bxos backup data schedule hourly|daily|off|status [--yes]
 bxos backup data folders [PATH] [--hidden] [--files] [--search=TEXT] [--sizes]
@@ -1674,6 +1679,8 @@ bxos backup export config ID --to=FILE.tar.gz [--yes]
 bxos backup cleanup [less|normal|long|custom|everything|now] [--daily=N --weekly=N --monthly=N] [--target=NAME] [--yes]
 bxos backup check [all|structure|data|practice] [--target=NAME] [--monthly-reading=on|off]
 bxos backup repair [--target=NAME] [--yes]
+bxos backup progress [--json]
+bxos backup stop
 bxos backup status [--json]
 bxos backup timeline [--local] [--json]
 ```

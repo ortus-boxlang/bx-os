@@ -1,0 +1,172 @@
+/**
+ * Signs in to a cloud service with your browser, for backups: the logic of `bxos backup data sign-in`.
+ * rclone opens the page of the service, waits for your answer there, and keeps the sign-in in its own file ~/.config/rclone/rclone.conf, which only you can read.
+ * BxOS never sees your password. The command waits until you are done; a screen asks with --status how far it is, and stops it with --cancel.
+ * Google Drive is asked only for the files that rclone makes itself, so a backup can never read your other files there.
+ * Works with CloudServices, BackupPlaces and bxos.models.cloud.Cloud.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.places = new bxos.models.backup.BackupPlaces( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.folder = new bxos.util.Env().runtime( "sign-in" );
+		return this;
+	}
+
+	/**
+	 * Signs in and adds the place. It waits for you, ten minutes at most.
+	 *
+	 * @param id The id of the service.
+	 * @param name The name of the place (default: the id of the service).
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The result, with { name, service, where, has_backups }.
+	 */
+	function signIn( id, name = "", yes = false, dry = false ) {
+		var service = new bxos.models.backup.CloudServices().byId( arguments.id );
+		if ( service.group != "browser" )
+			return fail( "usage", service.label & " needs a key: bxos backup data connect " & service.id );
+		var called = len( arguments.name ) ? arguments.name : service.id;
+		if ( !new bxos.util.Names().valid( "slug", called ) )
+			usageError( "--name is lower case letters, digits and dashes, starting with a letter" );
+		var target = { "type": "rclone", "remote": "bxos-" & called, "path": "BxOS-Backups", "service": service.id };
+		var known = variables.data.readAll().targets[ called ] ?: {};
+		if ( !structIsEmpty( known ) && ( known.service ?: "" ) != service.id )
+			return fail( "precondition", "there is another place called " & called & ". Choose another --name" );
+		for ( var tool in [ "restic", "rclone" ] )
+			if ( !variables.proc.has( tool ) )
+				return fail( "precondition", tool & " is not installed (bxos install " & tool & " --yes)" );
+		if ( !arguments.yes || arguments.dry )
+			return plan( "sign in to " & service.label & " with your browser", { "name": called, "service": service.id, "where": variables.data.repositoryOf( called, target ) }, arguments.dry, [ "  Your browser opens. Sign in there and allow it. rclone keeps the sign-in in ~/.config/rclone/rclone.conf, which only you can read.", "  Backups go to the folder BxOS-Backups there, encrypted." ] );
+		if ( status().data.state == "waiting" )
+			return fail( "precondition", "another sign-in is waiting in your browser. Stop it: bxos backup data sign-in --cancel" );
+		// a sign-in of its own, made ready beside the one that works, so one that is given up breaks nothing
+		var fresh = target.remote & "-new";
+		forget( fresh );
+		if ( !wait( service, called, fresh ) ) {
+			var isStopped = fileExists( variables.folder & "/stopped" );
+			var said = fileExists( variables.folder & "/output" ) ? fileRead( variables.folder & "/output" ) : "";
+			tidy();
+			forget( fresh );
+			return fail( "failed", isStopped ? "the sign-in was stopped" : ( find( "address already in use", said ) ? "another program is waiting for a sign-in (port 53682 is in use)" : "you were not signed in to " & service.label & ": " & new bxos.util.Text().tail( said ) ) );
+		}
+		tidy();
+		var trial = duplicate( target );
+		trial.remote = fresh;
+		var tried = variables.places.attempt( service.label, called, trial );
+		if ( len( tried.why ) ) {
+			forget( fresh );
+			return say( "failed", { "error": tried.why, "cause": tried.cause, "name": called, "service": service.id }, [ "error: " & tried.why ] );
+		}
+		var renamed = rename( fresh, target.remote );
+		if ( len( renamed ) )
+			return fail( "failed", "could not keep the sign-in: " & renamed );
+		variables.places.keep( called, target );
+		return say( "ok", { "name": called, "service": service.id, "where": variables.data.repositoryOf( called, target ), "has_backups": tried.hasBackups }, [ "You are signed in to " & service.label & "." & ( tried.hasBackups ? " It has backups already: use the passphrase you chose for them." : "" ), "Save this machine there: bxos backup machine setup --place=" & called & " --yes" ] );
+	}
+
+	/**
+	 * Lets rclone sign in and waits for it.
+	 *
+	 * @param service The service.
+	 * @param name The name of the place.
+	 * @param remote The name rclone gives the sign-in.
+	 *
+	 * @return True when you are signed in.
+	 */
+	private function wait( service, name, remote ) {
+		variables.proc.exec( [ "sh", "-c", "umask 077; rm -rf -- ""$1""; mkdir -p ""$1""", "sh", variables.folder ], 10 );
+		fileWrite( variables.folder & "/about.json", jsonSerialize( { "name": arguments.name, "service": arguments.service.id, "label": arguments.service.label } ) );
+		var argv = [ "sh", "-c", "cd ""$1"" || exit 1; shift; echo $$ > pid; exec timeout 600 rclone ""$@"" < /dev/null > output 2>&1", "sh", variables.folder, "config", "create", arguments.remote, arguments.service.id ];
+		if ( arguments.service.id == "drive" )
+			argv.append( "scope=drive.file" );
+		return variables.proc.exec( argv, 620 ).exitCode == 0;
+	}
+
+	/**
+	 * How far the sign-in is, for `backup data sign-in --status`.
+	 *
+	 * @return The result, with { state (waiting or none), name, service, label, link }: link is the page to open when the browser did not.
+	 */
+	function status() {
+		var facts = { "state": "none", "name": "", "service": "", "label": "", "link": "" };
+		var process = fileExists( variables.folder & "/pid" ) ? trim( fileRead( variables.folder & "/pid" ) ) : "";
+		if ( !isNumeric( process ) || !variables.proc.alive( process ) )
+			return say( "ok", facts, [ "No sign-in is waiting." ] );
+		var about = new bxos.util.JsonStore().load( variables.folder & "/about.json", {} );
+		for ( var key in structKeyArray( about ) )
+			facts[ key ] = about[ key ];
+		facts.state = "waiting";
+		var said = fileExists( variables.folder & "/output" ) ? fileRead( variables.folder & "/output" ) : "";
+		// the first address in the text can be the one rclone says to set up yourself; the page to open has a state in it
+		for ( var word in listToArray( said, " " & char( 10 ) ) )
+			if ( reFind( "^http://(127\.0\.0\.1|localhost):[0-9]+/auth\?state=[A-Za-z0-9_-]+$", word ) )
+				facts.link = word;
+		return say( "ok", facts, [ "Waiting for you to sign in to " & facts.label & "." & ( len( facts.link ) ? " Page: " & facts.link : "" ) ] );
+	}
+
+	/**
+	 * Stops a sign-in that is waiting, for `backup data sign-in --cancel`.
+	 *
+	 * @return The result.
+	 */
+	function cancel() {
+		if ( status().data.state != "waiting" )
+			return say( "ok", { "stopped": false }, [ "No sign-in is waiting." ] );
+		fileWrite( variables.folder & "/stopped", "" );
+		variables.proc.killTree( trim( fileRead( variables.folder & "/pid" ) ) );
+		return say( "ok", { "stopped": true }, [ "The sign-in was stopped." ] );
+	}
+
+	/**
+	 * Deletes the notes of a sign-in. They hold a link that is of no use any more.
+	 *
+	 * @return Nothing.
+	 */
+	private function tidy() {
+		variables.proc.exec( [ "rm", "-rf", "--", variables.folder ], 10 );
+	}
+
+	/**
+	 * Takes a sign-in out of rclone's file.
+	 *
+	 * @param remote Its name.
+	 *
+	 * @return Nothing.
+	 */
+	private function forget( remote ) {
+		variables.proc.exec( [ "rclone", "config", "delete", arguments.remote ], 20 );
+	}
+
+	/**
+	 * Gives a sign-in another name in rclone's file, and replaces the one that has it. rclone has no command for that, so the heading of its part is changed.
+	 *
+	 * @param source The name it has.
+	 * @param target The name it gets.
+	 *
+	 * @return An empty string, or why it failed.
+	 */
+	private function rename( source, target ) {
+		var found = variables.proc.exec( [ "rclone", "config", "file" ], 20 );
+		var file = trim( listLast( trim( found.output & "" ), char( 10 ) ) );
+		if ( found.exitCode != 0 || !fileExists( file ) )
+			return "rclone has no settings file";
+		forget( arguments.target );
+		var text = fileRead( file );
+		if ( !find( "[" & arguments.source & "]", text ) )
+			return "rclone did not keep it, or its settings file has a password";
+		// written beside it and moved, so a full disk cannot leave half a file
+		var run = variables.proc.exec( [ "sh", "-c", "umask 077; f=$(readlink -f ""$1""); sed ""s/^\[$2\]\$/[$3]/"" ""$f"" > ""$f.bxos"" && mv -f ""$f.bxos"" ""$f""", "sh", file, arguments.source, arguments.target ], 10 );
+		return run.exitCode == 0 ? "" : variables.proc.why( run );
+	}
+}

@@ -253,10 +253,11 @@ class extends="bxos.core.BaseModel" {
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
 	 * @param scheduled True when the scheduler asks: nothing happens when the last save is new enough, and a failure is told once a day.
+	 * @param isTold True to send a notification when it fails, for a save in the background.
 	 *
 	 * @return The result.
 	 */
-	function saveNow( to = "", passphraseFile = "", yes = false, dry = false, scheduled = false ) {
+	function saveNow( to = "", passphraseFile = "", yes = false, dry = false, scheduled = false, isTold = false ) {
 		var missing = variables.data.needRestic();
 		if ( structCount( missing ) )
 			return missing;
@@ -283,9 +284,13 @@ class extends="bxos.core.BaseModel" {
 			);
 		if ( !variables.lock.take() )
 			return arguments.scheduled ? say( "ok", { "saved": false }, [ busy() ] ) : fail( "precondition", busy() );
+		var progress = new bxos.models.backup.BackupProgress( variables.runner );
+		var isShown = progress.begin( "machine", machine.place, val( machine.run.ok ?: 0 ) == 0 );
 		try {
-			return saveToPlace( machine, now, arguments.scheduled );
+			return saveToPlace( machine, now, arguments.scheduled || arguments.isTold, arguments.scheduled );
 		} finally {
+			if ( isShown )
+				progress.end();
 			variables.lock.free();
 		}
 	}
@@ -304,11 +309,12 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param machine The settings.
 	 * @param now The current epoch seconds.
+	 * @param isTold True to send a notification about a problem.
 	 * @param scheduled True when the scheduler runs it.
 	 *
 	 * @return The result.
 	 */
-	private function saveToPlace( machine, now, scheduled ) {
+	private function saveToPlace( machine, now, isTold, scheduled ) {
 		var answer = {};
 		try {
 			var where = variables.places.resolve( machine.place );
@@ -320,15 +326,18 @@ class extends="bxos.core.BaseModel" {
 			answer = { ok: false, why: e.message, warnings: [] };
 		}
 		if ( !answer.ok ) {
-			noteFailure( machine, answer.why, now, arguments.scheduled );
-			return fail( "failed", "the machine was not saved: " & answer.why );
+			if ( answer.isStopped ?: false )
+				return fail( "failed", "the save was stopped" );
+			var why = explain( machine.place, answer );
+			noteFailure( machine, why, now, arguments.isTold, arguments.scheduled );
+			return fail( "failed", "the machine was not saved: " & why.text );
 		}
 		mark( answer.counts );
 		var lines = [ "Saved to " & machine.place & ": " & answer.text & "." ];
 		for ( var warning in answer.warnings )
 			lines.append( warning );
 		var care = new bxos.models.backup.BackupCare( variables.runner );
-		for ( var line in care.after( where.name, answer.id, answer.paths, arguments.scheduled, false ) )
+		for ( var line in care.after( where.name, answer.id, answer.paths, arguments.isTold, false ) )
 			lines.append( line );
 		var facts = { "saved": true, "place": machine.place, "id": answer.id, "counts": answer.counts, "warnings": answer.warnings };
 		// the file backup has its own schedule when it is on, and then it must not run twice
@@ -337,14 +346,16 @@ class extends="bxos.core.BaseModel" {
 			facts.files = files.code == "ok";
 			if ( files.code != "ok" && !( files.call == "fail" && find( "nothing to back up", files.message ) ) ) {
 				var reason = files.call == "fail" ? files.message : files.lines[ 1 ];
-				noteFailure( settings(), "your files: " & reason, now, arguments.scheduled );
+				if ( reason == "the save was stopped" )
+					return fail( "failed", reason );
+				noteFailure( settings(), { "text": "your files: " & reason, "cause": "" }, now, arguments.isTold, arguments.scheduled );
 				lines.append( "Your files were not saved: " & reason );
 				return say( "failed", facts, lines );
 			}
 			lines.append( files.code == "ok" ? "Your files are saved too." : "You have no folders to save yet (bxos backup data folders)." );
 		}
 		// only now: a save without your files is tried again within the hour
-		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "" } );
+		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "", "cause": "" } );
 		for ( var cleaned in care.cleanUp( where.name ) )
 			lines.append( cleaned );
 		return say( "ok", facts, lines );
@@ -366,21 +377,42 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Notes a failed save, and tells you about it at most once a day.
+	 * Says in plain words why a save failed.
+	 *
+	 * @param place The name of the place.
+	 * @param answer The answer of save().
+	 *
+	 * @return { text, cause } (see BackupReason).
+	 */
+	private function explain( place, answer ) {
+		var target = variables.data.readAll().targets[ arguments.place ] ?: { "type": "" };
+		var label = new bxos.models.backup.BackupPlaces( variables.runner ).look( arguments.place, target ).label;
+		var reason = new bxos.models.backup.BackupReason().explain( arguments.answer.output ?: "", label );
+		return len( reason.cause ) ? reason : { "text": arguments.answer.why, "cause": "" };
+	}
+
+	/**
+	 * Notes a failed save, and tells you about it at most once a day. A computer without internet is no problem: the scheduler tries again every hour, and the
+	 * status warns by itself when the last save gets too old.
 	 *
 	 * @param machine The settings.
-	 * @param why The reason.
+	 * @param why { text, cause } (see BackupReason).
 	 * @param now The time now, as seconds since 1970.
-	 * @param isScheduled True when the scheduler asked: only then there is a notification.
+	 * @param isTold True to send a notification.
+	 * @param isScheduled True when the scheduler asked.
 	 *
 	 * @return Nothing.
 	 */
-	private function noteFailure( machine, why, now, isScheduled ) {
-		mark( { "failed": new bxos.util.Clock().nowEpoch(), "why": arguments.why } );
-		if ( !arguments.isScheduled || arguments.now - val( arguments.machine.run.told ?: 0 ) < 86400 )
+	private function noteFailure( machine, why, now, isTold, isScheduled ) {
+		if ( arguments.isScheduled && arguments.why.cause == "network" ) {
+			mark( { "waiting": new bxos.util.Clock().nowEpoch() } );
+			return;
+		}
+		mark( { "failed": new bxos.util.Clock().nowEpoch(), "why": arguments.why.text, "cause": arguments.why.cause } );
+		if ( !arguments.isTold || ( arguments.isScheduled && arguments.now - val( arguments.machine.run.told ?: 0 ) < 86400 ) )
 			return;
 		mark( { "told": arguments.now } );
-		variables.data.notify( "Your machine was not saved", arguments.why );
+		variables.data.notify( "Your machine was not saved", arguments.why.text );
 	}
 
 	/**
@@ -402,38 +434,19 @@ class extends="bxos.core.BaseModel" {
 			}
 			for ( var path in found.paths )
 				argv.append( path );
-			var run = variables.data.restic( arguments.environment, argv, 14400 );
+			var run = variables.data.resticSave( arguments.environment, argv, 14400 );
 			// 3: it is saved, but a file could not be read
 			if ( run.exitCode != 0 && run.exitCode != 3 )
-				return { ok: false, why: variables.proc.why( run ), warnings: found.warnings };
+				return { ok: false, why: variables.proc.why( run ), isStopped: run.exitCode == 130, output: run.output, warnings: found.warnings };
 			if ( run.exitCode == 3 )
 				found.warnings.append( "Some files could not be read and are not saved." );
-			var summary = lastOf( run.output );
+			var summary = variables.data.summaryOf( run.output );
 			var about = found.about;
 			var counts = { "settings": val( summary.total_files_processed ?: 0 ), "keys": about.keys, "plugins": about.plugins.len(), "apps": ( about.apps.packages ?: [] ).len() + ( about.apps.foreign ?: [] ).len() + ( about.apps.flatpaks ?: [] ).len() + ( about.apps.catalog ?: [] ).len(), "ai": ( about.ai.agents ?: [] ).len() };
 			return { ok: true, why: "", id: left( summary.snapshot_id ?: "", 8 ), paths: found.paths, counts: counts, warnings: found.warnings, text: counts.settings & " files, " & counts.apps & " apps and packages, " & counts.plugins & " plugins, " & counts.keys & " passwords and keys" };
 		} finally {
 			contents.forget( found.notes );
 		}
-	}
-
-	/**
-	 * The summary restic prints last.
-	 *
-	 * @param output What restic printed, one JSON text per line.
-	 *
-	 * @return The summary, or an empty struct.
-	 */
-	private function lastOf( output ) {
-		var found = {};
-		for ( var line in listToArray( arguments.output & "", char( 10 ) ) )
-			if ( find( """summary""", line ) )
-				try {
-					found = jsonDeserialize( line );
-				} catch ( any e ) {
-					found = {};
-				}
-		return found;
 	}
 
 	/**

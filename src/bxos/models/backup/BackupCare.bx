@@ -32,8 +32,32 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result of BackupData.backUp(), with what was found added to its lines.
 	 */
 	function saveFiles( target = "", yes = false, dry = false, scheduled = false, isCleaning = true ) {
-		var result = variables.data.backUp( arguments.target, arguments.yes, arguments.dry, arguments.scheduled );
-		if ( result.call != "say" || result.code != "ok" || !arguments.yes || arguments.dry )
+		if ( !arguments.yes || arguments.dry )
+			return variables.data.backUp( arguments.target, arguments.yes, arguments.dry, arguments.scheduled );
+		var settings = variables.data.readAll();
+		var place = variables.data.pickTarget( settings, arguments.target ).name ?: arguments.target;
+		var progress = new bxos.models.backup.BackupProgress( variables.runner );
+		var isShown = progress.begin( "files", place, val( ( settings.data.runs[ place ] ?: {} ).ok ?: 0 ) == 0 );
+		try {
+			return saveAndCheck( arguments.target, arguments.scheduled, arguments.isCleaning );
+		} finally {
+			if ( isShown )
+				progress.end();
+		}
+	}
+
+	/**
+	 * Saves your files, looks at the new backup and cleans up.
+	 *
+	 * @param target The target name.
+	 * @param scheduled True for a scheduled run.
+	 * @param isCleaning False to leave old backups alone.
+	 *
+	 * @return The result of BackupData.backUp(), with what was found added to its lines.
+	 */
+	private function saveAndCheck( target, scheduled, isCleaning ) {
+		var result = variables.data.backUp( arguments.target, true, false, arguments.scheduled );
+		if ( result.call != "say" || result.code != "ok" )
 			return result;
 		for ( var line in after( result.data.target, result.data.id, result.data.sources, arguments.scheduled, arguments.isCleaning ) )
 			result.lines.append( line );

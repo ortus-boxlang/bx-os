@@ -273,8 +273,99 @@ class extends="bxos.core.BaseModel" {
 				return { exitCode: 124, output: "it took too long" };
 			// restic says why it failed on its error stream; an answer that worked stays as it is, because it can be JSON
 			if ( run.exitCode != 0 )
-				run.output = trim( ( run.output ?: "" ) & char( 10 ) & ( run.error ?: "" ) );
+				run.output = messages( trim( ( run.output ?: "" ) & char( 10 ) & ( run.error ?: "" ) ) );
 			return { exitCode: run.exitCode, output: run.output ?: "" };
+		} catch ( any x ) {
+			return { exitCode: 127, output: x.message };
+		}
+	}
+
+	/**
+	 * Runs a save with restic, and lets `bxos backup progress` see how far it is when BackupProgress has begun one.
+	 *
+	 * @param environment The environment variables (see envFor).
+	 * @param args The restic arguments, with --json.
+	 * @param timeout Seconds to wait.
+	 *
+	 * @return A struct { exitCode, output }. Exit code 130 when you stopped it.
+	 */
+	function resticSave( environment, args, timeout ) {
+		var progress = new bxos.models.backup.BackupProgress();
+		var folder = progress.watched();
+		if ( !len( folder ) )
+			return restic( arguments.environment, arguments.args, arguments.timeout );
+		if ( progress.isStopped() )
+			return { exitCode: 130, output: "you stopped it" };
+		var environment = duplicate( arguments.environment );
+		structDelete( environment, "__unmounted" );
+		// one line every two seconds
+		environment.RESTIC_PROGRESS_FPS = "0.5";
+		var argv = [ "-c", "umask 077; cd ""$1"" || exit 1; shift; echo $$ > pid; : > output; exec restic ""$@"" > output 2> error", "sh", folder ];
+		for ( var word in arguments.args )
+			argv.append( word );
+		if ( version() >= 16 )
+			argv.append( "--retry-lock=5m" );
+		var code = 127;
+		var said = "";
+		try {
+			code = systemExecute( "sh", argv, arguments.timeout, true, ".", "", "", true, environment, false ).exitCode ?: 124;
+			if ( progress.isStopped() )
+				return { exitCode: 130, output: "you stopped it" };
+			// a long save wrote many lines of progress; only the last ones say how it ended
+			said = variables.proc.exec( [ "sh", "-c", "cd ""$1"" && { tail -c 100000 output; [ ""$2"" = 0 ] || tail -c 20000 error; rm -f pid; }", "sh", folder, code ], 20 ).output;
+		} catch ( any x ) {
+			said = x.message;
+		}
+		return { exitCode: code, output: code == 0 || code == 3 ? said : messages( said ) };
+	}
+
+	/**
+	 * Takes the messages out of the JSON lines that restic prints with --json, without its lines of progress.
+	 *
+	 * @param text What restic printed.
+	 *
+	 * @return The messages for people, one per line. Other lines stay as they are.
+	 */
+	private function messages( text ) {
+		if ( !find( """message_type""", arguments.text ) )
+			return arguments.text;
+		var found = [];
+		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
+			if ( !find( """message_type""", line ) ) {
+				found.append( line );
+				continue;
+			}
+			try {
+				var row = jsonDeserialize( line );
+				if ( row.message_type == "error" )
+					found.append( ( row.error ?: {} ).message ?: "" );
+				if ( row.message_type == "exit_error" )
+					found.append( row.message ?: "" );
+			} catch ( any e ) {
+				// half a line at the start of the tail
+				continue;
+			}
+		}
+		return found.toList( char( 10 ) );
+	}
+
+	/**
+	 * Runs restic for someone who is waiting. restic tries again for many minutes when a service refuses it, so this stops at the third time and keeps what it said.
+	 *
+	 * @param environment The environment variables (see envFor).
+	 * @param args The restic arguments.
+	 * @param timeout Seconds to wait.
+	 *
+	 * @return A struct { exitCode, output }.
+	 */
+	function tryRestic( environment, args, timeout = 30 ) {
+		var script = "said=$(mktemp) || exit 1; limit=$1; shift; restic ""$@"" 2>""$said"" & run=$!; part=0; while kill -0 $run 2>/dev/null; do part=$((part+1)); [ $part -gt $((limit*4)) ] && kill $run; [ $(grep -c 'retrying after' ""$said"") -ge 3 ] && kill $run; sleep 0.25; done; wait $run; code=$?; cat ""$said""; rm -f ""$said""; exit $code";
+		var argv = [ "-c", script, "sh", arguments.timeout ];
+		for ( var word in arguments.args )
+			argv.append( word );
+		try {
+			var run = systemExecute( "sh", argv, arguments.timeout + 10, true, ".", "", "", true, arguments.environment, false );
+			return { exitCode: run.exitCode ?: 124, output: run.output ?: "" };
 		} catch ( any x ) {
 			return { exitCode: 127, output: x.message };
 		}
@@ -623,7 +714,7 @@ class extends="bxos.core.BaseModel" {
 		var src = sources( s );
 		if ( !src.len() )
 			return variables.out.fail( "precondition", "nothing to back up: none of " & s.data.include.toList( ", " ) & " exists (bxos backup data include add PATH)" );
-		var argv = [ "backup", "--tag", "bxos," & computerTag(), "--exclude-caches", "--one-file-system" ];
+		var argv = [ "backup", "--json", "--tag", "bxos," & computerTag(), "--exclude-caches", "--one-file-system" ];
 		// the last pattern that fits wins, so what is skipped everywhere comes after the choices
 		for ( var step in rulesOf( s ).steps() ) {
 			argv.append( "--exclude" );
@@ -643,7 +734,9 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.fail( "precondition", "the NAS share is not mounted (bxos nas mount " & pt.target.nas & " " & pt.target.share & " --yes)" );
 		if ( !len( environment.RESTIC_PASSWORD ) )
 			return variables.out.fail( "precondition", "this target is not initialized (bxos backup data init " & pt.name & " --yes)" );
-		var r = restic( environment, argv, 43200 );
+		var r = resticSave( environment, argv, 43200 );
+		if ( r.exitCode == 130 )
+			return variables.out.fail( "failed", "the save was stopped" );
 		// 3: it is saved, but a file could not be read, for example one that belongs to root
 		var isSaved = r.exitCode == 0 || r.exitCode == 3;
 		markRun( pt.name, isSaved );
@@ -652,11 +745,31 @@ class extends="bxos.core.BaseModel" {
 				notify( "Backup to " & pt.name & " failed", trim( listLast( trim( r.output ), char( 10 ) ) ) );
 			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: the backup failed: " & trim( r.output ) ] );
 		}
-		var found = reFind( "snapshot [0-9a-f]{8,64} saved", r.output );
-		var lines = [ "Backed up to " & pt.name & ".", found ? trim( listFirst( mid( r.output, found, len( r.output ) ), char( 10 ) ) ) : listLast( trim( r.output ), char( 10 ) ) ];
+		var summary = summaryOf( r.output );
+		var id = left( summary.snapshot_id ?: "", 8 );
+		var lines = [ "Backed up to " & pt.name & ": " & val( summary.total_files_processed ?: 0 ) & " files, " & new bxos.util.Fmt().bytes( val( summary.total_bytes_processed ?: 0 ) ) & ". New: " & new bxos.util.Fmt().bytes( val( summary.data_added ?: 0 ) ) & "." ];
 		if ( r.exitCode == 3 )
 			lines.append( "Some files could not be read and are not saved." );
-		return variables.out.say( "ok", { target: pt.name, id: found ? listGetAt( mid( r.output, found, 90 ), 2, " " ) : "", sources: src, output: trim( r.output ) }, false, lines );
+		return variables.out.say( "ok", { target: pt.name, id: id, sources: src, files: val( summary.total_files_processed ?: 0 ), size: val( summary.total_bytes_processed ?: 0 ), added: val( summary.data_added ?: 0 ) }, false, lines );
+	}
+
+	/**
+	 * The summary restic prints last.
+	 *
+	 * @param output What restic printed, one JSON text per line.
+	 *
+	 * @return The summary, or an empty struct.
+	 */
+	function summaryOf( output ) {
+		var found = {};
+		for ( var line in listToArray( arguments.output & "", char( 10 ) ) )
+			if ( find( """summary""", line ) )
+				try {
+					found = jsonDeserialize( line );
+				} catch ( any e ) {
+					found = {};
+				}
+		return found;
 	}
 
 	/**
@@ -824,10 +937,17 @@ class extends="bxos.core.BaseModel" {
 			try {
 				var j = jsonDeserialize( line );
 				if ( structKeyExists( j, "path" ) )
-					listed.append( { path: j.path, type: j.type ?: "", size: j.size ?: 0 } );
+					listed.append( { path: j.path, type: j.type ?: "", size: j.size ?: 0, epoch: new bxos.util.Clock().epoch( j.mtime ?: "" ) } );
 			} catch ( any e ) {
 
 			}
+		}
+		if ( len( arguments.path ) ) {
+			var folder = arguments.path;
+			listed = listed.filter( function( row ) {
+				return compare( row.path, folder ) != 0;
+			} );
+			compareWithDisk( listed );
 		}
 		return variables.out.say(
 			"ok",
@@ -837,6 +957,32 @@ class extends="bxos.core.BaseModel" {
 				return f.path;
 			} )
 		);
+	}
+
+	/**
+	 * Adds to each file of a backup how it is on the disk now.
+	 *
+	 * @param rows The files: [ { path, type, size, epoch } ]. Each gets a state: same, changed or gone; empty for a folder that is there.
+	 *
+	 * @return Nothing.
+	 */
+	private function compareWithDisk( rows ) {
+		for ( var start = 1; start <= arguments.rows.len(); start += 500 ) {
+			var part = arraySlice( arguments.rows, start, min( 500, arguments.rows.len() - start + 1 ) );
+			var argv = [ "sh", "-c", "for file in ""$@""; do stat -c '%Y %s' -- ""$file"" 2>/dev/null || echo gone; done", "sh" ];
+			for ( var row in part )
+				argv.append( row.path );
+			var found = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
+			for ( var i = 1; i <= part.len(); i++ ) {
+				var now = found[ i ] ?: "";
+				if ( now == "gone" )
+					part[ i ].state = "gone";
+				else if ( part[ i ].type == "file" && len( now ) )
+					part[ i ].state = now == part[ i ].epoch & " " & part[ i ].size ? "same" : "changed";
+				else
+					part[ i ].state = "";
+			}
+		}
 	}
 
 	/**

@@ -196,7 +196,9 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `nas` | `--vers` | value | `3.1.1` | SMB protocol version, for example 3.1.1 |
 | `backup` | `--all` | any |  | With data run: back up to every initialized target |
 | `backup` | `--ask-keys` | bool |  | Type the target's access keys at a hidden prompt |
+| `backup` | `--background` | bool |  | Start the save and come back at once (see bxos backup progress) |
 | `backup` | `--bucket` | value | `mybackups` | Bucket name for an s3, b2 or gs target |
+| `backup` | `--cancel` | bool |  | Stop a sign-in that is waiting for your browser |
 | `backup` | `--container` | value |  | Container name for an azure target |
 | `backup` | `--continue` | bool |  | Go on with a restore of a machine that was stopped |
 | `backup` | `--credentials` | value |  | Service account JSON key file for a gs target |
@@ -217,11 +219,14 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--local` | bool |  | Skip targets that are read over the network |
 | `backup` | `--monthly` | value |  | Number of monthly backups to keep |
 | `backup` | `--monthly-reading` | value |  | on or off: read a part of places on the internet every month |
+| `backup` | `--name` | value |  | Name of the new place (default: the service) |
+| `backup` | `--notify` | bool |  | Send a notification when the save fails |
 | `backup` | `--only` | value | `.config` | Only this path under your home, or these parts of the machine |
 | `backup` | `--packages` | bool |  | Also install packages from the snapshot that are missing |
 | `backup` | `--passphrase-file` | value |  | File whose first line is the passphrase of a machine backup |
 | `backup` | `--path` | value |  | Folder of a local or sftp target; with export, path inside the backup |
 | `backup` | `--place` | value |  | Where the machine is saved: a folder, a disk, or the name of a target |
+| `backup` | `--port` | value |  | Port of an ssh server |
 | `backup` | `--project` | value |  | Google Cloud project ID for a gs target |
 | `backup` | `--reason` | value |  | Label stored with the config snapshot |
 | `backup` | `--region` | value |  | Region for an s3 target |
@@ -229,6 +234,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--scheduled` | any |  | Marks a scheduled run: a failure sends a desktop notification |
 | `backup` | `--search` | value |  | Only names with this text |
 | `backup` | `--sizes` | bool |  | Measure the folders and everything that is saved |
+| `backup` | `--status` | bool |  | How far a sign-in is, and the page to open |
 | `backup` | `--target` | value |  | Backup target to use (default target if omitted) |
 | `backup` | `--to` | value | `do` | Where to put it: folder, target name or export file |
 | `backup` | `--type` | value | `s3` | Kind of target: local, sftp, rest, s3, b2, azure, gs or rclone |
