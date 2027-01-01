@@ -197,6 +197,7 @@ FAKE_SERIAL='bxos-auto: failed base\n' AAVMF_VARS="$tmp/avars.fd" AAVMF_CODE="$t
 set -e
 [[ $c == 1 ]] || fail "a failed aarch64 install exits 1, not $c"
 grep -q 'erase-encrypted: x.iso, aarch64, accel' "$tmp/run4/report.txt" || fail "the report names the CPU: $(head -1 "$tmp/run4/report.txt")"
+grep -q '^runner dns api.github.com: ' "$tmp/run4/report.txt" || fail "the report gives the runner's answer for api.github.com: $(head -3 "$tmp/run4/report.txt")"
 [[ "$(tail -1 "$tmp/run4/report.txt")" == "scenario erase-encrypted: fail (install failed base)" ]] || fail "aarch64 report: $(tail -1 "$tmp/run4/report.txt")"
 grep -q "file=$tmp/run4/answers.img" "$tmp/qemu.log" || fail 'the aarch64 install boot gets the answers disk'
 [[ -e "$tmp/run4/answers.img" || -e "$tmp/run4/secrets" ]] && fail 'the answers disk and the secrets are removed after an aarch64 run'

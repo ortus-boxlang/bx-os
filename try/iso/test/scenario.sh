@@ -240,6 +240,15 @@ journal_verdict() {
 }
 
 report() { echo "$*" | tee -a "$OUT/report.txt"; }
+# runner_dns: what this runner's resolver gives for the GitHub hosts. QEMU's user network asks it for the VM, so an odd answer in the VM
+# (api.github.com as 127.0.0.2 once) shows here too when it comes from the runner, not from the live system.
+runner_dns() {
+	local host ip
+	for host in api.github.com github.com; do
+		ip=$(getent hosts "$host" 2>/dev/null | awk '{ printf "%s ", $1 }')
+		echo "runner dns $host: ${ip:-no answer}"
+	done
+}
 
 # demo_args NAME: the QEMU options of a demo (pages or tour): fw_cfg opt/bxos/demo (a string, no file) and no answers, so nothing is
 # installed
@@ -442,6 +451,7 @@ check_scenario "$ANSWERS" || exit 2
 mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"
 read -r install_limit boot_limit < <(limits "$ARCH")
 report "scenario $NAME: $(basename "$ISO"), $ARCH, accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg), encrypted $(encrypted "$ANSWERS" && echo yes || echo no)"
+while read -r line; do report "$line"; done < <(runner_dns)
 qemu-img create -q -f qcow2 "$OUT/disk.qcow2" "$(disk_size "$ANSWERS")"
 cp "$(firmware "$ARCH" | tail -1)" "$OUT/vars.fd"
 make_fixture "$ANSWERS" || { report "scenario $NAME: fail (the fixture could not be made)"; exit 1; }

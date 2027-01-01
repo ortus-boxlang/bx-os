@@ -25,6 +25,8 @@ runner = function( argv, timeout ) {
 		return { exitCode: 0, timeout: false, output: jsonSerialize( lsblk ) };
 	if ( arguments.argv[ 1 ] == "sh" && find( "ls -1t", line ) )
 		return { exitCode: 0, timeout: false, output: state.newestLog ?: "" };
+	if ( arguments.argv[ 1 ] == "dmesg" )
+		return { exitCode: 0, timeout: false, output: state.kernel ?: "" };
 	if ( arguments.argv[ 1 ] == "uname" )
 		return { exitCode: 0, timeout: false, output: "x86_64" };
 	return { exitCode: 0, timeout: false, output: "" };
@@ -252,6 +254,7 @@ r = model( notLive ).auto( notLive & "/a" );
 testkit.check( "refused before apply cleans up (not live): the staged copies are still deleted", r.code == "precondition" && !fileExists( notLive & "/run/bxos-installer/auto-password" ) && !fileExists( notLive & "/run/bxos-installer/auto-answers.json" ) );
 testkit.check( "only the live installer system may be powered off", model( liveSystem() ).isLive() && !model( notLive ).isLive() );
 unit = fileRead( expandPath( "../try/iso/profile/airootfs/etc/systemd/system/bxos-installer-auto.service" ) );
+testkit.check( "the unit waits for the live keyring (pacman-init.service) before it installs", reFind( char( 10 ) & "After=[^" & char( 10 ) & "]*pacman-init\.service", unit ) && reFind( char( 10 ) & "Wants=[^" & char( 10 ) & "]*pacman-init\.service", unit ) );
 testkit.check( "the unit is not ordered after multi-user.target (WantedBy it: that would be a cycle)", !reFind( char( 10 ) & "After=[^" & char( 10 ) & "]*multi-user", unit ) && find( "WantedBy=multi-user.target", unit ) );
 autoCommand = new bxos.commands.installer.Auto( "", "installer auto" );
 testkit.check( "--no-poweroff (parsed as poweroff=false) keeps the machine on; nothing given powers off", autoCommand.stayOn( new bxos.core.CommandInput( [], { poweroff: false } ) ) && !autoCommand.stayOn( new bxos.core.CommandInput( [], {} ) ) );
@@ -271,5 +274,19 @@ fileWrite( logDir & "/install.log", "line 1" & char( 10 ) & "line 2" & char( 10 
 ft = model( root ).failureTail( 2, logDir );
 testkit.check( "failure tail: the newest log (ls -t) is the one read", has( "ls -1t" ) );
 testkit.check( "failure tail: the newest log's last lines, named", find( "install.log", ft ) && find( "403", ft ) && find( "line 2", ft ) && !find( "line 1", ft ) && !find( "old", ft ) );
+
+// ---- the whole failure report: apply's log, the factory log and the kernel's last messages ----
+applyLog = testkit.tmp() & "/bxos-installer.log";
+testkit.check( "failure report: no logs and no kernel messages, nothing to print", model( root ).failureReport( 60, testkit.tmp() & "/none", applyLog ) == "" );
+fileWrite( applyLog, "step 1" & nl & "mount: /mnt: can't read superblock on /dev/vda2." );
+state.kernel = "[   36.9] old line" & nl & "[   37.0] BTRFS error (device vda2): bad tree block start";
+report = model( root ).failureReport( 1, logDir, applyLog, 1 );
+testkit.check( "failure report: apply's log end, named", find( "the end of " & applyLog, report ) && find( "superblock", report ) && !find( "step 1", report ) );
+testkit.check( "failure report: the factory log too", find( "install.log", report ) && find( "403", report ) );
+testkit.check( "failure report: the last kernel messages, asked of dmesg", has( "dmesg" ) && find( "the last kernel messages", report ) && find( "BTRFS error", report ) && !find( "old line", report ) );
+testkit.check( "failure report: apply's log comes first, the kernel last", find( applyLog, report ) < find( "install.log", report ) && find( "install.log", report ) < find( "BTRFS", report ) );
+state.failOn = "dmesg";
+testkit.check( "failure report: a dmesg that fails leaves the kernel part out", !find( "kernel messages", model( root ).failureReport( 1, logDir, applyLog, 1 ) ) );
+state.failOn = "";
 
 testkit.done();
