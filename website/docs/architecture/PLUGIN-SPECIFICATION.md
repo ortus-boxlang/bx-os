@@ -115,7 +115,7 @@ BxOS refuses a plugin whose `interfaceVersion` is newer than it knows, and says 
 
 An update is offered only when `version` is higher by the rules of semantic versions. The same files with another commit, or other files with the same version, are not an update. A higher first number is shown as a major version.
 
-Versions are git tags, `v1.4.0` or `1.4.0`, read with one `git ls-remote`, so they work with every git server. The newest one without a prerelease part is offered, and its files are fetched at exactly that tag. `plugin.json` must name the same version. A repository without such tags offers its newest files. For a plugin on GitHub the releases add the date, the notes as plain text and the mark of a test version; code never comes from a release.
+Versions are git tags, `v1.4.0` or `1.4.0`, read with one `git ls-remote`, so they work with every git server. The newest one without a prerelease part is offered, and its files are fetched at exactly that tag. `plugin.json` must name the same version. A repository without version tags offers its newest files; one with only test versions offers nothing. For a plugin on GitHub the releases add the date, the notes as plain text and the mark of a test version; code never comes from a release.
 
 ## 5. `PluginConfig.bx`
 

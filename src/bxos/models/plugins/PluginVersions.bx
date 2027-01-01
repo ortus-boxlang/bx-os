@@ -23,6 +23,8 @@ class extends="bxos.core.BaseModel" {
 		variables.semantic = new bxos.util.SemanticVersion();
 		// GitHub answers 60 questions an hour for one internet address
 		variables.freshSeconds = 3600;
+		// after no answer the next question waits this long, so a short break in the connection does not hide the notes for an hour
+		variables.silentSeconds = 600;
 		variables.asked = {};
 		return this;
 	}
@@ -105,7 +107,8 @@ class extends="bxos.core.BaseModel" {
 	 * @param address The git address.
 	 * @param now The installed version, or an empty string.
 	 *
-	 * @return { version, tag, commit }. Without releases the version and the tag are empty and the commit is the newest one of the repository.
+	 * @return { version, tag, commit }. When the author marks no versions, the version and the tag are empty and the commit is the newest one of the
+	 *   repository. An empty struct when there are only test versions.
 	 */
 	function newest( found, address, now = "" ) {
 		for ( var one in arguments.found.versions ) {
@@ -117,7 +120,7 @@ class extends="bxos.core.BaseModel" {
 			if ( !( release.test ?: false ) )
 				return one;
 		}
-		return { version: "", tag: "", commit: arguments.found.head };
+		return arguments.found.versions.len() ? {} : { version: "", tag: "", commit: arguments.found.head };
 	}
 
 	/**
@@ -149,7 +152,8 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * What the author wrote on GitHub about the versions. The answer is kept for an hour; an older one is used when GitHub does not answer.
+	 * What the author wrote on GitHub about the versions. The answer is kept for an hour; an older one is used when GitHub does not
+	 * answer, and it is asked again after ten minutes.
 	 *
 	 * @param address The git address.
 	 *
@@ -166,14 +170,11 @@ class extends="bxos.core.BaseModel" {
 		var hasKept = isStruct( kept ) && isStruct( kept.releases ?: "" );
 		var now = new bxos.util.Clock().nowEpoch();
 		var out = { source: hasKept ? "github" : "silent", byTag: hasKept ? kept.releases : {} };
-		if ( !hasKept || abs( now - val( kept.time ?: 0 ) ) > variables.freshSeconds ) {
-			var answer = variables.http.get( "https://api.github.com/repos/" & repository & "/releases?per_page=100", 10 );
-			var rows = "";
-			try {
-				rows = answer.ok ? jsonDeserialize( answer.output ) : "";
-			} catch ( any e ) {
-				// not JSON: the same as no answer
-			}
+		var isFresh = hasKept && abs( now - val( kept.time ?: 0 ) ) <= variables.freshSeconds;
+		if ( !isFresh && abs( now - val( kept.silent ?: 0 ) ) > variables.silentSeconds ) {
+			var rows = askGitHub( repository );
+			var remembered = isStruct( kept ) ? kept : {};
+			remembered[ "silent" ] = now;
 			if ( isArray( rows ) ) {
 				out = { source: "github", byTag: {} };
 				for ( var row in rows ) {
@@ -181,11 +182,40 @@ class extends="bxos.core.BaseModel" {
 					if ( len( tag ) && !( row.draft ?: false ) )
 						out.byTag[ tag ] = { "date": left( toString( row.published_at ?: "" ), 10 ), "test": row.prerelease ?: false, "notes": linesOf( toString( row.body ?: "" ) ) };
 				}
-				directoryCreate( getDirectoryFromPath( path ), true, true );
-				fileWrite( path, jsonSerialize( { "time": now, "releases": out.byTag } ) );
+				remembered = { "time": now, "releases": out.byTag };
 			}
+			directoryCreate( getDirectoryFromPath( path ), true, true );
+			fileWrite( path, jsonSerialize( remembered ) );
 		}
 		variables.asked[ repository ] = out;
+		return out;
+	}
+
+	/**
+	 * Gets all releases of a repository, a hundred for each question.
+	 *
+	 * @param repository owner/repository.
+	 *
+	 * @return The array of releases, or an empty string when GitHub did not answer every question.
+	 */
+	private function askGitHub( repository ) {
+		var out = [];
+		// GitHub gives at most 10000 releases
+		for ( var page = 1; page <= 100; page++ ) {
+			var answer = variables.http.get( "https://api.github.com/repos/" & arguments.repository & "/releases?per_page=100" & ( page > 1 ? "&page=" & page : "" ), 10 );
+			var rows = "";
+			try {
+				rows = answer.ok ? jsonDeserialize( answer.output ) : "";
+			} catch ( any e ) {
+				// not JSON: the same as no answer
+			}
+			if ( !isArray( rows ) )
+				return "";
+			for ( var row in rows )
+				out.append( row );
+			if ( rows.len() < 100 )
+				break;
+		}
 		return out;
 	}
 

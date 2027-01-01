@@ -871,21 +871,28 @@ local function openVersions(row)
 	end, 60000)
 end
 
--- Stays on this version, or not any more.
+-- Stays on this version, or not any more. One change at a time; a click while one is saved only draws the switch again.
+local isKeeping = false
 local function setKept(on)
-	local row = current
+	if isKeeping or versions == nil then
+		redraw()
+		return
+	end
+	isKeeping = true
+	local row, mine = current, versions
 	local args = { "plugins", "keep", row.name, "--yes" }
 	if not on then
 		table.insert(args, "--off")
 	end
-	versions.kept = on
+	mine.kept = on
 	redraw()
 	ask(args, function(answer, why)
+		isKeeping = false
 		if answer == nil or answer.ok ~= true then
-			if versions ~= nil then
-				versions.kept = not on
+			mine.kept = not on
+			if view == "versions" and versions == mine then
+				note = { text = sentence(why or "that did not work"), tone = "error" }
 			end
-			note = { text = sentence(why or "that did not work"), tone = "error" }
 		end
 		M.fetch()
 		redraw()

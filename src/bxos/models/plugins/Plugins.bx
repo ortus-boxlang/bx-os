@@ -354,7 +354,7 @@ class extends="bxos.core.BaseModel" {
 		var found = variables.versions.look( address );
 		var wanted = len( typed.version ) ? variables.versions.exactly( found, typed.version ) : variables.versions.newest( found, address );
 		if ( structIsEmpty( wanted ) )
-			return variables.out.fail( "failed", noSuch( typed.version, found ) );
+			return variables.out.fail( "failed", len( typed.version ) ? noSuch( typed.version, found ) : "its author marked only test versions. To get one: bxos plugins add " & typed.text & "@" & found.versions[ 1 ].version & " --yes" );
 		var got = clone( address, wanted.tag );
 		var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
 		var problems = reader.problems();
@@ -971,7 +971,7 @@ class extends="bxos.core.BaseModel" {
 		var found = variables.versions.look( entry.address );
 		var newest = variables.versions.newest( found, entry.address, versionOf( entry ) );
 		var ready = variables.registry.lastSeen( arguments.name );
-		if ( !len( newest.commit ) || newest.commit == ( entry.commit ?: "" ) || isOld( entry, newest ) ) {
+		if ( structIsEmpty( newest ) || !len( newest.commit ) || newest.commit == ( entry.commit ?: "" ) || isOld( entry, newest ) ) {
 			variables.registry.saveAvailable( arguments.name );
 			return { name: arguments.name, state: "current", version: "", lines: [ arguments.name & " is up to date." ] };
 		}
@@ -1124,9 +1124,9 @@ class extends="bxos.core.BaseModel" {
 			return { name: arguments.name, state: "current", lines: [ arguments.name & " is " & now & " already." ] };
 		var found = variables.versions.look( entry.address );
 		var wanted = isChosen ? variables.versions.exactly( found, arguments.version ) : variables.versions.newest( found, entry.address, now );
-		if ( structIsEmpty( wanted ) )
+		if ( isChosen && structIsEmpty( wanted ) )
 			return { name: arguments.name, state: "failed", lines: [ arguments.name & ": " & noSuch( arguments.version, found ) ] };
-		if ( !isChosen && isOld( entry, wanted ) ) {
+		if ( !isChosen && ( structIsEmpty( wanted ) || isOld( entry, wanted ) ) ) {
 			variables.registry.saveAvailable( arguments.name );
 			return { name: arguments.name, state: "current", lines: [ arguments.name & " is up to date." ] };
 		}
@@ -1171,7 +1171,9 @@ class extends="bxos.core.BaseModel" {
 				lines.append( "This is a major version: it may work differently than before." );
 			if ( change == "older" )
 				lines.append( "This is an older version. Your settings stay, but it may not understand a setting that is new." );
-			var news = change == "older" || arguments.yes ? [] : variables.versions.news( found, entry.address, now, version );
+			// --yes does not act yet when the review is new or dangerous: then it shows the review, with the notes
+			var isActing = arguments.yes && ( arguments.force || ( !isNew && report.result != "dangerous" ) );
+			var news = change == "older" || isActing ? [] : variables.versions.news( found, entry.address, now, version );
 			if ( news.len() )
 				lines.append( "What is new, from the author:" );
 			for ( var one in news ) {

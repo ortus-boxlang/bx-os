@@ -6,7 +6,8 @@ for need in git jq; do command -v "$need" >/dev/null || { echo "plugin-versions-
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/run" "$tmp/repositories/owner"
 export CALLS="$tmp/calls" ANSWER="$tmp/releases.json"; : > "$CALLS"
 stub noctalia 'echo "noctalia $*" >> "$CALLS"'
-stub curl 'echo "curl $*" >> "$CALLS"; [[ -f "$ANSWER" ]] || exit 22; cat "$ANSWER"'
+# the second page of releases is $ANSWER.2
+stub curl 'echo "curl $*" >> "$CALLS"; file="$ANSWER"; address="${!#}"; [[ "$address" != *"&page="* ]] || file="$ANSWER.${address##*&page=}"; [[ -f "$file" ]] || exit 22; cat "$file"'
 # git finds github.com/owner in a folder here
 run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" BXOS_DATA_HOME="$tmp/data/bxos" XDG_STATE_HOME="$tmp/state" BXOS_SELF="$binary" XDG_RUNTIME_DIR="$tmp/run" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$tmp/repositories/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/" PATH="$tmp/bin:$PATH" "$@"; }
 plugins() { run "$binary" plugins "$@"; }
@@ -70,7 +71,7 @@ json '.data.plugins[0] | .state == "waiting" and .change == "older" and .version
 gives 0 'an older version' update weather@1.0.0 --yes
 json '.data.version == "1.0.0" and .data.previous.version == "1.2.0" and .data.available == {}' 'the older version is there' show weather
 json '.data.plugins[0].state == "current"' 'the version that was left is not offered' update --check
-gives 2 'the version between: first its review' update weather@1.1.0 --yes
+json '.data.plugins[0] | .state == "waiting" and .news == [{"version": "1.1.0", "notes": ["• Second"]}]' 'the version between: --yes shows its first review, with the notes' update weather@1.1.0 --yes
 gives 0 'the version between' update weather@1.1.0 --yes
 [[ "$(jq -r .plugins.weather.left "$registry")" == 1.2.0 ]] || fail 'the version that was left first is forgotten'
 json '.data.plugins[0].state == "current"' 'and still not offered' update --check
@@ -115,8 +116,15 @@ mv "$ANSWER" "$ANSWER.off"
 jq '.time = 1' "$tmp/state/bxos/plugins/releases/owner,rates.json" > "$tmp/new.json"; mv "$tmp/new.json" "$tmp/state/bxos/plugins/releases/owner,rates.json"
 json '.data.source == "github" and .data.versions[0].test' 'an older answer is used when GitHub is silent' versions weather
 fresh; json '.ok and .data.source == "silent" and (.data.versions | length == 5) and (.data.note | test("did not answer"))' 'versions without notes' versions weather
-echo 'not json' > "$ANSWER"; json '.data.source == "silent"' 'an answer that is not JSON' versions weather
+before="$(grep -c api.github.com "$CALLS")"; json '.data.source == "silent"' 'still silent' versions weather; [[ "$(grep -c api.github.com "$CALLS")" == "$before" ]] || fail 'GitHub is asked again right after it was silent'
+fresh; echo 'not json' > "$ANSWER"; json '.data.source == "silent"' 'an answer that is not JSON' versions weather
 mv "$ANSWER.off" "$ANSWER"
+# more than a hundred releases: the rest is on the next page
+mv "$ANSWER" "$ANSWER.2"; jq -n '[range(100) | {tag_name: "other-\(.)", published_at: "", prerelease: false, draft: false, body: ""}]' > "$ANSWER"; fresh
+json '.data.source == "github" and .data.versions[0].test and .data.versions[1].test and .data.versions[2].day == "November 14, 2026"' 'the releases of the second page' versions weather
+json '.data.plugins[0].state == "current"' 'a test version on the second page is not offered' update --check
+mv "$ANSWER.2" "$ANSWER.off"; fresh; json '.data.source == "silent"' 'half an answer is no answer' versions weather
+mv "$ANSWER.off" "$ANSWER"; fresh
 
 # ---- a wrong tag ----
 git_ tag v2.2.0; fresh
@@ -137,4 +145,13 @@ release 1.2.0 v1.2.0
 json '.data.plugins[0] | .state == "ready" and .version == "1.2.0"' 'the first mark' update --check
 json '(.data.versions | map(.version)) == ["1.2.0", "1.0.0"] and .data.versions[1].on and (.data.note | test("not on GitHub"))' 'the installed version is in the list without a mark' versions weather
 grep -q github.com "$CALLS" && fail 'GitHub is asked about a plugin from elsewhere'
+gives 0 'remove' remove weather --yes
+
+# ---- only test versions ----
+source="$tmp/repositories/early"; cp -r "$root/tests/lib/plugins/weather" "$source"; git -C "$source" init -q; release 1.0.0-beta.1 v1.0.0-beta.1; release 1.0.0
+gives 6 'only test versions: nothing is chosen for you' add "$source" --yes
+says '@1.0.0-beta.1 --yes' 'it says how to get one' add "$source" --yes
+gives 0 'a test version, when asked for' add "$source@1.0.0-beta.1" --yes
+json '.data.plugins[0].state == "current"' 'the files without a tag are not offered' update --check
+json '.data.plugins[0].state == "current"' 'nor by an update' update weather
 echo "plugin-versions-test ok"

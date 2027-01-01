@@ -285,7 +285,7 @@ git push origin v1.4.3
 - The tag is the version, with or without a `v` in front. `plugin.json` must have the same version in that commit, or BxOS refuses it.
 - From the first tag on, people get the highest tag. What you push in between reaches nobody, so tag every version from then on.
 - Without tags people get the newest files of the default branch, when the version in them is higher.
-- `2.0.0-beta.1` is a test version. Nobody is offered it, but people can choose it.
+- `2.0.0-beta.1` is a test version. Nobody is offered it, but people can choose it. When you mark only test versions, people must choose one to add your plugin.
 - On GitHub, make a release from the tag. People see its date and its text before they update. Tick **Set as a pre-release** for a test version. BxOS never uses files attached to a release.
 
 
