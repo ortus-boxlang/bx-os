@@ -79,22 +79,27 @@ class extends="bxos.core.BaseModel" {
 			for ( var more in variables.parts.moreSettings() )
 				under.append( more );
 		}
-		for ( var group in [ "themes", "wallpapers", "plugins" ] )
+		for ( var group in variables.parts.withPaths() )
 			if ( structKeyExists( has, group ) )
-				for ( var path in ( group == "themes" ? variables.parts.themes() : ( group == "wallpapers" ? variables.parts.wallpapers() : variables.parts.plugins() ) ) )
+				for ( var path in variables.parts.paths( group ) )
 					under.append( path );
 		var plugins = structKeyExists( has, "plugins" ) ? new bxos.models.backup.MachinePlugins( variables.runner ) : "";
 		var pluginRows = structKeyExists( has, "plugins" ) ? plugins.here() : [];
 		if ( structKeyExists( has, "plugins" ) )
 			for ( var own in plugins.ownFolders( pluginRows ) )
 				under.append( own );
+		var ai = structKeyExists( has, "ai" ) ? new bxos.models.backup.MachineAi( variables.runner ).here() : {};
+		for ( var agent in ( ai.folders ?: [] ) )
+			under.append( agent );
+		for ( var outside in ( ai.outside ?: [] ) )
+			warnings.append( "The agent in " & outside & " is not in your home folder and is not saved." );
 		var memory = memory();
 		var notes = notesFolder( memory );
 		forget( notes );
 		if ( variables.proc.exec( [ "sh", "-c", "umask 077; above=$(dirname ""$1""); mkdir -p ""$1"" && [ -O ""$above"" ] && [ ! -L ""$above"" ] && [ -O ""$1"" ] && chmod 700 ""$1""", "sh", notes ], 10 ).exitCode != 0 )
 			throw( message = "could not write in " & notes );
-		var found = { notes: notes, paths: existing( under, home ), exclude: excluded( home, has ), warnings: warnings };
-		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "folders": found.paths };
+		var found = { notes: notes, paths: existing( under, home ), exclude: excluded( home, has, ai.folders ?: [] ), warnings: warnings };
+		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "ai": ai, "folders": found.paths };
 		try {
 			if ( structKeyExists( has, "apps" ) )
 				about.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
@@ -186,19 +191,22 @@ class extends="bxos.core.BaseModel" {
 	 * @param home Your home.
 	 * @param has The ids of the parts that are saved, as a set.
 	 *
+	 * @param agents The folders of the agents, under your home.
+	 *
 	 * @return An array of restic patterns.
 	 */
-	private function excluded( home, has ) {
+	private function excluded( home, has, agents ) {
 		var patterns = [ "node_modules", "*.log", arguments.home & "/.config/**/.git" ];
 		var out = [];
 		for ( var own in variables.parts.ofThisComputer() )
 			out.append( own );
-		if ( !structKeyExists( arguments.has, "themes" ) )
-			for ( var theme in variables.parts.themes() )
-				out.append( theme );
-		if ( !structKeyExists( arguments.has, "plugins" ) )
-			for ( var plugin in variables.parts.plugins() )
-				out.append( plugin );
+		for ( var group in variables.parts.withPaths() )
+			if ( !structKeyExists( arguments.has, group ) )
+				for ( var off in variables.parts.paths( group ) )
+					out.append( off );
+		// what an agent is built into, made again at every start
+		for ( var agent in arguments.agents )
+			out.append( new bxos.models.backup.BackupData( variables.runner ).patternOf( agent ) & "/.build" );
 		for ( var path in out )
 			patterns.append( arguments.home & "/" & path );
 		return patterns;
