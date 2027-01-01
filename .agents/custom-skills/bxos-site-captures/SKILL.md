@@ -34,7 +34,7 @@ First-time setup inside the container (the webtop is Arch XFCE, X display `:1`, 
 3. `setcap -r /usr/bin/sway`: the file capability makes `dbus-run-session -- sway` fail with "Operation not permitted" in a container.
 4. Build the binary: `scripts/get-matchbox.sh DIR`, then `MATCHBOX=DIR/matchbox scripts/dev-build.sh`. Copy `dist/bxos` to `/usr/local/bin/bxos` in the container. Use the MatchBox snapshot (it has `bif-tui`).
 5. Install the BxOS images and config as the desktop user: `bash /src/bootstrap/install.sh bundle` (copies `assets/` to `~/.local/share/bxos/assets`, the icon sets, wallpapers), then `bxos setup hyprland --terminal=foot --wallpaper=bxos --yes`. Without the bundle the `images` step fails and the Hyprland config, Noctalia config and plugins are never written.
-6. Copy the capture scripts in as `capture-terminal`, `capture-terminal-set`, `capture-panels`, `capture-clips`, `capture-session-start` under `/usr/local/bin`.
+6. Copy the capture scripts in as `capture-terminal`, `capture-terminal-set`, `capture-panels`, `capture-clips`, `capture-terminal-clips`, `capture-session-start` under `/usr/local/bin`.
 
 ## 2. Terminal and TUI pictures
 
@@ -69,13 +69,21 @@ docker exec -u abc -e XDG_RUNTIME_DIR=/tmp/xdg-abc -e WAYLAND_DISPLAY=wayland-1 
 
 `capture-clips.sh` finds where a panel draws (the same diff crop as the pictures), then records that region with `wf-recorder` (VP9): open, wait, type slowly with `wtype -d 180`, close. Add a clip with a line `NAME|PANEL_ID|TEXT_TO_TYPE`. Look at a late frame of each clip before copying it to `website/assets/clips/NAME.webm`. The clips are short (6 to 11 s), unlike the old click-through walkthroughs.
 
+## 3c. Terminal and Control Center clips
+
+```bash
+docker exec -u abc -e DISPLAY=:1 -e XAUTHORITY=/config/.XDG/Xauthority -e CAPTURE_OUT=/config/cap4 bxwt capture-terminal-clips
+```
+
+`capture-terminal-clips.sh` opens the BxOS terminal, records its window with `ffmpeg` x11grab (VP9, plus a GIF at 8 fps and 800 px wide when the list says `gif`), types each command and then presses keys (one every 1.5 s). Use only Up and Down for a `bxos tui PAGE --demo` clip: Tab changes page and the clip ends on another page. Add a clip with a line `NAME|COLSxROWS|COMMANDS (separated by " ;; ")|KEYS|gif`. Do not make a clip for a command that needs data the capture desktop does not have (agents, models, scheduler, VPN, calendars). The list is read on its own file descriptor because `ffmpeg` and the terminal read stdin.
+
 ## 4. What is not captured yet
 
 - Needs clicks: wizard pages beyond the first, security pages, quick-edit, launcher script view.
 - Needs a service: VPN (`vpn-*`), media (`media-*`), Boxy chat (`launcher-boxy`).
 - Needs Hyprland: `displays-screens`, `force-quit`.
 - Floating panel windows (`panel-window-*`) come out as a small window on a wide wallpaper.
-- Most of the clips under `website/assets/clips`: only the five typed panel clips are re-recorded (`scripts/capture-clips.sh`, `wf-recorder` on the panel region). The long click-through clips and the terminal and TUI clips are still the old ones. `capture-panel` is not recorded: the panel then shows "a recording is running" because the recorder is running. Clicks do not work: `swaymsg seat - cursor press` did not reach the Noctalia panel, and the AUR `wlrctl` build was not run.
+- Most of the clips under `website/assets/clips`: the five typed panel clips (`scripts/capture-clips.sh`, `wf-recorder` on the panel region) and eight terminal and Control Center clips (`scripts/capture-terminal-clips.sh`) are re-recorded. Not re-recorded: the click-through walkthroughs (wizard, security-tour, control-center, displays, vpn-panel, media-player, recording-pill, reminders, preview-card, apps-grid, wallpaper-backgrounds, boot-splash), the clips that need agents, models, a scheduler, VPN or calendars (ai-agents-cli, ai-cli, ai-tui, ai-discover-*, android-cli, boxy-*, calendar-cli, mcp-cli, privacy-cli, scheduler-cli, servers-cli, boxlang-cli), and `capture-panel` (the panel shows "a recording is running"). Clicks do not work: `swaymsg seat - cursor press` did not reach the Noctalia panel.
 - Boot splash: Plymouth starts in the webtop (`pacman -S plymouth`, theme from `src/resources/templates/plymouth` and `assets/plymouth` copied to `/usr/share/plymouth/themes/bxos`, `plymouthd --no-daemon --mode=boot`, `DISPLAY=:1`) and answers `plymouth --ping`, but it draws nothing on X: `plymouth --has-active-vt` is 1 (no console VT). Needs a VM with a real console.
 - Login screen: `noctalia-greeter` starts inside the headless Sway session, but without greetd it shows "Login service is unavailable" on a plain dark background. Needs a real greetd session.
 
