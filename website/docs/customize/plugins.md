@@ -94,7 +94,7 @@ BxOS never changes from one profile to the other by itself. When the model does 
 | Turn one off | `bxos plugins disable NAME --yes` |
 | Remove one | `bxos plugins remove NAME --yes` (add `--settings` to forget its settings too) |
 
-Nothing updates by itself.
+Nothing updates by itself. An update is offered when the plugin has a higher version. When the first number is higher, such as `1.5.0` to `2.0.0`, something may work differently, and BxOS says so.
 
 A plugin can also bring:
 

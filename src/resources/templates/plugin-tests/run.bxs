@@ -1,0 +1,49 @@
+// Runs the tests of one plugin with TestBox and writes what happened to a file. Started by `bxos plugins test`.
+here = getDirectoryFromPath( getCurrentTemplatePath() );
+folder = getSystemSetting( "BXOS_TEST_FOLDER" );
+name = jsonDeserialize( fileRead( folder & "/plugin.json" ) ).name;
+configuration = getBoxRuntime().getConfiguration();
+configuration.registerMapping( "/testbox", getSystemSetting( "BXOS_TESTBOX" ) );
+configuration.registerMapping( "/bxos", here & "bxos" );
+configuration.registerMapping( "/bxosplugins/" & name, folder );
+getBoxContext().clearConfigCache();
+specifications = folder & "/tests/specs";
+bundles = directoryList( specifications, true, "path", "*.bx" ).filter( ( file ) => reFind( "(Test|Spec)\.bx$", file ) );
+bundles.sort( "text" );
+answer = { "tests": [], "problems": [] };
+
+// one suite with the suites inside it
+void function collect( suite, before, file ) {
+	var path = len( before ) ? before & ", " & suite.name : suite.name;
+	for ( var one in suite.specStats ) {
+		var where = "";
+		var problem = one.failMessage;
+		var context = one.failOrigin;
+		if ( one.status == "Error" ) {
+			problem = one.error.message ?: "it failed without a message";
+			context = one.error.tagContext ?: [];
+		}
+		for ( var step in ( isArray( context ) ? context : [] ) ) {
+			var place = toString( step.template ?: "" );
+			if ( !len( where ) && left( place, len( folder ) + 1 ) == folder & "/" ) where = mid( place, len( folder ) + 2, len( place ) ) & ":" & ( step.line ?: 0 );
+		}
+		answer.tests.append( { "name": path & ": " & one.name, "status": lCase( one.status ), "message": problem, "place": where, "file": file, "milliseconds": one.totalDuration } );
+	}
+	for ( var inner in suite.suiteStats ) collect( inner, path, file );
+}
+
+for ( bundle in bundles ) {
+	file = mid( bundle, len( folder ) + 2, len( bundle ) );
+	try {
+		className = "bxosplugins." & name & "." & replace( left( file, len( file ) - 3 ), "/", ".", "all" );
+		results = new testbox.system.TestBox( bundles = [ className ] ).runRaw();
+		for ( stats in results.getBundleStats() ) {
+			if ( isStruct( stats.globalException ) && !structIsEmpty( stats.globalException ) ) answer.problems.append( file & ": " & ( stats.globalException.message ?: "it failed" ) );
+			for ( suite in stats.suiteStats ) collect( suite, "", file );
+		}
+	} catch ( any e ) {
+		// TestBox puts its own words before the reason and the class path after it
+		answer.problems.append( file & ": " & trim( listFirst( reReplace( e.message, "^Error executing bundle - \S+\s+message:\s*", "" ), char( 10 ) ) ) );
+	}
+}
+fileWrite( getSystemSetting( "BXOS_TEST_ANSWER" ), jsonSerialize( answer ) );

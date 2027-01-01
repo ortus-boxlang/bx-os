@@ -26,7 +26,6 @@ class {
 		variables.failures = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.program = new bxos.plugins.Program();
 		variables.adapter = new bxos.plugins.NoctaliaShell();
-		variables.eventsForPlugins = new bxos.plugins.PluginEvents( arguments.bus );
 		variables.here = getDirectoryFromPath( getMetadata( this ).path );
 		variables.stopped = false;
 		return this;
@@ -285,6 +284,8 @@ class {
 		var manifest = variables.bus.readJson( file, {} );
 		if ( !isStruct( manifest ) || ( manifest.name ?: "" ) != arguments.name ) throw( type = "bxos.failed", message = "plugin.json does not name the plugin " & arguments.name );
 		for ( var field in [ "title", "version", "interfaceVersion" ] ) if ( !len( manifest[ field ] ?: "" ) ) throw( type = "bxos.failed", message = "plugin.json has no " & field );
+		// the same rule as bxos.util.SemanticVersion
+		if ( !reFind( "^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$", toString( manifest.version ) ) ) throw( type = "bxos.failed", message = "the version " & manifest.version & " is not a semantic version; write three numbers, such as 1.0.0" );
 		if ( val( manifest.interfaceVersion ) > variables.interfaceVersion ) throw( type = "bxos.failed", message = "it is written for the plugin interface " & manifest.interfaceVersion & "; this BxOS knows " & variables.interfaceVersion & ". Update BxOS: bxos update" );
 		for ( var program in ( manifest.requires ?: [] ) ) if ( !variables.program.isInstalled( program ) ) throw( type = "bxos.failed", message = "it needs the program " & program );
 		return manifest;
@@ -474,6 +475,21 @@ class {
 		};
 		var asked = { workers: val( arguments.options.workers ?: 1 ), limit: val( arguments.options.limit ?: 1000 ) };
 		if ( !variables.channels.enqueue( "queue:" & plugin & ":" & line, run, new bxos.channels.Message( { channel: "plugin:" & plugin, type: "job", source: "bus" } ), asked ) ) throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
+	}
+
+	/**
+	 * Tells a plugin that a setting has a new value: it hears setting.changed, and its open views load again.
+	 *
+	 * @param name The plugin's name.
+	 * @param plugin The Plugin.
+	 * @param key The setting's name.
+	 * @param value The new value.
+	 */
+	private function settingChanged( name, plugin, key, value ) {
+		var views = arguments.plugin.getViews();
+		arguments.plugin.settingsChanged();
+		broadcast( arguments.name, "setting.changed", { "name": arguments.key, "value": arguments.value } );
+		for ( var view in views ) if ( views[ view ].view.$isOpened() ) onQueue( arguments.name, view, ( one ) => one.view.$refresh() );
 	}
 
 	/**
@@ -688,10 +704,12 @@ class {
 	/**
 	 * The events object the plugins get.
 	 *
+	 * @param send A function that sends a message on the plugin's channel. It gets the type and the data.
+	 *
 	 * @return The PluginEvents.
 	 */
-	function events() {
-		return variables.eventsForPlugins;
+	function events( send ) {
+		return new bxos.plugins.PluginEvents( variables.bus, arguments.send );
 	}
 
 	/**
@@ -764,9 +782,7 @@ class {
 					if ( isNull( record ) || record.state != "running" ) return { "ok": false, "error": "the plugin " & arguments.request.name & " is not running" };
 					var settings = record.plugin.getSettings();
 					var value = arguments.request.action == "reset" ? settings.reset( arguments.request.key ) : settings.set( arguments.request.key, arguments.request.value );
-					record.plugin.settingsChanged();
-					broadcast( arguments.request.name, "setting.changed", { "name": arguments.request.key, "value": value } );
-					for ( var key in record.plugin.getViews() ) if ( record.plugin.getViews()[ key ].view.$isOpened() ) onQueue( arguments.request.name, key, ( one ) => one.view.$refresh() );
+					settingChanged( arguments.request.name, record.plugin, arguments.request.key, value );
 					return { "ok": true, "value": value };
 			}
 			return { "ok": false, "error": "plugins does not know " & arguments.request.action };

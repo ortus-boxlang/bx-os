@@ -176,7 +176,12 @@ local function finish(answer, doneText)
 	if answer == nil then
 		note = { text = "bxos gave no answer.", tone = "error" }
 	elseif answer.ok == true then
-		note = { text = doneText, tone = "primary" }
+		-- what bxos adds, such as a bar file of your own that it left alone
+		local more = str((answer.data or {}).note)
+		for _, row in ipairs(list((answer.data or {}).plugins)) do
+			more = more ~= "" and more or str(row.note)
+		end
+		note = { text = more ~= "" and (doneText .. " " .. more) or doneText, tone = more ~= "" and "tertiary" or "primary" }
 	else
 		local why = answer.data.error
 		for _, row in ipairs(list(answer.data.plugins)) do
@@ -488,7 +493,8 @@ local function pluginCard(row)
 		action = button("why-" .. row.name, "Why", function() check(row, false) end)
 	elseif ready ~= "" then
 		tone = "tertiary"
-		sub = ready .. " is ready. Read the review first"
+		-- semantic versions: a higher first number says that something works differently
+		sub = ready .. (str(row.available.change) == "major" and " is ready, a major version. Read the review first" or " is ready. Read the review first")
 		action = button("update-" .. row.name, "Review", function() check(row, true) end, "primary")
 	elseif state == "waiting" then
 		sub = "Waits for the BxOS service"

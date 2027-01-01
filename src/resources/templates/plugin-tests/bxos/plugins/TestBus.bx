@@ -1,0 +1,130 @@
+/**
+ * The event bus of a test. A message waits until the plugin is done with what it does, as in the real one, and is then given to it. TestHost gives them.
+ */
+class {
+
+	/**
+	 * Creates it.
+	 *
+	 * @return The bus.
+	 */
+	function init() {
+		variables.waiting = [];
+		variables.events = [];
+		return this;
+	}
+
+	/**
+	 * The channels.
+	 *
+	 * @return This object, which also has the functions of Channels that PluginHost uses.
+	 */
+	function getChannels() {
+		return this;
+	}
+
+	/**
+	 * Keeps a message for later. What goes to the screen is left out: a test reads the view itself.
+	 *
+	 * @param channel The channel.
+	 * @param type The message type.
+	 * @param data What it says.
+	 * @param source Who sends it.
+	 * @param replyTo Not used.
+	 */
+	function publish( channel, type, data = {}, source = "", replyTo = "" ) {
+		if ( left( arguments.channel, 7 ) == "plugin:" ) variables.waiting.append( { message: new bxos.channels.Message( { channel: arguments.channel, type: arguments.type, data: arguments.data, source: arguments.source } ) } );
+	}
+
+	/**
+	 * Keeps a job for later.
+	 *
+	 * @param queue The queue.
+	 * @param run The function.
+	 * @param message Its message.
+	 * @param options Not used.
+	 *
+	 * @return True.
+	 */
+	function enqueue( queue, run, message, options = {} ) {
+		variables.waiting.append( { run: arguments.run, message: arguments.message } );
+		return true;
+	}
+
+	/**
+	 * Takes the oldest thing that waits.
+	 *
+	 * @return { message } or { message, run }, or an empty struct.
+	 */
+	function next() {
+		if ( !variables.waiting.len() ) return {};
+		var first = variables.waiting[ 1 ];
+		variables.waiting.deleteAt( 1 );
+		return first;
+	}
+
+	/**
+	 * Remembers an event of the system, for bxos:events.
+	 *
+	 * @param kind The kind: usb.added.
+	 * @param data What it says.
+	 */
+	function remember( kind, data ) {
+		variables.events.append( { "id": variables.events.len() + 1, "at": dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), "source": "test", "kind": arguments.kind, "text": arguments.data.text ?: "", "data": arguments.data } );
+	}
+
+	/**
+	 * The newest event of a kind.
+	 *
+	 * @param name last:KIND.
+	 *
+	 * @return The event, or an empty struct.
+	 */
+	function fetch( name ) {
+		var kind = listRest( arguments.name, ":" );
+		for ( var place = variables.events.len(); place > 0; place-- ) if ( lCase( variables.events[ place ].kind ) == kind ) return variables.events[ place ];
+		return {};
+	}
+
+	/**
+	 * The events, oldest first.
+	 *
+	 * @param after Not used.
+	 * @param kind A kind, a beginning such as usb.*, or empty for all.
+	 *
+	 * @return An array of events.
+	 */
+	function since( after, kind = "" ) {
+		var wanted = lCase( arguments.kind );
+		if ( !len( wanted ) ) return variables.events;
+		return variables.events.filter( ( event ) => right( wanted, 1 ) == "*" ? left( lCase( event.kind ), len( wanted ) - 1 ) == left( wanted, len( wanted ) - 1 ) : lCase( event.kind ) == wanted );
+	}
+
+	/**
+	 * Reads a JSON file.
+	 *
+	 * @param file The file.
+	 * @param otherwise What to give when it cannot be read.
+	 *
+	 * @return Its content.
+	 */
+	function readJson( file, otherwise ) {
+		try { return jsonDeserialize( fileRead( arguments.file ) ); } catch ( any e ) { return arguments.otherwise; }
+	}
+
+	/**
+	 * Takes a line of the log and leaves it.
+	 *
+	 * @param text The line.
+	 * @param level Its level.
+	 */
+	function note( text, level = "INFO" ) {}
+
+	/**
+	 * Takes an event for other programs and leaves it.
+	 *
+	 * @param event The event.
+	 */
+	function emit( event ) {}
+
+}
