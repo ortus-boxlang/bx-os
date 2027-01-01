@@ -38,6 +38,7 @@ The widget is on the bar now. `develop` shows the log, and loads the plugin agai
 | `menu/menu.json` | Rows in `bxos menu`, under Plugins |
 | `themes/NAME/` | Themes: `colors.toml` and what else [a theme](../customize/themes.md) has |
 | `translations/es.json` | Texts for each language |
+| `tests/specs/` | [Tests](plugin-tests.md). They are not installed on other computers |
 
 ## A widget
 
@@ -97,7 +98,7 @@ class extends="bxos.plugins.BasePanel" {
 
 - `.onClick( "increase" )` runs that public function. Give it values with `.onClick( "remove", { id : task.id } )`. On an input it runs when Enter is pressed.
 - `.bind( "name" )` keeps the field and `state.name` equal.
-- `broadcast()` tells the other views of your plugin.
+- `broadcast()` tells the other views of your plugin. A model injects `bxos:events` and calls `events.broadcast()`.
 - `variables.size` is `small`, `medium` or `large`. `variables.placement` is `center` or `bar`.
 
 ## Elements
@@ -124,7 +125,7 @@ An element of your own is a class in `models/` that returns elements.
 | `bxos:http` | The internet: `get`, `post`, `send`. Only the websites in your permissions |
 | `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
 | `bxos:translations` | `translate( name, values )` for models |
-| `bxos:events` | The event bus |
+| `bxos:events` | The event bus: `last( kind )`, `recent( kind )`, and `broadcast( type, data )` to tell your views something |
 | `bxos:log` | `info`, `warn`, `error` lines, shown by `develop` and kept in `bxos.log` |
 
 ## The internet
@@ -149,6 +150,7 @@ class {
 - `web.get( address, options )`, `web.post( address, body, options )` and `web.send( method, address, body, options )`. `options` has `headers` and `seconds` (how long to wait, 10).
 - The answer has `status`, `ok`, `text`, `data` (the parsed JSON) and `headers`.
 - A struct or array as the body is sent as JSON.
+- No answer at all, as without internet, throws the error type `bxos.unreachable`.
 - A website you did not list is blocked, also when a listed one redirects to it. The error type is `bxos.blocked`.
 - A redirect from `https://` to `http://` is stopped too. Your headers are sent on only to the same protocol, website and port, so a key stays where it belongs.
 - The user gets one notice for each new website, and `bxos privacy` shows when you contacted it last.
@@ -165,7 +167,7 @@ function configure() {
 }
 ```
 
-Types are `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder` and `secret`. People change them with `bxos plugins settings NAME KEY VALUE --yes`. A secret is stored with `bxos secrets set PLUGIN_NAME_KEY`.
+Types are `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder` and `secret`. People change them with `bxos plugins settings NAME KEY VALUE --yes`. A secret is stored with `bxos secrets set PLUGIN_NAME_KEY`. After a change, open views load again and the plugin hears `onSettingChanged`.
 
 ## Slow work
 
@@ -255,14 +257,43 @@ Write addresses, program names and paths as plain text in the code. The review m
 
 ```bash
 bxos plugins validate my-counter     # mistakes, and what the review would say
+bxos plugins test my-counter         # your tests
 ```
 
-Push the folder to a git repository, with `plugin.json` at its root. Anyone can add it with `bxos plugins add owner/repository --yes`. Raise `version` in `plugin.json` when you change it.
+Push the folder to a git repository, with `plugin.json` at its root. Anyone can add it with `bxos plugins add owner/repository --yes`.
+
+### Versions
+
+`version` in `plugin.json` must be a [semantic version](https://semver.org): three numbers, such as `1.4.2`. BxOS refuses a plugin with anything else.
+
+| You changed | Raise | Example |
+|---|---|---|
+| A repair | The last number | `1.4.2` to `1.4.3` |
+| Something new, the rest works as before | The middle one | `1.4.3` to `1.5.0` |
+| Something works differently or is gone | The first one | `1.5.0` to `2.0.0` |
+
+- **An update is offered only when the version is higher.** So you can push work in between, and nobody gets it before you raise the number.
+- People see it when a version is a major one, before they update.
+- `2.0.0-beta.1` comes before `2.0.0`. BxOS reads the default branch of the repository, so put a trial version on another branch if not everybody should get it.
+
 
 ## Rules worth knowing
 
 - Do not give a function the name of a BoxLang function, such as `find` or `log`. Inside a closure the BoxLang one wins. `validate` warns about it.
 - Clicks and events of one view run one after another, so a view needs no lock. Models are shared by all views and queues.
 - The same panel on two screens shows the same state.
+
+More: [Test a plugin](plugin-tests.md) and [Plugin recipes](plugin-recipes.md).
+
+## Let an assistant write it
+
+```bash
+bxos skills install bxos --yes
+```
+
+This gives your coding assistant the skill `bxos-plugins`. Ask it for a plugin in your own words. It writes the plugin and its tests, runs `validate` and `test`, and leaves turning it on to you. An assistant made this one from one request:
+
+![A plugin with the euro rate on the bar, and a panel that converts an amount](../../assets/screenshots/plugin-rates.webp)
+
 
 The complete description is the [plugin specification](../architecture/PLUGIN-SPECIFICATION.md).

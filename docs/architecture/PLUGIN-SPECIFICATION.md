@@ -94,7 +94,7 @@ Everything except `plugin.json` and `PluginConfig.bx` is optional.
 |---|---|---|
 | `name` | yes | Lower case letters, digits and dashes. Unique, and the folder name |
 | `title` | yes | The name people read |
-| `version` | yes | The plugin's own version |
+| `version` | yes | The plugin's own version, a [semantic version](https://semver.org) such as `1.4.0`. Anything else is refused |
 | `interfaceVersion` | yes | The version of this specification it was written for |
 | `description`, `author`, `license`, `homepage`, `icon` | no | Shown before installing |
 | `requires` | no | Programs that must be installed, for example `[ "playerctl" ]` |
@@ -112,6 +112,8 @@ Permissions are written as `kind:detail`:
 A plugin's own storage, settings and `bxos:shell` notifications need no permission.
 
 BxOS refuses a plugin whose `interfaceVersion` is newer than it knows, and says which BxOS version is needed.
+
+An update is offered only when `version` is higher by the rules of semantic versions. The same files with another commit, or other files with the same version, are not an update. A higher first number is shown as a major version.
 
 ## 5. `PluginConfig.bx`
 
@@ -156,7 +158,7 @@ property name="city"    inject="bxos:setting:city";
 | `WeatherService` | The class `models/WeatherService.bx`, created once per plugin |
 | `bxos:setting:NAME` | One setting |
 | `bxos:settings` | All settings |
-| `bxos:events` | The event bus |
+| `bxos:events` | The event bus: `last`, `recent`, and `broadcast` on the plugin's own channel |
 | `bxos:log` | A log that writes to `bxos.log` with the plugin's name |
 | `bxos:http` | The internet, only for the websites in the permissions: `get`, `post`, `send`. Each contact is written down for `bxos privacy` |
 | `bxos:storage` | Small values that survive a restart: `get`, `set`, `delete` |
@@ -373,7 +375,14 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins run NAME [COMMAND] [WORDS]` | Runs a command of the plugin, or lists its commands |
 | `bxos plugins new NAME` | Creates a working plugin to start from |
 | `bxos plugins develop FOLDER` | Links a folder, reloads on save, shows its log |
-| `bxos plugins validate FOLDER` | Checks the manifest, folders, class names and messages |
+| `bxos plugins validate FOLDER` | Checks the manifest, folders, class names and messages. Runs nothing |
+| `bxos plugins test FOLDER` | Runs `tests/specs` with TestBox, which is downloaded at the first use |
+
+### Tests
+
+- A test extends `bxos.plugins.BasePluginTest` and uses the real plugin host with a pretend event bus, internet, programs and shell. Messages and jobs run one after another, after the click that caused them.
+- A website or program that a test does not pretend fails that test. Permissions are enforced as in the service.
+- `tests/` is deleted when a plugin is added or updated, before the review. What is never on the computer needs no review and cannot run.
 
 ### Commands of a plugin
 
@@ -535,7 +544,7 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 7. Commands, timed tasks, menu rows, themes and translations. **Built.**
 8. Control Center page and System panel tab. **Built.**
-9. Test helpers, and an assistant skill that writes plugins.
+9. Test helpers, and an assistant skill that writes plugins. **Built.**
 
 **Later**
 
@@ -555,6 +564,6 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 ## 19. What is tested
 
-Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh` and `plugins-test.sh`. They run the real service, the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
+Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh`, `plugins-test.sh` and `plugin-author-test.sh`. They run the real service, the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
 
 Not tested yet: Hyprland itself, widgets on a bar at the side, the same panel on two real screens. With a real local model (Gemma 4 E4B) only seven small plugins were tried; an online model was never tried.
