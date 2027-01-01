@@ -520,6 +520,21 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The choices of what is saved, as rules.
+	 *
+	 * @param s The settings (see readAll).
+	 *
+	 * @return The FileRules. A path in your home folder is relative to it, another one starts with a slash.
+	 */
+	function rulesOf( s ) {
+		var home = variables.environ.home() & "/";
+		var include = arguments.s.data.include.map( function( path ) {
+			return left( path, len( home ) ) == home ? mid( path, len( home ) + 1, len( path ) ) : path;
+		} );
+		return new bxos.models.backup.FileRules( include, arguments.s.data.left_out );
+	}
+
+	/**
 	 * The absolute paths in the include list that exist.
 	 *
 	 * @param s The settings (see readAll).
@@ -528,7 +543,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function sources( s ) {
 		var out = [];
-		for ( var i in arguments.s.data.include ) {
+		// one that is inside another one comes with it
+		for ( var i in rulesOf( arguments.s ).roots() ) {
 			var abs = left( i, 1 ) == "/" ? i : variables.environ.home() & "/" & i;
 			if ( fileExists( abs ) || directoryExists( abs ) )
 				out.append( abs );
@@ -558,13 +574,14 @@ class extends="bxos.core.BaseModel" {
 		if ( !src.len() )
 			return variables.out.fail( "precondition", "nothing to back up: none of " & s.data.include.toList( ", " ) & " exists (bxos backup data include add PATH)" );
 		var argv = [ "backup", "--tag", "bxos", "--exclude-caches", "--one-file-system" ];
+		// the last pattern that fits wins, so what is skipped everywhere comes after the choices
+		for ( var step in rulesOf( s ).steps() ) {
+			argv.append( "--exclude" );
+			argv.append( ( step.kind == "back" ? "!" : "" ) & patternOf( variables.environ.home() & "/" & step.path ) & ( step.kind == "inside" ? "/*" : "" ) );
+		}
 		for ( var x in s.data.exclude ) {
 			argv.append( "--exclude" );
 			argv.append( x );
-		}
-		for ( var unticked in s.data.left_out ) {
-			argv.append( "--exclude" );
-			argv.append( patternOf( variables.environ.home() & "/" & unticked ) );
 		}
 		for ( var a in src )
 			argv.append( a );

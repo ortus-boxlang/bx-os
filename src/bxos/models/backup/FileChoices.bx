@@ -16,7 +16,7 @@ class extends="bxos.core.BaseModel" {
 	function init( runner = "" ) {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.data = new bxos.models.backup.BackupData( arguments.runner );
-		variables.fmt = new bxos.util.Fmt();
+		variables.formatter = new bxos.util.Fmt();
 		variables.home = new bxos.util.Env().home();
 		return this;
 	}
@@ -42,73 +42,17 @@ class extends="bxos.core.BaseModel" {
 		return reReplace( text, "^\./", "" );
 	}
 
-	/**
-	 * Tells whether a path is another one or inside it.
-	 *
-	 * @param path The path.
-	 * @param outer The folder.
-	 *
-	 * @return True when it is.
-	 */
-	private function isIn( path, outer ) {
-		return compare( arguments.path, arguments.outer ) == 0 || !len( arguments.outer ) || compare( left( arguments.path, len( arguments.outer ) + 1 ), arguments.outer & "/" ) == 0;
-	}
-
-	/**
-	 * The saved lists as paths under the home folder.
-	 *
-	 * @param settings The settings (BackupData.readAll()).
-	 *
-	 * @return { include, left }. A folder outside your home is not in include, but it stays in the settings.
-	 */
-	private function lists( settings ) {
-		var found = { include: [], left: arguments.settings.data.left_out };
-		for ( var one in arguments.settings.data.include ) {
-			var path = one;
-			if ( left( path, len( variables.home ) + 1 ) == variables.home & "/" )
-				path = mid( path, len( variables.home ) + 2, len( path ) );
-			if ( left( path, 1 ) != "/" )
-				found.include.append( path );
-		}
-		return found;
-	}
-
-	/**
-	 * Tells how much of a folder or file is saved.
-	 *
-	 * @param path The path under your home.
-	 * @param chosen The answer of lists().
-	 *
-	 * @return all, some or none.
-	 */
-	function stateOf( path, chosen ) {
-		var covered = false;
-		var inside = false;
-		for ( var one in arguments.chosen.include ) {
-			covered = covered || isIn( arguments.path, one );
-			inside = inside || isIn( one, arguments.path );
-		}
-		if ( !covered )
-			return inside ? "some" : "none";
-		for ( var out in arguments.chosen.left ) {
-			if ( isIn( arguments.path, out ) )
-				return "none";
-			if ( isIn( out, arguments.path ) )
-				return "some";
-		}
-		return "all";
-	}
-
 	// ---- choosing ----
 	/**
 	 * Ticks or unticks folders and files, for `backup data tick` and `untick`.
 	 *
 	 * @param paths The paths the user typed.
 	 * @param isOn True to save them, false to leave them out.
+	 * @param dry True to change nothing (--dry-run).
 	 *
 	 * @return The result, with the lists as they are now.
 	 */
-	function choose( paths, isOn ) {
+	function choose( paths, isOn, dry = false ) {
 		var wanted = [];
 		for ( var typed in arguments.paths ) {
 			var path = under( typed );
@@ -119,95 +63,25 @@ class extends="bxos.core.BaseModel" {
 			wanted.append( path );
 		}
 		var settings = variables.data.readAll();
-		var chosen = lists( settings );
+		var rules = variables.data.rulesOf( settings );
 		for ( var one in wanted )
-			chosen = arguments.isOn ? tick( one, chosen ) : untick( one, chosen );
-		// folders outside your home were not in the list, so they are put back
-		var include = chosen.include;
-		for ( var old in settings.data.include )
-			if ( left( old, 1 ) == "/" && left( old, len( variables.home ) + 1 ) != variables.home & "/" )
-				include.append( old );
-		settings.data.include = include;
-		settings.data.left_out = chosen.left;
+			arguments.isOn ? rules.tick( one ) : rules.untick( one );
+		settings.data.include = rules.ticked();
+		settings.data.left_out = rules.leftOut();
+		var facts = { "include": rules.ticked(), "left_out": rules.leftOut() };
+		if ( arguments.dry )
+			return plan(
+				( arguments.isOn ? "save " : "leave out " ) & wanted.map( function( path ) {
+					return "~/" & path;
+				} ).toList( ", " ),
+				facts,
+				true
+			);
 		variables.data.writeAll( settings );
 		var lines = [];
 		for ( var shown in wanted )
 			lines.append( "~/" & shown & ( arguments.isOn ? " is saved." : " is not saved." ) );
-		return say( "ok", { "include": include, "left_out": chosen.left }, lines );
-	}
-
-	/**
-	 * The lists without the entries at or inside a path.
-	 *
-	 * @param list The list.
-	 * @param path The path.
-	 *
-	 * @return A new list.
-	 */
-	private function without( list, path ) {
-		return arguments.list.filter( function( one ) {
-			return !isIn( one, path );
-		} );
-	}
-
-	/**
-	 * Ticks one path.
-	 *
-	 * @param path The path under your home.
-	 * @param chosen The answer of lists().
-	 *
-	 * @return The new lists.
-	 */
-	private function tick( path, chosen ) {
-		if ( stateOf( arguments.path, arguments.chosen ) == "all" )
-			return arguments.chosen;
-		var next = { include: without( arguments.chosen.include, arguments.path ), left: without( arguments.chosen.left, arguments.path ) };
-		for ( var out in arguments.chosen.left )
-			if ( compare( out, arguments.path ) != 0 && isIn( arguments.path, out ) )
-				next.left = openUp( out, arguments.path, next.left );
-		if ( stateOf( arguments.path, next ) != "all" )
-			next.include.append( arguments.path );
-		return next;
-	}
-
-	/**
-	 * Saves one thing inside a folder that is left out: instead of the folder, everything next to that thing is left out. restic cannot bring back something
-	 * from inside a folder it skips.
-	 *
-	 * @param out The folder that is left out.
-	 * @param path The path inside it that is ticked.
-	 * @param list The list of what is left out.
-	 *
-	 * @return The new list.
-	 */
-	private function openUp( out, path, list ) {
-		var next = arguments.list.filter( function( one ) {
-			return compare( one, out ) != 0;
-		} );
-		var level = arguments.out;
-		while ( compare( level, arguments.path ) != 0 ) {
-			var step = level & "/" & listFirst( mid( arguments.path, len( level ) + 2, len( arguments.path ) ), "/" );
-			for ( var row in read( level ) )
-				if ( compare( level & "/" & row.name, step ) != 0 )
-					next.append( level & "/" & row.name );
-			level = step;
-		}
-		return next;
-	}
-
-	/**
-	 * Unticks one path.
-	 *
-	 * @param path The path under your home.
-	 * @param chosen The answer of lists().
-	 *
-	 * @return The new lists.
-	 */
-	private function untick( path, chosen ) {
-		var next = { include: without( arguments.chosen.include, arguments.path ), left: without( arguments.chosen.left, arguments.path ) };
-		if ( stateOf( arguments.path, next ) != "none" )
-			next.left.append( arguments.path );
-		return next;
+		return say( "ok", facts, lines );
 	}
 
 	// ---- showing ----
@@ -261,7 +135,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !directoryExists( variables.home & ( len( folder ) ? "/" & folder : "" ) ) )
 			preconditionError( "there is no folder ~/" & folder );
 		var settings = variables.data.readAll();
-		var chosen = lists( settings );
+		var rules = variables.data.rulesOf( settings );
 		var isHome = !len( folder );
 		var entries = [];
 		var loose = { "count": 0, "size": 0, "ticked": 0 };
@@ -269,7 +143,7 @@ class extends="bxos.core.BaseModel" {
 		var hiddenTicked = 0;
 		for ( var row in read( folder ) ) {
 			var full = isHome ? row.name : folder & "/" & row.name;
-			var entry = { "name": row.name, "path": full, "label": isHome && row.name == ".ssh" ? "SSH keys" : row.name, "type": row.type, "size": row.type == "folder" ? -1 : row.size, "state": stateOf( full, chosen ), "hidden": left( row.name, 1 ) == ".", "skipped": isSkipped( row.name, settings.data.exclude ) };
+			var entry = { "name": row.name, "path": full, "label": isHome && row.name == ".ssh" ? "SSH keys" : row.name, "type": row.type, "size": row.type == "folder" ? -1 : row.size, "state": rules.stateOf( full ), "hidden": left( row.name, 1 ) == ".", "skipped": isSkipped( row.name, settings.data.exclude ) };
 			if ( isHome && row.type != "folder" ) {
 				loose.count++;
 				loose.size += row.size;
@@ -328,20 +202,7 @@ class extends="bxos.core.BaseModel" {
 				if ( structKeyExists( rows, path ) )
 					rows[ path ].size = val( listFirst( line, char( 9 ) ) );
 			}
-		var all = [ "du", "-s", "-c", "-B1" ];
-		for ( var pattern in arguments.settings.data.exclude )
-			all.append( "--exclude=" & pattern );
-		for ( var out in arguments.settings.data.left_out )
-			all.append( "--exclude=" & variables.data.patternOf( variables.home & "/" & out ) );
-		all.append( "--" );
-		for ( var source in variables.data.sources( arguments.settings ) )
-			all.append( source );
-		if ( all[ all.len() ] != "--" ) {
-			var last = listLast( trim( variables.proc.exec( all, 120 ).output & "" ), char( 10 ) );
-			if ( reFind( "^[0-9]+\s+total$", last ) )
-				arguments.facts.saved_size = val( last );
-		} else
-			arguments.facts.saved_size = 0;
+		arguments.facts.saved_size = measureSaved( arguments.settings );
 		var place = ( arguments.settings.machine ?: {} ).place ?: arguments.settings.data.default;
 		if ( len( place ) && structKeyExists( arguments.settings.targets, place ) && arrayFind( [ "local", "nas" ], arguments.settings.targets[ place ].type ) ) {
 			var folder = getDirectoryFromPath( variables.data.repositoryOf( place, arguments.settings.targets[ place ] ) );
@@ -349,6 +210,37 @@ class extends="bxos.core.BaseModel" {
 			if ( free.exitCode == 0 )
 				arguments.facts.free = val( trim( listLast( trim( free.output ), char( 10 ) ) ) );
 		}
+	}
+
+	/**
+	 * Measures everything that is saved.
+	 *
+	 * @param settings The settings.
+	 *
+	 * @return The bytes, or -1 when it took too long.
+	 */
+	private function measureSaved( settings ) {
+		var rules = variables.data.rulesOf( arguments.settings );
+		var total = 0;
+		// one that is ticked inside a folder that is left out is not in the size of the folder around it, so each has a turn
+		for ( var path in rules.ticked() ) {
+			var full = left( path, 1 ) == "/" ? path : variables.home & "/" & path;
+			if ( !fileExists( full ) && !directoryExists( full ) )
+				continue;
+			var argv = [ "du", "-s", "-B1" ];
+			for ( var pattern in arguments.settings.data.exclude )
+				argv.append( "--exclude=" & pattern );
+			for ( var out in rules.leftOut() )
+				if ( rules.isInside( out, path ) )
+					argv.append( "--exclude=" & variables.data.patternOf( variables.home & "/" & out ) );
+			argv.append( "--" );
+			argv.append( full );
+			var found = val( listFirst( trim( variables.proc.exec( argv, 120 ).output & "" ), char( 9 ) ) );
+			if ( found <= 0 && directoryExists( full ) )
+				return -1;
+			total += found;
+		}
+		return total;
 	}
 
 	/**
@@ -363,7 +255,7 @@ class extends="bxos.core.BaseModel" {
 		var lines = [ "~/" & arguments.facts.path ];
 		var signs = { all: "[x]", some: "[-]", none: "[ ]" };
 		for ( var entry in arguments.facts.entries )
-			lines.append( "  " & ( entry.skipped ? " . " : signs[ entry.state ] ) & " " & entry.label & ( entry.type == "folder" ? "/" : "" ) & ( entry.size >= 0 ? "   " & variables.fmt.bytes( entry.size ) : "" ) & ( entry.skipped ? "   (always skipped)" : "" ) );
+			lines.append( "  " & ( entry.skipped ? " . " : signs[ entry.state ] ) & " " & entry.label & ( entry.type == "folder" ? "/" : "" ) & ( entry.size >= 0 ? "   " & variables.formatter.bytes( entry.size ) : "" ) & ( entry.skipped ? "   (always skipped)" : "" ) );
 		if ( arguments.facts.total > arguments.facts.entries.len() )
 			lines.append( "  and " & ( arguments.facts.total - arguments.facts.entries.len() ) & " more: add --search=TEXT or --limit=N" );
 		if ( structKeyExists( arguments.facts, "loose" ) && arguments.facts.loose.count && !arguments.options.files )
@@ -371,7 +263,7 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.facts.hidden_count && !arguments.options.hidden )
 			lines.append( "  Hidden: " & arguments.facts.hidden_count & ", " & arguments.facts.hidden_ticked & " saved (--hidden)" );
 		if ( arguments.facts.saved_size >= 0 )
-			lines.append( "Saved in all: " & variables.fmt.bytes( arguments.facts.saved_size ) & ( arguments.facts.free >= 0 ? ", free in the place: " & variables.fmt.bytes( arguments.facts.free ) : "" ) );
+			lines.append( "Saved in all: " & variables.formatter.bytes( arguments.facts.saved_size ) & ( arguments.facts.free >= 0 ? ", free in the place: " & variables.formatter.bytes( arguments.facts.free ) : "" ) );
 		lines.append( "Change it: bxos backup data tick PATH, bxos backup data untick PATH" );
 		return lines;
 	}

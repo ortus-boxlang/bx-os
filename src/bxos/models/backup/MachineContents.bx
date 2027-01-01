@@ -95,20 +95,26 @@ class extends="bxos.core.BaseModel" {
 			throw( message = "could not write in " & notes );
 		var found = { notes: notes, paths: existing( under, home ), exclude: excluded( home, has ), warnings: warnings };
 		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "folders": found.paths };
-		if ( structKeyExists( has, "apps" ) )
-			about.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
-		if ( structKeyExists( has, "settings" ) && variables.proc.has( "dconf" ) ) {
-			var desktop = variables.proc.exec( [ "dconf", "dump", "/" ], 30 );
-			if ( desktop.exitCode == 0 && len( trim( desktop.output ) ) )
-				fileWrite( notes & "/desktop.dconf", desktop.output );
+		try {
+			if ( structKeyExists( has, "apps" ) )
+				about.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
+			if ( structKeyExists( has, "settings" ) && variables.proc.has( "dconf" ) ) {
+				var desktop = variables.proc.exec( [ "dconf", "dump", "/" ], 30 );
+				if ( desktop.exitCode == 0 && len( trim( desktop.output ) ) )
+					fileWrite( notes & "/desktop.dconf", desktop.output );
+			}
+			if ( structKeyExists( has, "keys" ) ) {
+				if ( !len( memory ) )
+					warnings.append( "Passwords and keys were left out: this system has no folder in memory to put them in." );
+				else
+					about.keys = saveKeys( notes & "/keys.env" );
+			}
+			fileWrite( notes & "/machine.json", jsonSerialize( about ) );
+		} catch ( any e ) {
+			// the keys must not stay behind when a later step fails
+			forget( notes );
+			rethrow;
 		}
-		if ( structKeyExists( has, "keys" ) ) {
-			if ( !len( memory ) )
-				warnings.append( "Passwords and keys were left out: this system has no folder in memory to put them in." );
-			else
-				about.keys = saveKeys( notes & "/keys.env" );
-		}
-		fileWrite( notes & "/machine.json", jsonSerialize( about ) );
 		found.paths.append( notes );
 		found.about = about;
 		return found;

@@ -1,0 +1,186 @@
+/**
+ * The rules for which files are saved, without reading the disk: the list of what is ticked, and the list of what is left out.
+ * For any path, the closest entry wins. Left out "Documents/private" with "Documents/private/shared" ticked saves only shared, and a file
+ * that is added to private later stays out. All paths are under the home folder. Works with BackupData and FileChoices.
+ */
+class {
+
+	/**
+	 * Creates the rules.
+	 *
+	 * @param include The ticked paths.
+	 * @param left The paths that are left out.
+	 *
+	 * @return The rules.
+	 */
+	function init( include = [], left = [] ) {
+		variables.wanted = duplicate( arguments.include );
+		variables.unticked = duplicate( arguments.left );
+		return this;
+	}
+
+	/**
+	 * The ticked paths.
+	 *
+	 * @return An array of paths.
+	 */
+	function ticked() {
+		return variables.wanted;
+	}
+
+	/**
+	 * The paths that are left out.
+	 *
+	 * @return An array of paths.
+	 */
+	function leftOut() {
+		return variables.unticked;
+	}
+
+	/**
+	 * Tells whether a path is inside another one.
+	 *
+	 * @param path The path.
+	 * @param outer The folder; empty means the home folder.
+	 *
+	 * @return True when it is inside, false when it is the same.
+	 */
+	function isInside( path, outer ) {
+		if ( !len( arguments.outer ) )
+			return len( arguments.path ) > 0;
+		return compare( left( arguments.path, len( arguments.outer ) + 1 ), arguments.outer & "/" ) == 0;
+	}
+
+	/**
+	 * Finds the longest entry of a list that is the path or a folder around it.
+	 *
+	 * @param list The list.
+	 * @param path The path.
+	 *
+	 * @return Its length, or -1 when there is none.
+	 */
+	private function closest( list, path ) {
+		var best = -1;
+		for ( var one in arguments.list )
+			if ( ( compare( one, arguments.path ) == 0 || isInside( arguments.path, one ) ) && len( one ) > best )
+				best = len( one );
+		return best;
+	}
+
+	/**
+	 * Tells how much of a path is saved.
+	 *
+	 * @param path The path.
+	 *
+	 * @return all, some or none.
+	 */
+	function stateOf( path ) {
+		var isSaved = closest( variables.wanted, arguments.path ) > closest( variables.unticked, arguments.path );
+		for ( var other in ( isSaved ? variables.unticked : variables.wanted ) )
+			if ( isInside( other, arguments.path ) )
+				return "some";
+		return isSaved ? "all" : "none";
+	}
+
+	/**
+	 * A list without the entries at or inside a path.
+	 *
+	 * @param list The list.
+	 * @param path The path.
+	 *
+	 * @return A new list.
+	 */
+	private function without( list, path ) {
+		var kept = [];
+		for ( var one in arguments.list )
+			if ( compare( one, arguments.path ) != 0 && !isInside( one, arguments.path ) )
+				kept.append( one );
+		return kept;
+	}
+
+	/**
+	 * Saves a path with everything in it.
+	 *
+	 * @param path The path.
+	 *
+	 * @return The rules, for chaining.
+	 */
+	function tick( path ) {
+		variables.wanted = without( variables.wanted, arguments.path );
+		variables.unticked = without( variables.unticked, arguments.path );
+		if ( stateOf( arguments.path ) != "all" )
+			variables.wanted.append( arguments.path );
+		return this;
+	}
+
+	/**
+	 * Leaves a path out with everything in it.
+	 *
+	 * @param path The path.
+	 *
+	 * @return The rules, for chaining.
+	 */
+	function untick( path ) {
+		variables.wanted = without( variables.wanted, arguments.path );
+		variables.unticked = without( variables.unticked, arguments.path );
+		if ( stateOf( arguments.path ) != "none" )
+			variables.unticked.append( arguments.path );
+		return this;
+	}
+
+	/**
+	 * The ticked paths that are not inside another ticked one: where a backup starts to read.
+	 *
+	 * @return An array of paths.
+	 */
+	function roots() {
+		var found = [];
+		for ( var one in variables.wanted ) {
+			var isNested = false;
+			for ( var outer in variables.wanted )
+				isNested = isNested || isInside( one, outer );
+			if ( !isNested )
+				found.append( one );
+		}
+		return found;
+	}
+
+	/**
+	 * The rules as exclude steps for restic, where the last one that fits a path wins. A folder that is left out but has something ticked inside is not
+	 * excluded itself, because restic would not look into it: everything directly in it is, and then the way to the ticked one is opened again.
+	 *
+	 * @return An array of { path, kind }, outer folders first: kind is out (the path), inside (everything directly in the path) or back (the path is saved after all).
+	 */
+	function steps() {
+		var opened = {};
+		var rows = [];
+		for ( var one in variables.wanted ) {
+			var size = closest( variables.unticked, one );
+			if ( size < 0 || size >= len( one ) )
+				continue;
+			// only when what is left out is closer than the folder around it that is saved
+			var level = left( one, size );
+			while ( compare( level, one ) != 0 ) {
+				var next = level & "/" & listFirst( mid( one, len( level ) + 2, len( one ) ), "/" );
+				if ( !structKeyExists( opened, "in:" & level ) ) {
+					opened[ "in:" & level ] = true;
+					rows.append( { path: level, kind: "inside", order: listLen( level, "/" ) * 3 + 1 } );
+				}
+				if ( !structKeyExists( opened, "back:" & next ) ) {
+					opened[ "back:" & next ] = true;
+					rows.append( { path: next, kind: "back", order: listLen( next, "/" ) * 3 } );
+				}
+				level = next;
+			}
+		}
+		for ( var out in variables.unticked )
+			if ( !structKeyExists( opened, "in:" & out ) )
+				rows.append( { path: out, kind: "out", order: listLen( out, "/" ) * 3 } );
+		arraySort( rows, function( a, b ) {
+			return a.order - b.order;
+		} );
+		return rows.map( function( row ) {
+			return { path: row.path, kind: row.kind };
+		} );
+	}
+}

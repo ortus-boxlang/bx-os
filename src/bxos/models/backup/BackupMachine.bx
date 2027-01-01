@@ -18,10 +18,12 @@ class extends="bxos.core.BaseModel" {
 		variables.runner = arguments.runner;
 		variables.environ = new bxos.util.Env();
 		variables.proc = new bxos.util.Proc( arguments.runner );
-		variables.fmt = new bxos.util.Fmt();
+		variables.formatter = new bxos.util.Fmt();
 		variables.data = new bxos.models.backup.BackupData( arguments.runner );
 		variables.parts = new bxos.models.backup.MachineParts();
 		variables.places = new bxos.models.backup.MachinePlace( arguments.runner );
+		variables.lock = new bxos.util.RunLock( "machine-backup", arguments.runner );
+		variables.isNewPlace = false;
 		return this;
 	}
 
@@ -118,7 +120,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !data.ready )
 			lines.append( "Your machine is not saved yet. Start: bxos backup machine setup --place=FOLDER|NAME" );
 		else {
-			lines.append( "Saved to " & machine.place & ( machine.schedule == "off" ? ", only when you ask" : ", " & machine.schedule ) & ". Last: " & ( last > 0 ? variables.fmt.age( clock.nowEpoch() - last ) : "never" ) & "." );
+			lines.append( "Saved to " & machine.place & ( machine.schedule == "off" ? ", only when you ask" : ", " & machine.schedule ) & ". Last: " & ( last > 0 ? variables.formatter.age( clock.nowEpoch() - last ) : "never" ) & "." );
 			if ( len( data.failed ) )
 				lines.append( "The last try failed: " & data.failed );
 		}
@@ -149,7 +151,10 @@ class extends="bxos.core.BaseModel" {
 			return missing;
 		var where = variables.places.resolve( arguments.place );
 		var machine = settings();
-		var off = machine.without;
+		// the choice about your files has a setting of its own; it stays when nothing new was said
+		var off = duplicate( machine.without );
+		if ( !machine.files )
+			off.append( "files" );
 		if ( len( arguments.without ) )
 			off = arguments.without == "none" ? [] : variables.parts.read( arguments.without, "without" );
 		var saved = [];
@@ -174,6 +179,9 @@ class extends="bxos.core.BaseModel" {
 		if ( len( opened ) )
 			return fail( "failed", opened );
 		variables.places.remember( where );
+		// a new or an empty place has no save of this machine yet
+		if ( machine.place != where.name || variables.isNewPlace )
+			machine.run = {};
 		machine.place = where.name;
 		machine.without = off.filter( function( id ) {
 			return id != "files";
@@ -232,6 +240,7 @@ class extends="bxos.core.BaseModel" {
 		var made = variables.data.restic( byKeyring, [ "init" ], 600 );
 		if ( made.exitCode != 0 )
 			return "could not make the place: " & variables.proc.why( made );
+		variables.isNewPlace = true;
 		var added = variables.places.addKey( byKeyring, arguments.words, true );
 		return len( added ) ? "could not set the passphrase: " & added : "";
 	}
@@ -272,6 +281,34 @@ class extends="bxos.core.BaseModel" {
 				arguments.dry,
 				machine.files ? [ "  and your files: " & variables.data.readAll().data.include.toList( ", " ) ] : []
 			);
+		if ( !variables.lock.take() )
+			return arguments.scheduled ? say( "ok", { "saved": false }, [ busy() ] ) : fail( "precondition", busy() );
+		try {
+			return saveToPlace( machine, now, arguments.scheduled );
+		} finally {
+			variables.lock.free();
+		}
+	}
+
+	/**
+	 * What to say when another save or restore is running.
+	 *
+	 * @return The text.
+	 */
+	private function busy() {
+		return "another save or restore of this machine is running";
+	}
+
+	/**
+	 * Saves the machine, and then your files, to the place. The caller holds the lock.
+	 *
+	 * @param machine The settings.
+	 * @param now The current epoch seconds.
+	 * @param scheduled True when the scheduler runs it.
+	 *
+	 * @return The result.
+	 */
+	private function saveToPlace( machine, now, scheduled ) {
 		var answer = {};
 		try {
 			var where = variables.places.resolve( machine.place );
@@ -287,7 +324,6 @@ class extends="bxos.core.BaseModel" {
 			return fail( "failed", "the machine was not saved: " & answer.why );
 		}
 		mark( answer.counts );
-		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "" } );
 		var lines = [ "Saved to " & machine.place & ": " & answer.text & "." ];
 		for ( var warning in answer.warnings )
 			lines.append( warning );
@@ -304,6 +340,8 @@ class extends="bxos.core.BaseModel" {
 			}
 			lines.append( files.code == "ok" ? "Your files are saved too." : "You have no folders to save yet (bxos backup data folders)." );
 		}
+		// only now: a save without your files is tried again within the hour
+		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "" } );
 		return say( "ok", facts, lines );
 	}
 
@@ -413,6 +451,8 @@ class extends="bxos.core.BaseModel" {
 		if ( !arguments.yes || arguments.dry )
 			return plan( "save this machine into " & file, { "file": file }, arguments.dry, [ "  It has everything except your files. You choose a passphrase for it." ] );
 		var words = passphrase( arguments.passphraseFile, true );
+		if ( !variables.lock.take() )
+			return fail( "precondition", busy() );
 		var folder = variables.environ.state( "machine-file" );
 		variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
 		directoryCreate( folder, true, true );
@@ -435,6 +475,7 @@ class extends="bxos.core.BaseModel" {
 			return say( "ok", { "file": file, "counts": answer.counts, "warnings": answer.warnings }, lines );
 		} finally {
 			variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
+			variables.lock.free();
 		}
 	}
 
@@ -457,7 +498,7 @@ class extends="bxos.core.BaseModel" {
 			var lines = [];
 			for ( var row in variables.places.snapshots( opened.environment ) ) {
 				rows.append( { "id": row.id, "time": row.time, "epoch": row.epoch, "computer": row.computer } );
-				lines.append( row.id & "   " & replace( row.time, "T", " " ) & "   " & row.computer & "   " & variables.fmt.age( now - row.epoch ) );
+				lines.append( row.id & "   " & replace( row.time, "T", " " ) & "   " & row.computer & "   " & variables.formatter.age( now - row.epoch ) );
 			}
 			return say( "ok", { "place": opened.place.name, "backups": rows }, lines.len() ? lines : [ "No machine is saved there yet: bxos backup machine now --yes" ] );
 		} finally {
@@ -478,7 +519,7 @@ class extends="bxos.core.BaseModel" {
 		var folder = "";
 		var where = {};
 		if ( len( file ) && fileExists( expandPath( file ) ) ) {
-			folder = variables.environ.state( "machine-restore/file" );
+			folder = variables.environ.state( "machine-restore/file-" & createUUID() );
 			where = variables.places.unpack( expandPath( file ), folder );
 		} else
 			where = variables.places.resolve( arguments.from );

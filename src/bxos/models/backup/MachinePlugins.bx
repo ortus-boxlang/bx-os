@@ -55,17 +55,35 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The saved plugins that are not here.
+	 * The saved plugins that are not here as they were: missing, with other code, or on where it was off and the other way round.
 	 *
-	 * @param rows The saved answer of here().
+	 * @param rows The saved rows.
 	 *
-	 * @return The rows that are missing. A row whose name is not a plugin name is left out.
+	 * @return An array of rows.
 	 */
 	function missing( rows ) {
 		var known = variables.registry.all();
 		return arguments.rows.filter( function( row ) {
-			return reFind( "^[a-z][a-z0-9-]{0,60}$", row.name ?: "" ) > 0 && !structKeyExists( known, row.name );
+			if ( !reFind( "^[a-z][a-z0-9-]{0,60}$", row.name ?: "" ) )
+				return false;
+			return !structKeyExists( known, row.name ) || !isAsSaved( row, known[ row.name ] );
 		} );
+	}
+
+	/**
+	 * Tells whether a plugin here is the saved one.
+	 *
+	 * @param row The saved row.
+	 * @param entry Its entry here.
+	 *
+	 * @return True when the code and the switch are the same.
+	 */
+	private function isAsSaved( row, entry ) {
+		if ( ( arguments.entry.enabled ?: false ) != ( arguments.row.enabled ?: false ) )
+			return false;
+		if ( ( arguments.entry.developed ?: false ) != ( arguments.row.developed ?: false ) )
+			return false;
+		return ( arguments.row.developed ?: false ) || ( arguments.entry.commit ?: "" ) == ( arguments.row.commit ?: "" );
 	}
 
 	/**
@@ -83,7 +101,13 @@ class extends="bxos.core.BaseModel" {
 			arguments.tell( "Plugin " & row.name );
 			var why = "";
 			try {
-				why = ( row.developed ?: false ) ? link( row ) : get( row );
+				var entry = variables.registry.get( row.name );
+				if ( structIsEmpty( entry ) )
+					why = ( row.developed ?: false ) ? link( row ) : get( row );
+				else if ( ( entry.developed ?: false ) != ( row.developed ?: false ) )
+					why = ( entry.developed ?: false ) ? "you are writing a plugin with this name here, so it stays as it is" : "the one that is installed here stays; remove it first to get the one you were writing";
+				else
+					why = change( row, entry );
 			} catch ( any e ) {
 				why = e.message;
 			}
@@ -105,7 +129,7 @@ class extends="bxos.core.BaseModel" {
 	private function link( row ) {
 		if ( !len( arguments.row.folder ?: "" ) )
 			return "you were writing it in a folder outside your home folder, which is not in the backup";
-		var answer = new bxos.models.plugins.PluginAuthor( variables.runner ).develop( variables.home & "/" & arguments.row.folder, true, false );
+		var answer = new bxos.models.plugins.PluginAuthor( variables.runner ).develop( variables.home & "/" & arguments.row.folder, true, false, arguments.row.enabled ?: false );
 		return answer.code == "ok" ? "" : "its code is in ~/" & arguments.row.folder & ", but it did not start: " & reason( answer );
 	}
 
@@ -128,13 +152,60 @@ class extends="bxos.core.BaseModel" {
 			return reason( answer );
 		if ( arguments.row.kept ?: false )
 			plugins.keep( arguments.row.name, false, true, false );
-		if ( !( arguments.row.enabled ?: false ) )
-			return "";
+		return settle( arguments.row );
+	}
+
+	/**
+	 * Gives a plugin that is here the code it had in the backup. It is reviewed like any other version.
+	 *
+	 * @param row The saved row.
+	 * @param entry Its entry here.
+	 *
+	 * @return Why it is not as it was, or an empty string.
+	 */
+	private function change( row, entry ) {
+		if ( arguments.row.developed ?: false )
+			return settle( arguments.row );
+		if ( ( arguments.entry.commit ?: "" ) != ( arguments.row.commit ?: "" ) ) {
+			var version = toString( arguments.row.version ?: "" );
+			if ( ( arguments.entry.address ?: "" ) != ( arguments.row.address ?: "" ) )
+				return "a plugin with this name from another address is here, and stays";
+			if ( !reFind( "^[0-9]+\.[0-9]+\.[0-9]+", version ) )
+				return "other code of it is here, and the one you had has no version to ask for";
+			var plugins = new bxos.models.plugins.Plugins( variables.runner );
+			// the first call reviews that version, the second one takes it
+			var answer = plugins.update( arguments.row.name & "@" & version, false, true, false );
+			if ( answer.code == "plan" )
+				answer = plugins.update( arguments.row.name & "@" & version, false, true, false );
+			if ( answer.code != "ok" )
+				return "version " & version & " did not come back, the one that is here stays: " & reason( answer );
+		}
+		return settle( arguments.row );
+	}
+
+	/**
+	 * Turns a plugin on or off as it was. It is turned on only with the code you had, and only when its review finds no danger.
+	 *
+	 * @param row The saved row.
+	 *
+	 * @return Why it is not as it was, or an empty string.
+	 */
+	private function settle( row ) {
 		var entry = variables.registry.get( arguments.row.name );
 		if ( structIsEmpty( entry ) )
-			return "its address has another plugin now: " & ( answer.data.name ?: "" );
-		if ( ( entry.commit ?: "" ) != ( arguments.row.commit ?: "" ) )
-			return "it is installed but off, because its code is not the code you had. Review it: bxos plugins enable " & arguments.row.name;
+			return "its address has another plugin now";
+		var plugins = new bxos.models.plugins.Plugins( variables.runner );
+		var isOn = entry.enabled ?: false;
+		if ( !( arguments.row.enabled ?: false ) ) {
+			if ( !isOn )
+				return "";
+			var stopped = plugins.disable( arguments.row.name, true, false );
+			return stopped.code == "ok" ? "" : "it is still on: " & reason( stopped );
+		}
+		if ( !( arguments.row.developed ?: false ) && ( entry.commit ?: "" ) != ( arguments.row.commit ?: "" ) )
+			return isOn ? "it runs with other code under the same version" : "it is installed but off, because its code is not the code you had. Review it: bxos plugins enable " & arguments.row.name;
+		if ( isOn )
+			return "";
 		// the first call reviews it, the second one turns it on
 		var turned = plugins.enable( arguments.row.name, false, true, false );
 		if ( turned.code == "plan" )

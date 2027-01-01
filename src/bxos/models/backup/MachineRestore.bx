@@ -24,6 +24,8 @@ class extends="bxos.core.BaseModel" {
 		variables.tell = "";
 		variables.opened = "";
 		variables.passphraseFile = "";
+		// a save must not read the settings while they come back, and two restores share a folder
+		variables.lock = new bxos.util.RunLock( "machine-backup", arguments.runner );
 		return this;
 	}
 
@@ -154,7 +156,6 @@ class extends="bxos.core.BaseModel" {
 				state.steps.append( { "id": id, "label": variables.parts.label( id ), "status": "waiting", "text": "", "left": [] } );
 			if ( arrayFind( chosen, "settings" ) || arrayFind( chosen, "themes" ) )
 				state.steps.append( { "id": "apply", "label": "Turning everything on", "status": "waiting", "text": "", "left": [] } );
-			write( state );
 			return run( state );
 		} finally {
 			machine.close( variables.opened );
@@ -260,8 +261,26 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result.
 	 */
 	private function run( state ) {
+		if ( !variables.lock.take() )
+			return fail( "precondition", "another save or restore of this machine is running" );
+		try {
+			return runSteps( arguments.state );
+		} finally {
+			variables.lock.free();
+		}
+	}
+
+	/**
+	 * Does every step that is not done. The caller holds the lock.
+	 *
+	 * @param state The state.
+	 *
+	 * @return The result.
+	 */
+	private function runSteps( state ) {
 		if ( !( arguments.state.isReady ?: false ) ) {
 			progress( "Reading the backup" );
+			write( arguments.state );
 			prepare( arguments.state );
 			arguments.state.isReady = true;
 			write( arguments.state );
@@ -275,9 +294,10 @@ class extends="bxos.core.BaseModel" {
 			write( arguments.state );
 			try {
 				var answer = doStep( step.id, arguments.state );
-				step.status = "done";
 				step.text = answer.text;
 				step.left = answer.left;
+				// what did not work is tried again with --continue. What cannot come back, such as an app that is gone, is only listed
+				step.status = canRetry( answer.left ) ? "failed" : "done";
 			} catch ( any e ) {
 				step.status = "failed";
 				step.text = e.message;
@@ -291,12 +311,26 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Tells whether something in the list could work at another try.
+	 *
+	 * @param left What did not come back: [ { name, why, retry } ].
+	 *
+	 * @return True when one of them has retry.
+	 */
+	private function canRetry( left ) {
+		for ( var one in arguments.left )
+			if ( one.retry ?: false )
+				return true;
+		return false;
+	}
+
+	/**
 	 * Does one step.
 	 *
 	 * @param id The step: a part, or apply.
 	 * @param state The state.
 	 *
-	 * @return { text, left: [ { name, why } ] }.
+	 * @return { text, left: [ { name, why, retry } ] }: retry is true when another try can help.
 	 */
 	private function doStep( id, state ) {
 		var about = arguments.state.about;
@@ -362,9 +396,9 @@ class extends="bxos.core.BaseModel" {
 				argv.append( data.patternOf( arguments.state.row.notes & "/desktop.dconf" ) );
 			}
 			var run = data.restic( place( arguments.state ).environment, argv, 14400 );
-			// restic also ends with an error when it cannot set an owner, and then the files are there
-			if ( run.exitCode != 0 && !directoryExists( work & "/all" & about.home ) )
-				throw( message = "could not read the backup: " & variables.proc.why( run ) );
+			// a file that is damaged or missing must not replace a good one, so nothing is copied from half a backup
+			if ( run.exitCode != 0 )
+				throw( message = "could not read the whole backup, so nothing was changed: " & variables.proc.why( run ) );
 			sortParts( arguments.state, work, chosen );
 			var changed = [];
 			for ( var part in [ "settings", "themes", "wallpapers", "plugins" ] )
@@ -485,7 +519,7 @@ class extends="bxos.core.BaseModel" {
 		}
 		variables.proc.exec( [ "rm", "-rf", "--", arguments.work & "/all" ], 300 );
 		if ( about.home != variables.home )
-			for ( var moved in [ arguments.work & "/parts", arguments.work & "/desktop.dconf" ] )
+			for ( var moved in [ arguments.work & "/parts", arguments.work & "/desktop.dconf", arguments.work & "/backup.json" ] )
 				moveHome( moved, about.home );
 	}
 
@@ -541,6 +575,13 @@ class extends="bxos.core.BaseModel" {
 			if ( compare( text, changed ) != 0 )
 				fileWrite( file, changed );
 		}
+		// a link that points into the old home points to the same place in the new one; it is changed itself, not what it points to
+		var links = variables.proc.exec( [ "find", arguments.path, "-type", "l", "-printf", "%p" & char( 9 ) & "%l" & char( 10 ) ], 120 );
+		for ( var line in listToArray( links.output & "", char( 10 ) ) ) {
+			var target = listRest( line, char( 9 ) );
+			if ( target == arguments.old || left( target, len( arguments.old ) + 1 ) == arguments.old & "/" )
+				variables.proc.exec( [ "ln", "-sfn", "--", variables.home & mid( target, len( arguments.old ) + 1, len( target ) ), listFirst( line, char( 9 ) ) ], 5 );
+		}
 	}
 
 	/**
@@ -583,7 +624,7 @@ class extends="bxos.core.BaseModel" {
 			directoryCreate( getDirectoryFromPath( variables.home & "/" & path ), true, true );
 			var run = variables.proc.exec( [ "cp", "-a", "--remove-destination", "-T", "--", from & "/" & path, variables.home & "/" & path ], 1800 );
 			if ( run.exitCode != 0 )
-				missed.append( { "name": "~/" & path, "why": variables.proc.why( run ) } );
+				missed.append( { "name": "~/" & path, "why": variables.proc.why( run ), "retry": true } );
 		}
 		return missed;
 	}
@@ -600,7 +641,7 @@ class extends="bxos.core.BaseModel" {
 		if ( fileExists( own( "work/desktop.dconf" ) ) ) {
 			var run = variables.proc.has( "dconf" ) ? variables.proc.exec( [ "sh", "-c", "dconf load / < ""$1""", "sh", own( "work/desktop.dconf" ) ], 30 ) : { exitCode: 1, output: "dconf is not installed" };
 			if ( run.exitCode != 0 )
-				left.append( { "name": "The settings of GTK apps", "why": variables.proc.why( run ) } );
+				left.append( { "name": "The settings of GTK apps", "why": variables.proc.why( run ), "retry": variables.proc.has( "dconf" ) } );
 		}
 		if ( fileExists( own( "work/backup.json" ) ) )
 			joinPlaces( new bxos.util.JsonStore().load( own( "work/backup.json" ), {} ) );
@@ -644,7 +685,9 @@ class extends="bxos.core.BaseModel" {
 		if ( !len( text ) )
 			throw( message = "could not read them from the backup" );
 		var answer = new bxos.models.secrets.Secrets().importText( text );
-		var left = answer.failed;
+		var left = answer.failed.map( function( row ) {
+			return { "name": row.name, "why": row.why, "retry": true };
+		} );
 		for ( var name in answer.kept )
 			left.append( { "name": name, "why": "it has another value here, which was kept" } );
 		return { text: answer.added & " stored", left: left };
@@ -677,14 +720,21 @@ class extends="bxos.core.BaseModel" {
 			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
 			variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1""", "sh", work ], 10 );
 			var run = data.restic( environment, [ "restore", row.id, "--target", work, "--include", data.patternOf( path ) ], 43200 );
-			if ( run.exitCode != 0 )
-				missed.append( { "name": "~/" & name, "why": variables.proc.why( run ) } );
+			if ( run.exitCode != 0 ) {
+				var broken = dropBroken( run.output, work );
+				if ( !broken.len() ) {
+					missed.append( { "name": "~/" & name, "why": variables.proc.why( run ), "retry": true } );
+					continue;
+				}
+				for ( var file in broken )
+					missed.append( { "name": file, "why": "the backup of it cannot be read", "retry": true } );
+			}
 			merge.put( work & path, variables.home & "/" & name );
 			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
 		}
 		var done = merge.result();
 		for ( var failed in done.failed )
-			missed.append( { "name": failed, "why": "it could not be written" } );
+			missed.append( { "name": failed, "why": "it could not be written", "retry": true } );
 		var words = [ done.added & " new" ];
 		if ( done.same )
 			words.append( done.same & " the same" );
@@ -695,6 +745,44 @@ class extends="bxos.core.BaseModel" {
 		if ( done.skipped )
 			words.append( done.skipped & " left out because you have another one" );
 		return { text: words.toList( ", " ), left: missed };
+	}
+
+	/**
+	 * Takes the files that restic could not read out of a folder it restored: they may be there in part, and must not look like good ones.
+	 *
+	 * @param output What restic said.
+	 * @param work The folder it restored to.
+	 *
+	 * @return The paths of those files. Empty when restic did not name every one, and then nothing of the folder can be trusted.
+	 */
+	private function dropBroken( output, work ) {
+		var paths = [];
+		var count = 0;
+		var total = -1;
+		for ( var line in listToArray( arguments.output, char( 10 ) ) ) {
+			var found = reFind( "There were [0-9]+ errors", line );
+			if ( found )
+				total = val( mid( line, found + 11, 12 ) );
+			if ( left( line, 19 ) != "ignoring error for " )
+				continue;
+			count++;
+			var path = mid( line, 20, len( line ) );
+			var ending = find( ": ", path );
+			if ( left( path, 1 ) != "/" || find( "/../", path ) || !ending )
+				return [];
+			// a name can have a colon too. When such a longer name is there, it is not clear which file is meant
+			for ( var longer = find( ": ", path, ending + 1 ); longer; longer = find( ": ", path, longer + 1 ) )
+				if ( fileExists( arguments.work & left( path, longer - 1 ) ) )
+					return [];
+			path = left( path, ending - 1 );
+			if ( !arrayFind( paths, path ) )
+				paths.append( path );
+		}
+		if ( !count || count != total )
+			return [];
+		for ( var one in paths )
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.work & one ], 60 );
+		return paths;
 	}
 
 	/**
@@ -723,7 +811,14 @@ class extends="bxos.core.BaseModel" {
 		var run = variables.proc.self( [ "refresh", "all", "--yes" ], 900 );
 		if ( run.exitCode != 0 )
 			left.append( { "name": "The desktop does not show all of it yet", "why": "sign out and in again, or run: bxos refresh all --yes" } );
-		new bxos.models.scheduler.Scheduler( "", variables.runner ).reloadIfRunning();
+		var scheduler = new bxos.models.scheduler.Scheduler( "", variables.runner );
+		if ( scheduler.isInstalled() ) {
+			// the service runs what it was compiled from, so the tasks that came back are compiled again
+			if ( new bxos.models.backup.BackupMachine( variables.runner ).settings().schedule != "off" )
+				scheduler.upsert( scheduler.machineTask() );
+			if ( scheduler.reload().code != "ok" )
+				left.append( { "name": "The timed tasks", "why": "the scheduler did not start again", "retry": true } );
+		}
 		return { text: "", left: left };
 	}
 
@@ -738,7 +833,10 @@ class extends="bxos.core.BaseModel" {
 		var lines = [];
 		var left = [];
 		var isFailed = false;
+		var again = [];
 		for ( var step in arguments.state.steps ) {
+			if ( step.status == "done" && step.left.len() )
+				again.append( step.id );
 			isFailed = isFailed || step.status == "failed";
 			lines.append( ( step.status == "failed" ? "  failed  " : "  done    " ) & step.label & ( len( step.text ) ? ": " & step.text : "" ) );
 			for ( var one in step.left )
@@ -753,6 +851,9 @@ class extends="bxos.core.BaseModel" {
 		lines.append( "" );
 		if ( len( arguments.state.undo ) )
 			lines.append( "To go back to the settings you had: bxos backup config restore " & arguments.state.undo & " --yes" );
+		for ( var kind in [ "apps", "plugins" ] )
+			if ( arrayFind( again, kind ) )
+				lines.append( "To try the " & kind & " again: bxos backup machine restore " & arguments.state.id & ( len( arguments.state.from ) ? " --from=" & ( find( " ", arguments.state.from ) ? """" & arguments.state.from & """" : arguments.state.from ) : "" ) & " --only=" & kind & " --yes" );
 		lines.append( isFailed ? "To try the rest again: bxos backup machine restore --continue --yes" : "Sign out and in again, so every app sees its settings." );
 		var facts = summary();
 		facts.left = left;

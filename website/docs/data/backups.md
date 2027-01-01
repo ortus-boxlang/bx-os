@@ -77,6 +77,7 @@ What you have now is saved first, and the last lines say how to go back to it. G
 - Plugins are downloaded and reviewed again. One with a danger, or with other code than you had, is not turned on.
 - A key that has another value here stays as it is.
 - When a file is here already with other content, both are kept: the one from the backup gets its date in the name. Use `--existing=replace` or `--existing=skip` to change that.
+- When the backup is damaged, nothing is replaced. In your own files, only the damaged ones are missing, and they are listed.
 - What could not come back, for example an app that is no longer in the repositories, is listed with the reason.
 
 Sign out and in again when it is done.
@@ -157,7 +158,7 @@ bxos backup data tick Music ~/notes.txt
 bxos backup data untick Documents/old
 ```
 
-`[x]` is saved with everything in it, also what you add later. `[-]` is saved in part, `[ ]` is not saved. When you untick something inside a saved folder, only that is left out. Caches and `node_modules` are always skipped. Your SSH keys have a row of their own.
+`[x]` is saved with everything in it, also what you add later. `[-]` is saved in part, `[ ]` is not saved. When you untick something inside a saved folder, only that is left out. When you tick something inside a folder that is left out, only that is saved. Caches and `node_modules` are always skipped. Your SSH keys have a row of their own.
 
 To keep files on a NAS, see [Your NAS](nas.md).
 

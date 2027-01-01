@@ -1,0 +1,47 @@
+/**
+ * Lets only one bxos program of this user do a job at a time, for example a save by hand while the hourly one runs.
+ * The lock is a file that names the program that holds it. When that program is gone, for example after a power cut, the lock is free again.
+ */
+class {
+
+	/**
+	 * Creates the lock.
+	 *
+	 * @param name The name of the job, for example machine-backup.
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The lock.
+	 */
+	function init( name, runner = "" ) {
+		variables.file = new bxos.util.Env().state( arguments.name & ".lock" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.isHeld = false;
+		return this;
+	}
+
+	/**
+	 * Takes the lock, without waiting.
+	 *
+	 * @return True when this program has it now, false when another one does.
+	 */
+	function take() {
+		if ( variables.isHeld )
+			return true;
+		directoryCreate( getDirectoryFromPath( variables.file ), true, true );
+		// the holder is its process number and start time, because a number is used again. ln makes the file with its content in one go, or fails
+		var script = "who() { [ -r ""/proc/$1/stat"" ] && echo ""$1 $(sed 's/.*) //' ""/proc/$1/stat"" | cut -d' ' -f20)""; }; me=$(who $PPID); printf '%s' ""$me"" > ""$1.$PPID""; for try in 1 2; do if ln ""$1.$PPID"" ""$1"" 2>/dev/null; then rm -f ""$1.$PPID""; exit 0; fi; held=$(cat ""$1"" 2>/dev/null); [ -n ""$held"" ] && [ ""$(who ${held%% *})"" = ""$held"" ] && break; mv ""$1"" ""$1.$PPID.old"" 2>/dev/null; rm -f ""$1.$PPID.old""; done; rm -f ""$1.$PPID""; exit 1";
+		variables.isHeld = variables.proc.exec( [ "sh", "-c", script, "sh", variables.file ], 10 ).exitCode == 0;
+		return variables.isHeld;
+	}
+
+	/**
+	 * Gives the lock back. It does nothing when this program does not have it.
+	 *
+	 * @return Nothing.
+	 */
+	function free() {
+		if ( variables.isHeld )
+			variables.proc.exec( [ "rm", "-f", "--", variables.file ], 5 );
+		variables.isHeld = false;
+	}
+}
