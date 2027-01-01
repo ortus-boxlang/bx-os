@@ -95,7 +95,7 @@ Built: ghostty and xremap for aarch64 are in the `[bxos]` package repository (se
 - [x] The image build for x86_64, with btrfs, snapper and Limine.
 - [ ] The image build for aarch64. The first run failed on the Arch Linux ARM keyring (fixed); the next run is the test.
 - [x] `bx-os-try/src/guest/`: `bxos-try` version 1 (status, clipboard, display, time zone, keyboard, shared folder, SSH).
-- [x] CI: package builds (job 7) and the boot test with Setup and Security screenshots (job 9).
+- [x] CI: package builds (job 7) and the boot test with Setup and Security screenshots (job 9, by hand).
 - [ ] CI: protocol tests (need `bxos-try`).
 - [ ] Publishing images to S3: written in `try-images.yml`, not run with the upload yet.
 
