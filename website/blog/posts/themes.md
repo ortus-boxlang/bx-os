@@ -15,4 +15,3 @@ Wallpaper, bar, terminals and editor change together.
 ## From the terminal
 
 Run bxos theme set with a theme name.
-

@@ -15,4 +15,3 @@ Run bxos vm guest setup inside the machine.
 ## Folders
 
 Share folders with the host.
-

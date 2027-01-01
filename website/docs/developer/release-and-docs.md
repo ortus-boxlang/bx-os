@@ -10,7 +10,7 @@ This page covers the docs site and the release flow. For code rules see [Code ru
 
 The docs are built with [bxSites](https://bxsites.io) from `website/` and `bxsites.yaml` (the manual is `website/docs/`, served at /docs), and published to GitHub Pages at <https://bxos.ai> by `.github/workflows/docs.yml` on a push to `development` that changes the website. A pull request builds and audits the site without publishing it, and a change that only touches docs or the website does not run BxOS CI.
 
-The home and marketing pages are the Markdown files directly in `website/` (`layout: landing`, theme file `website/.theme/landing.bxm`). The Apps page lists `website/data/apps.json`, written from the app catalog by `tools/site_apps.bxs`. Blog posts go in `website/blog/posts/`.
+The home and marketing pages are the Markdown files directly in `website/` (`layout: landing`, theme file `website/.theme/landing.bxm`). The Apps page lists the app catalog: `boxlang tools/site_apps.bxs` writes `website/data/apps.json` (not committed), so run it before a local `bxSites build`. Blog posts go in `website/blog/posts/`.
 
 ## Preview the docs
 

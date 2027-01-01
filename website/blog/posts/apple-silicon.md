@@ -19,4 +19,3 @@ Back up macOS, install Asahi Alarm, then run the BxOS install command.
 ## What is different
 
 GRUB boots the Mac, and disk encryption uses a passphrase only.
-

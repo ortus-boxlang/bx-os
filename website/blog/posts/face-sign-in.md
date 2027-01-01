@@ -19,4 +19,3 @@ It does not work for sudo, password prompts, Security center changes or the disk
 ## Turn it on
 
 Open the Security center and go to Sign in.
-
