@@ -1,0 +1,156 @@
+/**
+ * The security check of Boxy's web app (Settings > Boxy > Web app): pure rules that read facts and give findings.
+ *
+ * Nothing here runs a program or reads a file: BoxySettings.webApp() collects the facts from bx-agents and hands them to check().
+ * A finding is { id, level, text, fix }: level is "ok" (fine), "warn" (worth a look) or "bad" (fix it before using Boxy this way).
+ * The exposure is one of three levels, the same three the panel shows: "this-computer", "sign-in" and "network".
+ */
+class {
+
+	/**
+	 * The three ways the web app can be reached, safest first.
+	 *
+	 * @return An array of { id, name, text } for the panel's choice.
+	 */
+	function exposures() {
+		return [ { id: "this-computer", name: "Only this computer", text: "Listens on 127.0.0.1. No sign-in. Default." }, { id: "sign-in", name: "Sign-in required", text: "Accounts with passwords. Still only this computer." }, { id: "network", name: "Other computers", text: "Reachable on your network. Sign-in and tokens are required." } ];
+	}
+
+	/**
+	 * Says whether a listen address only takes connections from this computer.
+	 *
+	 * @param host The address the web app listens on, for example "127.0.0.1", "localhost", "::1" or "0.0.0.0". Empty means the default (this computer).
+	 *
+	 * @return True for a loopback address or an empty one.
+	 */
+	boolean function isLoopback( required string host ) {
+		var name = lCase( trim( arguments.host ) );
+		return !len( name ) || name == "localhost" || name == "::1" || name == "[::1]" || left( name, 4 ) == "127.";
+	}
+
+	/**
+	 * Works out which of the three exposure levels the facts describe.
+	 *
+	 * @param facts The facts struct (see check()): uses listenHost and signInRequired.
+	 *
+	 * @return "network" when it listens beyond this computer, else "sign-in" when an account is required, else "this-computer".
+	 */
+	string function exposureOf( required struct facts ) {
+		if ( !isLoopback( arguments.facts.listenHost ?: "" ) )
+			return "network";
+		return ( arguments.facts.signInRequired ?: false ) ? "sign-in" : "this-computer";
+	}
+
+	/**
+	 * Checks how safe the web app is as set up.
+	 *
+	 * @param facts A struct with these keys, all optional (a missing one counts as the safe default unless noted):
+	 *        listenHost (string), signInRequired (boolean), adminCount (number of admin accounts), userCount (number of accounts),
+	 *        tokens (array of { name, expiresDays } where expiresDays is 0 or missing for a token that never expires),
+	 *        allowedIps (array, empty means any), requestsPerMinute (0 means no limit), vaultKeyBesideDatabase (boolean),
+	 *        secretsSealed (boolean, default true), approvalsOn (boolean, default true: Boxy asks before it acts),
+	 *        inputGuardOn (boolean, default true), gatewaysOn (array of outside chat gateways turned on, such as "telegram").
+	 *
+	 * @return An array of findings { id, level, text, fix }, worst first. Always has at least one entry.
+	 */
+	array function check( required struct facts ) {
+		var f = arguments.facts;
+		var found = [];
+		var level = exposureOf( f );
+		var tokens = f.tokens ?: [];
+		var users = f.userCount ?: 0;
+
+		if ( level == "this-computer" )
+			found.append( finding( "listen", "ok", "Only listening on this computer", "" ) );
+		else if ( level == "sign-in" )
+			found.append( finding( "listen", "ok", "Only listening on this computer, with sign-in", "" ) );
+		else
+			found.append( finding( "listen", "warn", "Reachable from other computers on your network", "Keep sign-in and tokens on, and limit the allowed addresses." ) );
+
+		if ( level == "network" && !( f.signInRequired ?: false ) )
+			found.append( finding( "network-no-sign-in", "bad", "Anyone on your network can use Boxy and its tools", "Turn sign-in on, or go back to only this computer." ) );
+		else if ( level == "this-computer" )
+			found.append( finding( "no-sign-in", "warn", "No sign-in: anyone on this computer can use Boxy", "Turn sign-in on if others use this computer." ) );
+
+		if ( ( f.signInRequired ?: false ) && users > 0 && ( f.adminCount ?: 0 ) == 0 )
+			found.append( finding( "no-admin", "warn", "No account can manage the others", "Make one account an admin." ) );
+		if ( ( f.signInRequired ?: false ) && users == 0 )
+			found.append( finding( "no-accounts", "bad", "Sign-in is required but there are no accounts", "Add an account before you close the door behind you." ) );
+
+		var neverExpire = 0;
+		for ( var token in tokens )
+			if ( ( token.expiresDays ?: 0 ) <= 0 )
+				neverExpire++;
+		if ( neverExpire > 0 )
+			found.append( finding( "token-no-expiry", level == "network" ? "bad" : "warn", neverExpire & " token" & ( neverExpire == 1 ? "" : "s" ) & " never expire" & ( neverExpire == 1 ? "s" : "" ), "Revoke it and make a new token that expires." ) );
+
+		if ( level == "network" && !( f.allowedIps ?: [] ).len() )
+			found.append( finding( "any-address", "warn", "Any address can try to sign in", "List the addresses that may connect." ) );
+		if ( level == "network" && ( f.requestsPerMinute ?: 0 ) <= 0 )
+			found.append( finding( "no-rate-limit", "warn", "No limit on requests a minute", "Set a limit, for example 60." ) );
+
+		if ( f.secretsSealed ?: true )
+			found.append( finding( "vault-sealed", "ok", "Secrets sealed in the vault", "" ) );
+		else
+			found.append( finding( "vault-open", "bad", "Secrets are not sealed", "Turn the vault on before you add secrets." ) );
+		if ( f.vaultKeyBesideDatabase ?: false )
+			found.append( finding( "vault-key-file", level == "network" ? "bad" : "warn", "Vault key is a file beside the database", "Keep the key in the BxOS keyring instead." ) );
+
+		if ( !( f.approvalsOn ?: true ) )
+			found.append( finding( "approvals-off", level == "this-computer" ? "warn" : "bad", "Boxy acts without asking", "Turn Asks first on in Tools and safety." ) );
+		if ( !( f.inputGuardOn ?: true ) && ( level != "this-computer" || ( f.gatewaysOn ?: [] ).len() ) )
+			found.append( finding( "input-guard-off", "warn", "Input is not cleaned of hidden instructions", "Turn Clean input on in Tools and safety." ) );
+		if ( ( f.gatewaysOn ?: [] ).len() && !( f.approvalsOn ?: true ) )
+			found.append( finding( "gateway-no-approval", "bad", "Messages from other people can trigger tools with no approval", "Turn Asks first on before you use a gateway." ) );
+
+		return sortWorstFirst( found );
+	}
+
+	/**
+	 * Gives the worst level among findings.
+	 *
+	 * @param findings The array check() returned.
+	 *
+	 * @return "bad", "warn" or "ok".
+	 */
+	string function worst( required array findings ) {
+		var result = "ok";
+		for ( var item in arguments.findings ) {
+			if ( item.level == "bad" )
+				return "bad";
+			if ( item.level == "warn" )
+				result = "warn";
+		}
+		return result;
+	}
+
+	/**
+	 * Builds one finding.
+	 *
+	 * @param id A short stable id such as "no-admin".
+	 * @param level ok, warn or bad.
+	 * @param text What is true, for people.
+	 * @param fix What to do about it, or "".
+	 *
+	 * @return The struct { id, level, text, fix }.
+	 */
+	private struct function finding( required string id, required string level, required string text, required string fix ) {
+		return { id: arguments.id, level: arguments.level, text: arguments.text, fix: arguments.fix };
+	}
+
+	/**
+	 * Puts bad findings first, then warnings, then ok, keeping the order inside a level.
+	 *
+	 * @param findings The findings.
+	 *
+	 * @return A new array in that order.
+	 */
+	private array function sortWorstFirst( required array findings ) {
+		var out = [];
+		for ( var level in [ "bad", "warn", "ok" ] )
+			for ( var item in arguments.findings )
+				if ( item.level == level )
+					out.append( item );
+		return out;
+	}
+}
