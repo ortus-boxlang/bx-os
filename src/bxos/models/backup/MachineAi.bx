@@ -1,0 +1,376 @@
+/**
+ * Boxy and the local AI of a machine backup: what is set up here, what of it is missing on another machine, and setting it up again.
+ * The folders of the agents are saved as files. Of the models only the list is saved, because they are large and can be downloaded again; that happens
+ * only for the ones you choose. Works with MachineContents (saves), MachineRestore (brings back), AiLocal (engine, models, server) and AiAgentHub (agents).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.localAi = new bxos.models.ai.AiLocal( arguments.runner );
+		variables.agents = new bxos.models.ai.AiAgentHub( arguments.runner );
+		return this;
+	}
+
+	// ---- saving ----
+	/**
+	 * What is set up on this machine.
+	 *
+	 * @return { engine, isServing, active, models: [ { id, label, size_mb, source, file } ], module: the version of bx-agents or empty, agents: [ { name, isRunning } ],
+	 *   folders: the projects as paths under your home, outside: the projects that are somewhere else and are not saved }. source is what `ai models pull` takes.
+	 */
+	function here() {
+		var found = { "engine": variables.localAi.engine().source, "isServing": isOn( "bxos-ai.service" ), "active": "", "models": [], "module": variables.agents.installed().version, "agents": [], "folders": [], "outside": [] };
+		var state = variables.localAi.load();
+		found.active = state.active;
+		var ids = structKeyArray( state.models );
+		arraySort( ids, "textnocase" );
+		for ( var id in ids ) {
+			if ( !hasFile( state.models[ id ] ) )
+				continue;
+			// one that was taken from Hugging Face brings its own description, also when its id is in the catalog
+			var origin = state.models[ id ].meta ?: {};
+			var about = structIsEmpty( origin ) ? variables.localAi.modelInfo( id, state ) : origin;
+			found.models.append( { "id": id, "label": about.label ?: id, "size_mb": val( about.size_mb ?: 0 ), "source": structIsEmpty( origin ) ? id : "hf:" & ( origin.repo ?: "" ) & "/" & ( origin.remote_file ?: origin.file ?: "" ), "file": state.models[ id ].file } );
+		}
+		var start = variables.environ.home() & "/";
+		for ( var project in variables.agents.projects( variables.agents.load() ) ) {
+			if ( left( project.path, len( start ) ) != start ) {
+				found.outside.append( project.path );
+				continue;
+			}
+			found.agents.append( { "name": project.name, "isRunning": isOn( project.unit ) } );
+			found.folders.append( mid( project.path, len( start ) + 1, len( project.path ) ) );
+		}
+		return found;
+	}
+
+	/**
+	 * Tells whether a user service runs, or starts when you sign in.
+	 *
+	 * @param unit The name of the service.
+	 *
+	 * @return True when it does.
+	 */
+	private function isOn( unit ) {
+		return variables.systemd.isActive( arguments.unit, true ) || variables.systemd.enabled( arguments.unit, true );
+	}
+
+	/**
+	 * Tells whether the file of a model is on this machine.
+	 *
+	 * @param entry The entry of the model in ai.json.
+	 *
+	 * @return True when it is.
+	 */
+	private function hasFile( entry ) {
+		return len( arguments.entry.file ?: "" ) > 0 && fileExists( variables.localAi.modelsDir() & "/" & arguments.entry.file );
+	}
+
+	/**
+	 * Tells whether a saved model is on this machine. One from Hugging Face can have another id here, so its file counts.
+	 *
+	 * @param model The saved model.
+	 * @param state The content of ai.json on this machine.
+	 *
+	 * @return True when it is.
+	 */
+	private function isHere( model, state ) {
+		for ( var id in arguments.state.models )
+			if ( ( id == arguments.model.id || arguments.state.models[ id ].file == ( arguments.model.file ?: "" ) ) && hasFile( arguments.state.models[ id ] ) )
+				return true;
+		return false;
+	}
+
+	// ---- bringing back ----
+	/**
+	 * The folders of a saved machine that are safe to copy.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function folders( saved ) {
+		return ( arguments.saved.folders ?: [] ).filter( function( folder ) {
+			return isSimpleValue( folder ) && len( folder ) && left( folder, 1 ) != "/" && !arrayFind( listToArray( folder, "/" ), ".." );
+		} );
+	}
+
+	/**
+	 * Compares a saved machine with this one.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 *
+	 * @return { models: the saved ones that are not here, size_mb: of all of them, free_mb, engine: true when llama.cpp must be installed, module: true when
+	 *   bx-agents must be installed, agents: the names that came with the backup, start: the names of the agents that were on, isServing }.
+	 */
+	function missing( saved ) {
+		var found = { "models": [], "size_mb": 0, "free_mb": 0, "engine": false, "module": false, "agents": [], "start": [], "isServing": arguments.saved.isServing ?: false };
+		found.engine = len( arguments.saved.engine ?: "" ) > 0 && !len( variables.localAi.engine().path );
+		found.module = len( arguments.saved.module ?: "" ) > 0 && !variables.agents.installed().installed;
+		var state = variables.localAi.load();
+		for ( var model in ( arguments.saved.models ?: [] ) ) {
+			if ( !isModel( model ) || isHere( model, state ) )
+				continue;
+			found.models.append( model );
+			found.size_mb += val( model.size_mb ?: 0 );
+		}
+		if ( found.models.len() )
+			found.free_mb = variables.localAi.hardware().diskFreeMb( variables.localAi.modelsDir() );
+		for ( var agent in ( arguments.saved.agents ?: [] ) ) {
+			found.agents.append( agent.name );
+			if ( agent.isRunning ?: false )
+				found.start.append( agent.name );
+		}
+		return found;
+	}
+
+	/**
+	 * Tells whether a saved model can be given to `ai models pull`, so nothing in a list is read as an option.
+	 *
+	 * @param model The saved model.
+	 *
+	 * @return True when its id and its source are plain names.
+	 */
+	private function isModel( model ) {
+		return reFind( "^[A-Za-z0-9][A-Za-z0-9._-]*$", arguments.model.id ?: "" ) > 0 && ( ( arguments.model.source ?: "" ) == arguments.model.id || left( arguments.model.source ?: "", 3 ) == "hf:" );
+	}
+
+	/**
+	 * Reads which models to download.
+	 *
+	 * @param text all, or ids with commas between them.
+	 * @param models The models that are missing here.
+	 *
+	 * @return Their ids. Throws BxOS.Usage for one that is not in the list.
+	 */
+	function chosen( text, models ) {
+		var known = arguments.models.map( function( model ) {
+			return model.id;
+		} );
+		if ( arguments.text == "all" )
+			return known;
+		var found = [];
+		for ( var word in listToArray( arguments.text, "," ) ) {
+			var id = trim( word );
+			if ( !arrayFind( known, id ) )
+				usageError( known.len() ? "--models takes all, or one or more of: " & known.toList( ", " ) & "; not " & id : "--models: no model of that backup is missing here" );
+			if ( !arrayFind( found, id ) )
+				found.append( id );
+		}
+		return found;
+	}
+
+	/**
+	 * A size for people.
+	 *
+	 * @param megabytes The size in MB.
+	 *
+	 * @return For example 7.1 GB.
+	 */
+	function size( megabytes ) {
+		return variables.localAi.mb( arguments.megabytes );
+	}
+
+	/**
+	 * Sets Boxy and the local AI up again, after their files were copied: llama.cpp, bx-agents, the server and the agents that were on.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 * @param settingsFile The ai.json of the other machine, or the path of a file that is not there.
+	 * @param models The ids of the models that are downloaded later in this restore.
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { text, left: [ { name, why, retry } ] }.
+	 */
+	function setUp( saved, settingsFile, models, tell ) {
+		var missed = [];
+		var wanted = missing( arguments.saved );
+		takeOver( arguments.settingsFile );
+		if ( wanted.engine ) {
+			arguments.tell( "Installing llama.cpp" );
+			var engine = variables.proc.self( [ "ai", "engine", "install", "--yes" ], 1800 );
+			if ( !len( variables.localAi.engine().path ) )
+				missed.append( { "name": "llama.cpp, which runs the AI models", "why": variables.proc.why( engine ), "retry": true } );
+		}
+		if ( wanted.module ) {
+			arguments.tell( "Installing bx-agents" );
+			var isSnapshot = findNoCase( "snapshot", arguments.saved.module ) > 0;
+			var module = variables.proc.self( [ "ai", "agents", "install", isSnapshot ? "--snapshot" : "--stable", "--yes" ], 1800 );
+			if ( !variables.agents.installed().installed )
+				missed.append( { "name": "bx-agents, which runs Boxy", "why": variables.proc.why( module ), "retry": true } );
+		}
+		var words = [ wanted.agents.len() & ( wanted.agents.len() == 1 ? " agent" : " agents" ) ];
+		if ( wanted.isServing && hasModels() && len( variables.localAi.engine().path ) ) {
+			var failed = startServer();
+			if ( len( failed ) )
+				missed.append( { "name": "The local AI server", "why": failed, "retry": true } );
+			else
+				words.append( "the local AI server started" );
+		}
+		if ( variables.agents.installed().installed )
+			for ( var name in wanted.start ) {
+				arguments.tell( "Starting " & name );
+				var run = variables.proc.self( [ "ai", "agents", "start", name ], 180 );
+				if ( run.exitCode == 0 )
+					words.append( name & " started" );
+				else
+					missed.append( { "name": name, "why": "it did not start: " & variables.proc.why( run ), "retry": true } );
+			}
+		for ( var path in ( arguments.saved.outside ?: [] ) )
+			missed.append( { "name": path, "why": "this agent was not in your home folder, so it was not saved" } );
+		var later = arguments.models;
+		var notChosen = wanted.models.filter( function( model ) {
+			return !arrayFind( later, model.id );
+		} );
+		if ( notChosen.len() )
+			missed.append( { "name": notChosen.len() == 1 ? "1 AI model" : notChosen.len() & " AI models", "why": "not downloaded, because you did not choose " & ( notChosen.len() == 1 ? "it" : "them" ) & ". Get " & ( notChosen.len() == 1 ? "it" : "them" ) & " with: " & pullText( notChosen ) & ( wanted.isServing && !hasModels() && !arguments.models.len() ? " && bxos ai serve start" : "" ) } );
+		return { text: words.toList( ", " ), left: missed };
+	}
+
+	/**
+	 * The command that downloads models.
+	 *
+	 * @param models The models.
+	 *
+	 * @return The command.
+	 */
+	private function pullText( models ) {
+		return "bxos ai models pull " & arguments.models.map( function( model ) {
+			return model.source;
+		} ).toList( " " ) & " --yes";
+	}
+
+	/**
+	 * Takes over where the server of the other machine listened and its active model. The models stay the ones whose files are here.
+	 *
+	 * @param settingsFile The ai.json of the other machine.
+	 *
+	 * @return Nothing.
+	 */
+	private function takeOver( settingsFile ) {
+		var other = new bxos.util.JsonStore().load( arguments.settingsFile, {} );
+		if ( !isStruct( other ) || structIsEmpty( other ) )
+			return;
+		var state = variables.localAi.load();
+		if ( isStruct( other.serve ?: "" ) ) {
+			var port = val( other.serve.port ?: 0 );
+			if ( port >= 1024 && port <= 65535 )
+				state.serve.port = int( port );
+			// your network may use the server only with a key
+			if ( ( other.serve.listen ?: "" ) == "127.0.0.1" || ( ( other.serve.listen ?: "" ) == "0.0.0.0" && fileExists( variables.localAi.keyFile() ) ) )
+				state.serve.listen = other.serve.listen;
+		}
+		if ( hasFile( state.models[ other.active ?: "" ] ?: {} ) )
+			state.active = other.active;
+		variables.localAi.save( state );
+	}
+
+	/**
+	 * Tells whether a model is on this machine.
+	 *
+	 * @return True when there is one.
+	 */
+	private function hasModels() {
+		var state = variables.localAi.load();
+		for ( var id in state.models )
+			if ( hasFile( state.models[ id ] ) )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Starts the local AI server, or starts it again so it uses the settings that came back.
+	 *
+	 * @return An empty string, or why it did not start.
+	 */
+	private function startServer() {
+		if ( variables.localAi.serverActive() )
+			variables.proc.self( [ "ai", "serve", "stop" ], 60 );
+		var run = variables.proc.self( [ "ai", "serve", "start" ], 120 );
+		return run.exitCode == 0 ? "" : variables.proc.why( run );
+	}
+
+	/**
+	 * Downloads the chosen models, and starts the server when it was on. A download that stopped goes on at the next try.
+	 *
+	 * @param saved What here() gave on the other machine.
+	 * @param ids The ids of the chosen models.
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { text, left: [ { name, why, retry } ] }.
+	 */
+	function download( saved, ids, tell ) {
+		var missed = [];
+		var asked = arguments.ids;
+		var wanted = missing( arguments.saved ).models.filter( function( model ) {
+			return arrayFind( asked, model.id ) > 0;
+		} );
+		var together = [];
+		var alone = [];
+		// three of the catalog are downloaded at once. One from Hugging Face that is gone must not stop the others
+		for ( var model in wanted )
+			if ( left( model.source, 3 ) == "hf:" )
+				alone.append( [ model ] );
+			else if ( structIsEmpty( variables.localAi.catalog().find( model.id ) ) )
+				missed.append( { "name": model.label, "why": "BxOS does not have this model any more" } );
+			else
+				together.append( model );
+		if ( together.len() )
+			alone.prepend( together );
+		var count = 0;
+		for ( var group in alone ) {
+			var argv = [ "ai", "models", "pull" ];
+			for ( var one in group ) {
+				arguments.tell( "Downloading " & one.label & " (" & size( val( one.size_mb ?: 0 ) ) & ")" );
+				argv.append( one.source );
+			}
+			argv.append( "--no-test" );
+			argv.append( "--yes" );
+			var run = variables.proc.self( argv, 86400 );
+			var state = variables.localAi.load();
+			for ( var model in group )
+				if ( isHere( model, state ) )
+					count++;
+				else
+					missed.append( { "name": model.label, "why": whyNot( run, model ), "retry": true } );
+		}
+		var active = arguments.saved.active ?: "";
+		if ( arrayFind( arguments.ids, active ) && hasFile( variables.localAi.load().models[ active ] ?: {} ) )
+			variables.proc.self( [ "ai", "models", "use", active ], 60 );
+		var text = count & " downloaded";
+		if ( ( arguments.saved.isServing ?: false ) && hasModels() ) {
+			var failed = startServer();
+			if ( len( failed ) )
+				missed.append( { "name": "The local AI server", "why": failed, "retry": true } );
+			else
+				text &= ", the local AI server started";
+		}
+		return { text: text, left: missed };
+	}
+
+	/**
+	 * Why a model did not come.
+	 *
+	 * @param run The result of `ai models pull`.
+	 * @param model The model.
+	 *
+	 * @return The line about this model, or what the command said last.
+	 */
+	private function whyNot( run, model ) {
+		for ( var line in listToArray( arguments.run.output & "", char( 10 ) ) ) {
+			var place = find( arguments.model.label & ": ", line );
+			if ( place )
+				return mid( line, place + len( arguments.model.label ) + 2, len( line ) );
+		}
+		return variables.proc.why( arguments.run );
+	}
+}

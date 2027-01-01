@@ -1,0 +1,146 @@
+/**
+ * Computers for the tests of `bxos backup machine`: home folders of different users, one disk they share, the real restic, and fakes for the package
+ * managers, dconf, sudo and the services (tests/lib/backup-machine). A script finds this class as `new lib.MachineHomes( testkit )`.
+ */
+class MachineHomes {
+
+	/**
+	 * Makes the folders. Ends the test when restic or the program is missing: in CI that is a failure, because both are there.
+	 *
+	 * @param testkit The lib.Check of the test.
+	 * @param binary The program under test, as a full path.
+	 * @param commands The folder with the fakes, as a full path. (A class would read a relative path from its own folder.)
+	 *
+	 * @return The class.
+	 */
+	function init( testkit, binary, commands ) {
+		variables.testkit = arguments.testkit;
+		variables.binary = arguments.binary;
+		variables.restic = trim( arguments.testkit.sh( "command -v restic" ).output );
+		if ( !len( variables.restic ) || !fileExists( variables.binary ) ) {
+			println( "SKIPPED, it needs restic and " & variables.binary );
+			exit( len( getSystemSetting( "CI", "" ) ) ? 1 : 0 );
+		}
+		// restic writes a path without its double slashes, so the home folders must not have one
+		variables.work = replace( arguments.testkit.tmp(), "//", "/", "all" );
+		arguments.testkit.sh( "cp -r '#arguments.commands#' '#variables.work#/bin' && chmod +x '#variables.work#/bin'/*" );
+		arguments.testkit.text( logFile() );
+		directoryCreate( disk(), true, true );
+		variables.last = {};
+		return this;
+	}
+
+	/**
+	 * The folder everything is in.
+	 *
+	 * @return The path.
+	 */
+	function work() {
+		return variables.work;
+	}
+
+	/**
+	 * The program under test.
+	 *
+	 * @return The path.
+	 */
+	function binary() {
+		return variables.binary;
+	}
+
+	/**
+	 * The file the fakes write their calls to.
+	 *
+	 * @return The path.
+	 */
+	function logFile() {
+		return variables.work & "/log";
+	}
+
+	/**
+	 * The disk the computers share.
+	 *
+	 * @return The path.
+	 */
+	function disk() {
+		return variables.work & "/My Disk";
+	}
+
+	/**
+	 * Runs a program as one of the users, each with a computer of their own.
+	 *
+	 * @param home The home folder; its last part is the user name.
+	 * @param words The program and its arguments.
+	 * @param more More environment variables as NAME=VALUE.
+	 *
+	 * @return { exitCode, output }, with the error output in it.
+	 */
+	function runAs( home, words, more = [] ) {
+		var name = listLast( arguments.home, "/" );
+		var commands = variables.work & "/bin";
+		var argv = [ "-c", "exec ""$@"" 2>&1", "sh", "env", "HOME=" & arguments.home, "USER=" & name, "PATH=" & commands & ":" & getSystemSetting( "PATH" ), "LOG=" & logFile(), "BXOS_SELF=" & commands & "/bxos", "BXOS_DISTRO=arch", "PACKAGES=" & variables.work & "/packages-" & name, "DCONF=" & variables.work & "/dconf-" & name, "RESTIC_CACHE_DIR=" & variables.work & "/cache", "REAL_RESTIC=" & variables.restic, "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=" ];
+		for ( var one in arguments.more )
+			argv.append( one );
+		for ( var word in arguments.words )
+			argv.append( word );
+		variables.last = systemExecute( "sh", argv, 300, true );
+		return variables.last;
+	}
+
+	/**
+	 * Runs bxos.
+	 *
+	 * @param home Whose computer.
+	 * @param text The command, with spaces between the words; %P is the file with the passphrase, %D the disk.
+	 * @param more More environment variables.
+	 *
+	 * @return { exitCode, output }.
+	 */
+	function bxos( home, text, more = [] ) {
+		var words = [ variables.binary ];
+		for ( var word in listToArray( arguments.text, " " ) )
+			words.append( replace( replace( word, "%P", variables.work & "/pass" ), "%D", disk() ) );
+		return runAs( arguments.home, words, arguments.more );
+	}
+
+	/**
+	 * The data of a command with --json.
+	 *
+	 * @param home Whose computer.
+	 * @param text The command.
+	 *
+	 * @return The data struct, empty when it was no JSON.
+	 */
+	function facts( home, text ) {
+		try {
+			return jsonDeserialize( bxos( arguments.home, arguments.text & " --json" ).output ).data;
+		} catch ( any e ) {
+			return {};
+		}
+	}
+
+	/**
+	 * The paths in the newest save of a kind, one per line.
+	 *
+	 * @param home Whose computer.
+	 * @param tag bxos for files, bxos-machine for the machine.
+	 *
+	 * @return The text.
+	 */
+	function saved( home, tag ) {
+		return runAs( arguments.home, [ variables.restic, "ls", "latest", "--tag", arguments.tag ], [ "RESTIC_REPOSITORY=" & disk() & "/bxos-backup", "RESTIC_PASSWORD=correct horse battery" ] ).output & char( 10 );
+	}
+
+	/**
+	 * Checks, and shows what the last command said when it is wrong.
+	 *
+	 * @param label What is checked.
+	 * @param ok Whether it is right.
+	 *
+	 * @return Nothing.
+	 */
+	function check( label, ok ) {
+		if ( !variables.testkit.check( arguments.label, arguments.ok ) )
+			println( "     exit " & ( variables.last.exitCode ?: "" ) & ": " & right( variables.last.output ?: "", 1500 ) );
+	}
+}

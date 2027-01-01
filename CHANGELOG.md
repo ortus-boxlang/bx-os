@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Boxy and AI in the machine backup**: `bxos backup machine` now saves your agents and what they remember, Boxy's settings, speech to text and the list of your AI models. A restore sets Boxy and the local AI up again and starts what was on. Models are downloaded again only when you choose them with `--models`, and the plan shows their size.
 - **Save and restore your whole machine**: `bxos backup machine` saves your settings, themes, wallpapers, plugins with their exact versions, the list of your apps (Flatpak too), and your passwords and keys, encrypted with one passphrase, every day, to a disk, a NAS or the cloud, or into one file. `bxos backup machine restore` brings it back on the same computer or a new one: it shows the plan, saves what you have first, goes on after a stop with `--continue`, and lists what it could not bring back.
 - **Choose what is saved of your files**: `bxos backup data folders`, `tick` and `untick`, for folders and single files, hidden ones too.
 - **Plugins**: `bxos plugins` adds widgets, panels and answers to system events from a git repository. They are written in BoxLang against BxOS's own classes and run in the scheduler service. Fixed checks and Boxy review every plugin and every update before it runs. `bxos plugins new`, `develop` and `validate` help to write one (docs/customize/plugins.md, docs/developer/plugins.md).

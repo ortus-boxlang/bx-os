@@ -1,90 +1,30 @@
 // `bxos backup machine` and the folder choices with the real restic: the home of ana is saved and brought back into the home of another user.
-// The package managers, dconf, sudo and the scheduler service are fakes (tests/lib/backup-machine).
+// The homes and the fakes are in tests/lib/MachineHomes.bx. Boxy and the local AI have their own test, backup_machine_ai_test.bxs.
 // Run from src/: (cd src && matchbox ../tests/backup_machine_test.bxs). BXOS_BINARY names the program (default ../dist/bxos).
 testkit = new lib.Check( "backup machine" );
-binary = expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) );
-realRestic = trim( testkit.sh( "command -v restic" ).output );
-if ( !len( realRestic ) || !fileExists( binary ) ) {
-	println( "backup machine: SKIPPED, it needs restic and " & binary );
-	// in CI both are there, and the test must run
-	exit( len( getSystemSetting( "CI", "" ) ) ? 1 : 0 );
-}
-// restic writes a path without its double slashes, so the home folders must not have one
-work = replace( testkit.tmp(), "//", "/", "all" );
+homes = new lib.MachineHomes( testkit, expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) ), expandPath( "../tests/lib/backup-machine" ) );
+binary = homes.binary();
+work = homes.work();
 newline = char( 10 );
-commands = work & "/bin";
-testkit.sh( "cp -r '#expandPath( "../tests/lib/backup-machine" )#' '#commands#' && chmod +x '#commands#'/*" );
-logFile = testkit.text( work & "/log" );
-disk = work & "/My Disk";
-directoryCreate( disk, true, true );
+logFile = homes.logFile();
+disk = homes.disk();
 ana = work & "/home/ana";
 luis = work & "/home/luis";
 cleo = work & "/home/cleo";
 last = {};
 
 /**
- * Runs a program as one of the users, each with a computer of their own.
- *
- * @param home The home folder; its last part is the user name.
- * @param words The program and its arguments.
- * @param more More environment variables as NAME=VALUE.
- *
- * @return { exitCode, output }, with the error output in it. It is also in `last`.
- */
-function runAs( home, words, more = [] ) {
-	var name = listLast( arguments.home, "/" );
-	var argv = [ "-c", "exec ""$@"" 2>&1", "sh", "env", "HOME=" & arguments.home, "USER=" & name, "PATH=" & commands & ":" & getSystemSetting( "PATH" ), "LOG=" & logFile, "BXOS_SELF=" & commands & "/bxos", "BXOS_DISTRO=arch", "PACKAGES=" & work & "/packages-" & name, "DCONF=" & work & "/dconf-" & name, "RESTIC_CACHE_DIR=" & work & "/cache", "REAL_RESTIC=" & realRestic, "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=" ];
-	for ( var one in arguments.more )
-		argv.append( one );
-	for ( var word in arguments.words )
-		argv.append( word );
-	last = systemExecute( "sh", argv, 300, true );
-	return last;
-}
-
-/**
- * Runs bxos.
+ * Runs bxos and keeps the answer in `last`.
  *
  * @param home Whose computer.
- * @param text The command, with spaces between the words; %P is the file with the passphrase, %D the disk.
+ * @param text The command (see MachineHomes.bxos).
  * @param more More environment variables.
  *
  * @return { exitCode, output }.
  */
 function bxos( home, text, more = [] ) {
-	var words = [ binary ];
-	for ( var word in listToArray( arguments.text, " " ) )
-		words.append( replace( replace( word, "%P", work & "/pass" ), "%D", disk ) );
-	return runAs( arguments.home, words, arguments.more );
-}
-
-/**
- * The data of a command with --json.
- *
- * @param home Whose computer.
- * @param text The command.
- *
- * @return The data struct, empty when it was no JSON.
- */
-function facts( home, text ) {
-	try {
-		return jsonDeserialize( bxos( arguments.home, arguments.text & " --json" ).output ).data;
-	} catch ( any e ) {
-		return {};
-	}
-}
-
-/**
- * Checks, and shows what the last command said when it is wrong.
- *
- * @param label What is checked.
- * @param ok Whether it is right.
- *
- * @return Nothing.
- */
-function check( label, ok ) {
-	if ( !testkit.check( arguments.label, arguments.ok ) )
-		println( "     exit " & ( last.exitCode ?: "" ) & ": " & right( last.output ?: "", 1500 ) );
+	last = homes.bxos( arguments.home, arguments.text, arguments.more );
+	return last;
 }
 
 /**
@@ -96,20 +36,9 @@ function check( label, ok ) {
  */
 function states( text ) {
 	var found = {};
-	for ( var entry in ( facts( ana, "backup data folders " & arguments.text ).entries ?: [] ) )
+	for ( var entry in ( homes.facts( ana, "backup data folders " & arguments.text ).entries ?: [] ) )
 		found[ entry.name ] = entry.state;
 	return found;
-}
-
-/**
- * The paths in the newest save of a kind, one per line.
- *
- * @param tag bxos for files, bxos-machine for the machine.
- *
- * @return The text.
- */
-function saved( tag ) {
-	return runAs( ana, [ realRestic, "ls", "latest", "--tag", arguments.tag ], [ "RESTIC_REPOSITORY=" & disk & "/bxos-backup", "RESTIC_PASSWORD=correct horse battery" ] ).output & newline;
 }
 
 /**
@@ -133,16 +62,16 @@ known = {};
 known[ "clock" ] = { "enabled": true, "folder": "/nowhere", "developed": false, "address": "file:///nowhere/clock", "commit": "abc", "title": "Clock", "views": [] };
 for ( name in [ "mine", "quiet" ] ) {
 	known[ name ] = { "enabled": name == "mine", "folder": ana & "/work/" & name, "developed": true, "address": "", "commit": "", "title": name, "views": [] };
-	runAs( ana, [ "sh", "-c", "mkdir -p ""$HOME/work"" && cd ""$HOME/work"" && exec ""$0"" ""$@""", binary, "plugins", "new", name, "--yes" ] );
+	homes.runAs( ana, [ "sh", "-c", "mkdir -p ""$HOME/work"" && cd ""$HOME/work"" && exec ""$0"" ""$@""", binary, "plugins", "new", name, "--yes" ] );
 }
-check( "plugins of our own to save", fileExists( ana & "/work/quiet/PluginConfig.bx" ) );
+homes.check( "plugins of our own to save", fileExists( ana & "/work/quiet/PluginConfig.bx" ) );
 // one from a repository with two versions: ana has the first one, luis the second one
 repository = work & "/repositories/weather";
 testkit.sh( "mkdir -p '#work#/repositories' && cp -r ../tests/lib/plugins/weather '#repository#' && cd '#repository#' && git init -q . && for v in 1.0.0 1.1.0; do sed -i 's/\(""version"": *\)""[^""]*""/\1""'$v'""/' plugin.json; git add -A; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm $v; git -c tag.gpgsign=false tag v$v; done" );
 testkit.text( ana & "/.config/bxos/plugins.json", jsonSerialize( { "plugins": known } ) );
 bxos( ana, "plugins add #repository#@1.0.0 --yes" );
 bxos( luis, "plugins add #repository#@1.1.0 --yes" );
-check( "two versions of one plugin", len( plugins( ana ).weather.commit ?: "" ) && len( plugins( luis ).weather.commit ?: "" ) && plugins( ana ).weather.commit != plugins( luis ).weather.commit );
+homes.check( "two versions of one plugin", len( plugins( ana ).weather.commit ?: "" ) && len( plugins( luis ).weather.commit ?: "" ) && plugins( ana ).weather.commit != plugins( luis ).weather.commit );
 testkit.text( work & "/packages-ana", [ "git", "firefox", "btop", "nvidia-dkms", "spotify", "gone-aur", "retired" ].toList( newline ) & newline );
 testkit.text( work & "/packages-ana.foreign", "spotify" & newline & "gone-aur" & newline );
 testkit.text( work & "/packages-ana.flatpak", "org.gimp.GIMP" & newline );
@@ -157,131 +86,131 @@ testkit.text( work & "/pass", "correct horse battery" & newline );
 testkit.text( work & "/pass-short", "short" );
 testkit.text( work & "/pass-wrong", "another wrong one" );
 testkit.text( work & "/pass-new", "a completely new one" );
-check( "saving needs a place first", bxos( ana, "backup machine now --yes" ).exitCode == 4 );
-check( "a folder that is not there", bxos( ana, "backup machine setup --place=#work#/none --yes" ).exitCode == 4 );
-check( "without --yes it is a plan", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P" ).exitCode == 2 && !directoryExists( disk & "/bxos-backup" ) );
-check( "a short passphrase is refused", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P-short --yes" ).exitCode == 2 );
-check( "an unknown part is refused", bxos( ana, "backup machine setup --place=%D --without=nothing" ).exitCode == 2 );
-check( "setup", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P --without=files --yes" ).exitCode == 0 && fileExists( disk & "/bxos-backup/config" ) );
-check( "the passphrase is written nowhere", testkit.sh( "grep -rqs 'correct horse' '#ana#'" ).exitCode != 0 );
-status = facts( ana, "backup machine" );
-check( "the status", status.ready && status.place == "my-disk" && status.schedule == "daily" && !status.files );
+homes.check( "saving needs a place first", bxos( ana, "backup machine now --yes" ).exitCode == 4 );
+homes.check( "a folder that is not there", bxos( ana, "backup machine setup --place=#work#/none --yes" ).exitCode == 4 );
+homes.check( "without --yes it is a plan", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P" ).exitCode == 2 && !directoryExists( disk & "/bxos-backup" ) );
+homes.check( "a short passphrase is refused", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P-short --yes" ).exitCode == 2 );
+homes.check( "an unknown part is refused", bxos( ana, "backup machine setup --place=%D --without=nothing" ).exitCode == 2 );
+homes.check( "setup", bxos( ana, "backup machine setup --place=%D --passphrase-file=%P --without=files --yes" ).exitCode == 0 && fileExists( disk & "/bxos-backup/config" ) );
+homes.check( "the passphrase is written nowhere", testkit.sh( "grep -rqs 'correct horse' '#ana#'" ).exitCode != 0 );
+status = homes.facts( ana, "backup machine" );
+homes.check( "the status", status.ready && status.place == "my-disk" && status.schedule == "daily" && !status.files );
 bxos( ana, "backup machine setup --place=%D --passphrase-file=%P --yes" );
-check( "setup again keeps the choice about your files", !facts( ana, "backup machine" ).files );
+homes.check( "setup again keeps the choice about your files", !homes.facts( ana, "backup machine" ).files );
 bxos( ana, "backup machine setup --place=%D --passphrase-file=%P --without=none --yes" );
-check( "and --without=none turns them on", facts( ana, "backup machine" ).files );
+homes.check( "and --without=none turns them on", homes.facts( ana, "backup machine" ).files );
 
 // ---- folders and files ----
-shown = facts( ana, "backup data folders" );
+shown = homes.facts( ana, "backup data folders" );
 found = states( "" );
-check( "the home folder", found.Documents == "all" && found.Music == "none" && structKeyExists( found, ".ssh" ) && !structKeyExists( found, ".config" ) && shown.hidden_count >= 2 && shown.loose.count == 1 );
+homes.check( "the home folder", found.Documents == "all" && found.Music == "none" && structKeyExists( found, ".ssh" ) && !structKeyExists( found, ".config" ) && shown.hidden_count >= 2 && shown.loose.count == 1 );
 bxos( ana, "backup data untick Documents/old --dry-run" );
-check( "--dry-run changes nothing", states( "Documents" ).old == "all" );
+homes.check( "--dry-run changes nothing", states( "Documents" ).old == "all" );
 bxos( ana, "backup data untick #ana#/Documents/old" );
 bxos( ana, "backup data tick Music/song.ogg" );
 found = states( "Documents" );
-check( "left out inside a saved folder", found.old == "none" && found[ "taxes [2026]" ] == "all" && found[ "report.txt" ] == "all" );
-shown = facts( ana, "backup data folders --hidden --sizes" );
+homes.check( "left out inside a saved folder", found.old == "none" && found[ "taxes [2026]" ] == "all" && found[ "report.txt" ] == "all" );
+shown = homes.facts( ana, "backup data folders --hidden --sizes" );
 found = states( "--hidden" );
-check( "saved in part, and sizes", found.Documents == "some" && found.Music == "some" && found[ ".config" ] == "none" && shown.saved_size > 900000 && shown.free > 0 );
+homes.check( "saved in part, and sizes", found.Documents == "some" && found.Music == "some" && found[ ".config" ] == "none" && shown.saved_size > 900000 && shown.free > 0 );
 bxos( ana, "backup data tick Documents/old/deep/er" );
 testkit.text( ana & "/Documents/old/later.txt", "later" );
 testkit.text( ana & "/Documents/old/deep/later.txt", "later" );
-check( "what is added next to it later stays out", states( "Documents/old" )[ "later.txt" ] == "none" && states( "Documents/old" ).deep == "some" );
-check( "search", facts( ana, "backup data folders --search=MUS --limit=1" ).total == 1 );
-check( "only paths in the home folder", bxos( ana, "backup data tick /etc" ).exitCode == 2 && bxos( ana, "backup data tick ../x" ).exitCode == 2 && bxos( ana, "backup data tick nope" ).exitCode == 4 && bxos( ana, "backup data untick ~" ).exitCode == 2 );
+homes.check( "what is added next to it later stays out", states( "Documents/old" )[ "later.txt" ] == "none" && states( "Documents/old" ).deep == "some" );
+homes.check( "search", homes.facts( ana, "backup data folders --search=MUS --limit=1" ).total == 1 );
+homes.check( "only paths in the home folder", bxos( ana, "backup data tick /etc" ).exitCode == 2 && bxos( ana, "backup data tick ../x" ).exitCode == 2 && bxos( ana, "backup data tick nope" ).exitCode == 4 && bxos( ana, "backup data untick ~" ).exitCode == 2 );
 bxos( ana, "backup data include remove Projects" );
 bxos( ana, "backup data include add #ana#/Projects" );
 
 // ---- saving ----
-check( "files that are not saved: it fails", bxos( ana, "backup machine now --yes", [ "NO_FILES=1" ] ).exitCode == 6 && find( "the disk is full", last.output ) );
-check( "and it is not counted as saved", facts( ana, "backup machine" ).last_epoch == 0 );
+homes.check( "files that are not saved: it fails", bxos( ana, "backup machine now --yes", [ "NO_FILES=1" ] ).exitCode == 6 && find( "the disk is full", last.output ) );
+homes.check( "and it is not counted as saved", homes.facts( ana, "backup machine" ).last_epoch == 0 );
 lockFile = ana & "/.local/state/bxos/machine-backup.lock";
 testkit.sh( "printf '%s %s' $PPID ""$(sed 's/.*) //' /proc/$PPID/stat | cut -d' ' -f20)"" > '#lockFile#'" );
-check( "two saves do not run at the same time", bxos( ana, "backup machine now --yes" ).exitCode == 4 && bxos( ana, "backup machine now --yes --scheduled" ).exitCode == 0 && find( "another save", last.output ) );
+homes.check( "two saves do not run at the same time", bxos( ana, "backup machine now --yes" ).exitCode == 4 && bxos( ana, "backup machine now --yes --scheduled" ).exitCode == 0 && find( "another save", last.output ) );
 testkit.text( lockFile, "4194303 1" );
-check( "a save, also when a program that had the lock is gone", bxos( ana, "backup machine now --yes" ).exitCode == 0 && find( "2 passwords and keys", last.output ) && find( "Your files are saved too", last.output ) );
-check( "the lock and the notes are gone", !fileExists( lockFile ) && !directoryExists( "/dev/shm/bxos-ana/bxos-machine-notes" ) );
-check( "the scheduler does not save twice a day", find( "Saved already", bxos( ana, "backup machine now --scheduled --yes" ).output ) );
-text = saved( "bxos-machine" );
+homes.check( "a save, also when a program that had the lock is gone", bxos( ana, "backup machine now --yes" ).exitCode == 0 && find( "2 passwords and keys", last.output ) && find( "Your files are saved too", last.output ) );
+homes.check( "the lock and the notes are gone", !fileExists( lockFile ) && !directoryExists( "/dev/shm/bxos-ana/bxos-machine-notes" ) );
+homes.check( "the scheduler does not save twice a day", find( "Saved already", bxos( ana, "backup machine now --scheduled --yes" ).output ) );
+text = homes.saved( ana, "bxos-machine" );
 for ( path in [ "sunset/colors.toml", "wallpapers/sea.png", "clock/values.json", "nvim/init.vim", "dotfiles/fish/config.fish", "work/quiet/plugin.json", "notes/keys.env" ] )
-	check( "saved: " & path, find( path, text ) );
+	homes.check( "saved: " & path, find( path, text ) );
 for ( path in [ "display.json", "monitors.conf", "nvim/.git" ] )
-	check( "not saved: " & path, !find( path, text ) );
-text = saved( "bxos" );
-check( "the files that were ticked", find( "/song.ogg" & newline, text ) && find( "taxes [2026]/a.txt", text ) && find( "deep/er/x", text ) && find( "app/main.bx", text ) );
-check( "and nothing that was not", !find( "junk.txt", text ) && !find( "later.txt", text ) && !find( "node_modules", text ) );
-check( "the lists are apart", facts( ana, "backup machine list" ).backups.len() == 2 && facts( ana, "backup data list" ).snapshots.len() == 1 );
+	homes.check( "not saved: " & path, !find( path, text ) );
+text = homes.saved( ana, "bxos" );
+homes.check( "the files that were ticked", find( "/song.ogg" & newline, text ) && find( "taxes [2026]/a.txt", text ) && find( "deep/er/x", text ) && find( "app/main.bx", text ) );
+homes.check( "and nothing that was not", !find( "junk.txt", text ) && !find( "later.txt", text ) && !find( "node_modules", text ) );
+homes.check( "the lists are apart", homes.facts( ana, "backup machine list" ).backups.len() == 2 && homes.facts( ana, "backup data list" ).snapshots.len() == 1 );
 rows = {};
-for ( row in facts( ana, "backup timeline" ).rows )
+for ( row in homes.facts( ana, "backup timeline" ).rows )
 	rows[ row.id ] = row.points.len();
-check( "the timeline", rows.machine == 2 && rows[ "files-my-disk" ] == 1 );
-for ( row in facts( ana, "backup status" ).rows )
+homes.check( "the timeline", rows.machine == 2 && rows[ "files-my-disk" ] == 1 );
+for ( row in homes.facts( ana, "backup status" ).rows )
 	if ( row.id == "machine" )
-		check( "the status row", row.health == "ok" );
+		homes.check( "the status row", row.health == "ok" );
 // two copies of the place, each with one damaged file: the big wallpaper, and the big document
 testkit.sh( "for n in 1 2; do cp -r '#disk#' '#work#/broken'$n; p=$(find '#work#/broken'$n -path '*data*' -type f -printf '%s %p\n' | sort -rn | sed -n ${n}p | cut -d' ' -f2-); chmod u+w ""$p""; cp ""$p"" '#work#/good'$n; echo ""$p"" > '#work#/pack'$n; printf damaged | dd of=""$p"" bs=1 seek=500000 conv=notrunc; done" );
 
 // ---- a changed passphrase ----
 bxos( ana, "backup machine setup --passphrase-file=%P-new --yes" );
-check( "the old passphrase stops working", bxos( cleo, "backup machine list --from=%D --passphrase-file=%P" ).exitCode == 4 && bxos( cleo, "backup machine list --from=%D --passphrase-file=%P-new" ).exitCode == 0 );
+homes.check( "the old passphrase stops working", bxos( cleo, "backup machine list --from=%D --passphrase-file=%P" ).exitCode == 4 && bxos( cleo, "backup machine list --from=%D --passphrase-file=%P-new" ).exitCode == 0 );
 bxos( ana, "backup machine setup --passphrase-file=%P --yes" );
-check( "the daily save still opens it", bxos( ana, "backup machine list" ).exitCode == 0 );
+homes.check( "the daily save still opens it", bxos( ana, "backup machine list" ).exitCode == 0 );
 
 // ---- the computer of luis, with the scheduler installed ----
 testkit.text( luis & "/.bashrc", "mine, keep me" );
 testkit.text( luis & "/Documents/report.txt", "another report" );
 unit = trim( testkit.sh( "sed -n 's/.*return ""\(bxos[a-z-]*\.service\)"".*/\1/p' bxos/models/scheduler/Scheduler.bx | head -1" ).output );
 testkit.text( luis & "/.config/systemd/user/" & unit, "[Unit]" );
-check( "a wrong passphrase", bxos( luis, "backup machine restore --from=%D --passphrase-file=%P-wrong" ).exitCode == 4 );
+homes.check( "a wrong passphrase", bxos( luis, "backup machine restore --from=%D --passphrase-file=%P-wrong" ).exitCode == 4 );
 plan = bxos( luis, "backup machine restore --from=%D --passphrase-file=%P --files" );
-check( "the plan", plan.exitCode == 2 && find( "nvidia-dkms", plan.output ) && find( "clock", plan.output ) && find( "both are kept", plan.output ) && fileRead( luis & "/.bashrc" ) == "mine, keep me" );
+homes.check( "the plan", plan.exitCode == 2 && find( "nvidia-dkms", plan.output ) && find( "clock", plan.output ) && find( "both are kept", plan.output ) && fileRead( luis & "/.bashrc" ) == "mine, keep me" );
 restored = bxos( luis, "backup machine restore --from=%D --passphrase-file=%P --files --yes" );
-check( "restore", restored.exitCode == 0 );
+homes.check( "restore", restored.exitCode == 0 );
 for ( path in [ ".bashrc", ".config/hypr/hyprland.conf", ".config/nvim/init.vim", ".config/fish/config.fish", ".config/bxos/themes/sunset/colors.toml", ".local/share/bxos/wallpapers/big.png", ".local/state/bxos/plugins/storage/clock/values.json", ".config/bxos/plugins/clock.json", "work/mine/plugin.json", "Pictures/cat.jpg", ".ssh/id_test", "Music/song.ogg", "Documents/taxes [2026]/a.txt", "Documents/big.bin" ] )
-	check( "back: " & path, testkit.sh( "cmp '#ana#/#path#' '#luis#/#path#'" ).exitCode == 0 );
-check( "the home folder of ana is in no file and no link", testkit.sh( "grep -rlF '#ana#' '#luis#/.config'" ).exitCode != 0 && trim( testkit.sh( "readlink '#luis#/.config/fish'" ).output ) == luis & "/dotfiles/fish" );
-check( "the folders to save are the ones of luis", arrayFind( facts( luis, "backup machine" ).folders, luis & "/Projects" ) > 0 );
-check( "nothing came that was not saved", !fileExists( luis & "/.config/bxos/display.json" ) && !fileExists( luis & "/Documents/old/junk.txt" ) );
-check( "both files are kept", fileRead( luis & "/Documents/report.txt" ) == "another report" && val( testkit.sh( "ls '#luis#/Documents' | grep -c '^report (20..-..-..).txt$'" ).output ) == 1 );
-check( "the keys", find( "top secret", bxos( luis, "secrets get DEMO_API_KEY --show" ).output ) );
-check( "the settings of GTK apps", trim( fileRead( work & "/dconf-luis" ) ) == fileRead( work & "/dconf-ana" ) );
+	homes.check( "back: " & path, testkit.sh( "cmp '#ana#/#path#' '#luis#/#path#'" ).exitCode == 0 );
+homes.check( "the home folder of ana is in no file and no link", testkit.sh( "grep -rlF '#ana#' '#luis#/.config'" ).exitCode != 0 && trim( testkit.sh( "readlink '#luis#/.config/fish'" ).output ) == luis & "/dotfiles/fish" );
+homes.check( "the folders to save are the ones of luis", arrayFind( homes.facts( luis, "backup machine" ).folders, luis & "/Projects" ) > 0 );
+homes.check( "nothing came that was not saved", !fileExists( luis & "/.config/bxos/display.json" ) && !fileExists( luis & "/Documents/old/junk.txt" ) );
+homes.check( "both files are kept", fileRead( luis & "/Documents/report.txt" ) == "another report" && val( testkit.sh( "ls '#luis#/Documents' | grep -c '^report (20..-..-..).txt$'" ).output ) == 1 );
+homes.check( "the keys", find( "top secret", bxos( luis, "secrets get DEMO_API_KEY --show" ).output ) );
+homes.check( "the settings of GTK apps", trim( fileRead( work & "/dconf-luis" ) ) == fileRead( work & "/dconf-ana" ) );
 packages = listToArray( fileRead( work & "/packages-luis" ), newline );
-check( "the apps, without the driver", arrayFind( packages, "firefox" ) && arrayFind( packages, "spotify" ) && !arrayFind( packages, "nvidia-dkms" ) && find( "org.gimp.GIMP", fileRead( work & "/packages-luis.flatpak" ) ) );
-check( "what did not come back is listed", find( "gone-aur", restored.output ) && find( "retired: it is not in the repositories", restored.output ) && !find( "it did not install", restored.output ) && find( "  clock: ", restored.output ) && find( "--only=apps", restored.output ) );
-check( "a plugin that was off is linked and off", structKeyExists( plugins( luis ), "quiet" ) && !plugins( luis ).quiet.enabled );
-check( "a plugin with another version has the saved one again", plugins( luis ).weather.commit == plugins( ana ).weather.commit && !find( "  weather: ", restored.output ) );
+homes.check( "the apps, without the driver", arrayFind( packages, "firefox" ) && arrayFind( packages, "spotify" ) && !arrayFind( packages, "nvidia-dkms" ) && find( "org.gimp.GIMP", fileRead( work & "/packages-luis.flatpak" ) ) );
+homes.check( "what did not come back is listed", find( "gone-aur", restored.output ) && find( "retired: it is not in the repositories", restored.output ) && !find( "it did not install", restored.output ) && find( "  clock: ", restored.output ) && find( "--only=apps", restored.output ) );
+homes.check( "a plugin that was off is linked and off", structKeyExists( plugins( luis ), "quiet" ) && !plugins( luis ).quiet.enabled );
+homes.check( "a plugin with another version has the saved one again", plugins( luis ).weather.commit == plugins( ana ).weather.commit && !find( "  weather: ", restored.output ) );
 
-check( "the desktop was told", find( "bxos refresh all --yes", fileRead( logFile ) ) );
-check( "the timed tasks run again", find( "backup-machine", testkit.sh( "cat $(find '#luis#' -name tasks.json)" ).output ) && find( "restart " & unit, fileRead( logFile ) ) );
-status = facts( luis, "backup machine" );
-check( "luis goes on saving to the same place", status.ready && status.place == "my-disk" && status.last_epoch == 0 && status.restore.known && !status.restore.unfinished );
-check( "no copy stays behind", !directoryExists( luis & "/.local/state/bxos/machine-restore/work" ) && !directoryExists( luis & "/.local/state/bxos/machine-restore/files" ) );
-check( "and needs no passphrase", bxos( luis, "backup machine now --yes" ).exitCode == 0 );
+homes.check( "the desktop was told", find( "bxos refresh all --yes", fileRead( logFile ) ) );
+homes.check( "the timed tasks run again", find( "backup-machine", testkit.sh( "cat $(find '#luis#' -name tasks.json)" ).output ) && find( "restart " & unit, fileRead( logFile ) ) );
+status = homes.facts( luis, "backup machine" );
+homes.check( "luis goes on saving to the same place", status.ready && status.place == "my-disk" && status.last_epoch == 0 && status.restore.known && !status.restore.unfinished );
+homes.check( "no copy stays behind", !directoryExists( luis & "/.local/state/bxos/machine-restore/work" ) && !directoryExists( luis & "/.local/state/bxos/machine-restore/files" ) );
+homes.check( "and needs no passphrase", bxos( luis, "backup machine now --yes" ).exitCode == 0 );
 bxos( luis, "backup config restore #status.restore.undo# --yes" );
-check( "undo", fileRead( luis & "/.bashrc" ) == "mine, keep me" );
+homes.check( "undo", fileRead( luis & "/.bashrc" ) == "mine, keep me" );
 
 // ---- a file, and some parts ----
-check( "save into a file", bxos( ana, "backup machine now --to=#work#/all.bxos --passphrase-file=%P --yes" ).exitCode == 0 && trim( testkit.sh( "stat -c %a '#work#/all.bxos'" ).output ) == 600 );
-check( "the file is never replaced", bxos( ana, "backup machine now --to=#work#/all.bxos --passphrase-file=%P --yes" ).exitCode == 4 );
-check( "the file is encrypted", testkit.sh( "grep -qa 'top secret' '#work#/all.bxos'" ).exitCode != 0 );
+homes.check( "save into a file", bxos( ana, "backup machine now --to=#work#/all.bxos --passphrase-file=%P --yes" ).exitCode == 0 && trim( testkit.sh( "stat -c %a '#work#/all.bxos'" ).output ) == 600 );
+homes.check( "the file is never replaced", bxos( ana, "backup machine now --to=#work#/all.bxos --passphrase-file=%P --yes" ).exitCode == 4 );
+homes.check( "the file is encrypted", testkit.sh( "grep -qa 'top secret' '#work#/all.bxos'" ).exitCode != 0 );
 bxos( cleo, "backup machine restore --from=#work#/all.bxos --passphrase-file=%P --only=themes,keys --yes" );
-check( "two parts from a file", last.exitCode == 0 && fileExists( cleo & "/.config/bxos/themes/sunset/colors.toml" ) && !fileExists( cleo & "/.bashrc" ) && !directoryExists( cleo & "/.local/share/bxos/wallpapers" ) );
-check( "nothing to go on with", bxos( cleo, "backup machine restore --continue --yes" ).exitCode == 4 );
-check( "a file that is no backup", bxos( cleo, "backup machine restore --from=#work#/value --passphrase-file=%P" ).exitCode == 4 );
+homes.check( "two parts from a file", last.exitCode == 0 && fileExists( cleo & "/.config/bxos/themes/sunset/colors.toml" ) && !fileExists( cleo & "/.bashrc" ) && !directoryExists( cleo & "/.local/share/bxos/wallpapers" ) );
+homes.check( "nothing to go on with", bxos( cleo, "backup machine restore --continue --yes" ).exitCode == 4 );
+homes.check( "a file that is no backup", bxos( cleo, "backup machine restore --from=#work#/value --passphrase-file=%P" ).exitCode == 4 );
 
 // ---- a step that does not work is tried again ----
 testkit.text( cleo & "/.config/nvim", "a file in the way" );
-check( "a file in the way", bxos( cleo, "backup machine restore --from=%D --passphrase-file=%P --only=settings --yes" ).exitCode == 6 && find( "~/.config/nvim", last.output ) && facts( cleo, "backup machine" ).restore.unfinished );
+homes.check( "a file in the way", bxos( cleo, "backup machine restore --from=%D --passphrase-file=%P --only=settings --yes" ).exitCode == 6 && find( "~/.config/nvim", last.output ) && homes.facts( cleo, "backup machine" ).restore.unfinished );
 fileDelete( cleo & "/.config/nvim" );
-check( "go on", bxos( cleo, "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 0 && fileExists( cleo & "/.config/nvim/init.vim" ) );
+homes.check( "go on", bxos( cleo, "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 0 && fileExists( cleo & "/.config/nvim/init.vim" ) );
 
 // ---- a damaged backup ----
 testkit.text( cleo & "/.bashrc", "changed since" );
-check( "half a backup replaces nothing", bxos( cleo, "backup machine restore --from=#work#/broken1 --passphrase-file=%P --only=settings,wallpapers --yes" ).exitCode != 0 && find( "nothing was changed", last.output ) && fileRead( cleo & "/.bashrc" ) == "changed since" );
-check( "a damaged file is named, the others come back", bxos( cleo, "backup machine restore --from=#work#/broken2 --passphrase-file=%P --only=files --yes" ).exitCode == 6 && find( "Documents/big.bin: the backup of it cannot be read", last.output ) && fileExists( cleo & "/Documents/report.txt" ) && !fileExists( cleo & "/Documents/big.bin" ) );
+homes.check( "half a backup replaces nothing", bxos( cleo, "backup machine restore --from=#work#/broken1 --passphrase-file=%P --only=settings,wallpapers --yes" ).exitCode != 0 && find( "nothing was changed", last.output ) && fileRead( cleo & "/.bashrc" ) == "changed since" );
+homes.check( "a damaged file is named, the others come back", bxos( cleo, "backup machine restore --from=#work#/broken2 --passphrase-file=%P --only=files --yes" ).exitCode == 6 && find( "Documents/big.bin: the backup of it cannot be read", last.output ) && fileExists( cleo & "/Documents/report.txt" ) && !fileExists( cleo & "/Documents/big.bin" ) );
 testkit.sh( "cp '#work#/good2' ""$(cat '#work#/pack2')""" );
-check( "and comes back once the place is fine", bxos( cleo, "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 0 && testkit.sh( "cmp '#ana#/Documents/big.bin' '#cleo#/Documents/big.bin'" ).exitCode == 0 && !directoryExists( cleo & "/Documents (" ) );
+homes.check( "and comes back once the place is fine", bxos( cleo, "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 0 && testkit.sh( "cmp '#ana#/Documents/big.bin' '#cleo#/Documents/big.bin'" ).exitCode == 0 && !directoryExists( cleo & "/Documents (" ) );
 
 // ---- a place that is gone, and another place ----
 settingsFile = ana & "/.config/bxos/backup.json";
@@ -290,12 +219,12 @@ changed = jsonDeserialize( fileRead( settingsFile ) );
 changed.machine.run.ok = 1;
 fileWrite( settingsFile, jsonSerialize( changed ) );
 fileWrite( logFile, "" );
-check( "a save that fails", bxos( ana, "backup machine now --scheduled --yes" ).exitCode == 6 && bxos( ana, "backup machine now --scheduled --yes" ).exitCode == 6 );
-check( "is told once a day", val( testkit.sh( "grep -c '^notify-send.*Your machine was not saved' '#logFile#'" ).output ) == 1 );
-for ( row in facts( ana, "backup status" ).rows )
+homes.check( "a save that fails", bxos( ana, "backup machine now --scheduled --yes" ).exitCode == 6 && bxos( ana, "backup machine now --scheduled --yes" ).exitCode == 6 );
+homes.check( "is told once a day", val( testkit.sh( "grep -c '^notify-send.*Your machine was not saved' '#logFile#'" ).output ) == 1 );
+for ( row in homes.facts( ana, "backup status" ).rows )
 	if ( row.id == "machine" )
-		check( "and the status warns", row.health == "warn" );
+		homes.check( "and the status warns", row.health == "warn" );
 directoryCreate( work & "/Second", true, true );
 bxos( ana, "backup machine setup --place=#work#/Second --passphrase-file=%P --yes" );
-check( "another place has no save yet", last.exitCode == 0 && facts( ana, "backup machine" ).last_epoch == 0 );
+homes.check( "another place has no save yet", last.exitCode == 0 && homes.facts( ana, "backup machine" ).last_epoch == 0 );
 testkit.done();

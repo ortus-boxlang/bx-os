@@ -1,9 +1,10 @@
 /**
  * Brings a saved machine back, on the same computer or on a new one: the logic of `bxos backup machine restore`.
- * It shows the plan, saves what is here now, and then does one step after the other: settings, themes, wallpapers, keys, apps, plugins, your files.
+ * It shows the plan, saves what is here now, and then does one step after the other: settings, themes, wallpapers, keys, apps, plugins, Boxy and the local AI,
+ * your files, and the AI models you chose.
  * Every step is written down in ~/.local/state/bxos/machine-restore/state.json, so a restore that was stopped goes on with --continue, and a screen can
  * show how far it is. What cannot come back is listed with the reason, and never stops the rest.
- * Works with BackupMachine and MachinePlace (the place), MachineParts, MachineApps, MachinePlugins, FileMerge and BackupConfig (the undo).
+ * Works with BackupMachine and MachinePlace (the place), MachineParts, MachineApps, MachinePlugins, MachineAi, FileMerge and BackupConfig (the undo).
  */
 class extends="bxos.core.BaseModel" {
 
@@ -117,8 +118,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Brings a saved machine back, for `backup machine restore`.
 	 *
-	 * @param options { id, from, only, files, existing, passphraseFile, isContinued, yes, dry }: only is a list of parts with commas, files is true to copy
-	 *   your files too, existing is both, replace or skip for a file that is here already.
+	 * @param options { id, from, only, files, models, existing, passphraseFile, isContinued, yes, dry }: only is a list of parts with commas, files is true to copy
+	 *   your files too, models is all or the ids of the AI models to download (empty for none), existing is both, replace or skip for a file that is here already.
 	 *
 	 * @return The result: the plan, or what came back and what did not.
 	 */
@@ -147,15 +148,22 @@ class extends="bxos.core.BaseModel" {
 			if ( !chosen.len() )
 				return fail( "precondition", "that backup has none of these parts. It has " & saved.toList( ", " ) );
 			var facts = describe( row, about, chosen );
+			if ( len( arguments.options.models ) && !arrayFind( chosen, "ai" ) )
+				usageError( "--models needs the part ai, and a backup that has it" );
+			var models = len( arguments.options.models ) ? new bxos.models.backup.MachineAi( variables.runner ).chosen( arguments.options.models, facts.ai.models ) : [];
+			facts.models = models;
 			if ( !arguments.options.yes || arguments.options.dry )
 				return plan( "bring back " & row.computer & " as it was on " & replace( row.time, "T", " " ), facts, arguments.options.dry, planLines( facts, chosen, withFiles, arguments.options.existing ) );
 			if ( variables.proc.isRoot() )
 				return fail( "precondition", "run this as yourself, not as root" );
-			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "row": row, "about": about, "isReady": false, "steps": [] };
+			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "models": models, "row": row, "about": about, "isReady": false, "steps": [] };
 			for ( var id in chosen )
 				state.steps.append( { "id": id, "label": variables.parts.label( id ), "status": "waiting", "text": "", "left": [] } );
 			if ( arrayFind( chosen, "settings" ) || arrayFind( chosen, "themes" ) )
 				state.steps.append( { "id": "apply", "label": "Turning everything on", "status": "waiting", "text": "", "left": [] } );
+			// last, because it can take hours and everything else works without them
+			if ( models.len() )
+				state.steps.append( { "id": "models", "label": variables.parts.label( "models" ), "status": "waiting", "text": "", "left": [] } );
 			return run( state );
 		} finally {
 			machine.close( variables.opened );
@@ -196,15 +204,50 @@ class extends="bxos.core.BaseModel" {
 	 * @param about The content of its machine.json.
 	 * @param chosen The ids of the parts.
 	 *
-	 * @return { id, time, computer, distribution, parts, apps, plugins, keys, never }: apps and plugins are the ones that are missing here.
+	 * @return { id, time, computer, distribution, parts, apps, plugins, ai, keys, never }: apps, plugins and the models in ai are the ones that are missing here.
 	 */
 	private function describe( row, about, chosen ) {
-		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "never": variables.parts.never() };
+		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "ai": {}, "never": variables.parts.never() };
 		if ( arrayFind( arguments.chosen, "apps" ) )
 			facts.apps = new bxos.models.backup.MachineApps( variables.runner ).missing( arguments.about.apps );
 		if ( arrayFind( arguments.chosen, "plugins" ) )
 			facts.plugins = new bxos.models.backup.MachinePlugins( variables.runner ).missing( arguments.about.plugins ?: [] );
+		if ( arrayFind( arguments.chosen, "ai" ) )
+			facts.ai = new bxos.models.backup.MachineAi( variables.runner ).missing( arguments.about.ai ?: {} );
 		return facts;
+	}
+
+	/**
+	 * The plan for Boxy and the local AI.
+	 *
+	 * @param ai What MachineAi.missing() gave.
+	 * @param chosen The ids of the models to download.
+	 *
+	 * @return { text: what follows the name of the part, models: the line about the models, empty when none is missing }.
+	 */
+	private function aiLines( ai, chosen ) {
+		var helper = new bxos.models.backup.MachineAi( variables.runner );
+		var words = [ arguments.ai.agents.len() ? "your agents " & arguments.ai.agents.toList( ", " ) : "no agents" ];
+		if ( arguments.ai.engine )
+			words.append( "llama.cpp is installed" );
+		if ( arguments.ai.module )
+			words.append( "bx-agents is installed" );
+		if ( arguments.ai.start.len() )
+			words.append( arguments.ai.start.toList( ", " ) & ( arguments.ai.start.len() == 1 ? " starts again" : " start again" ) );
+		var line = "";
+		if ( arguments.ai.models.len() ) {
+			var total = 0;
+			var names = [];
+			for ( var model in arguments.ai.models ) {
+				var isChosen = arrayFind( arguments.chosen, model.id ) > 0;
+				if ( isChosen )
+					total += val( model.size_mb ?: 0 );
+				names.append( model.id & " " & helper.size( val( model.size_mb ?: 0 ) ) & ( isChosen ? "" : " (no)" ) );
+			}
+			line = "  AI models: " & names.toList( ", " ) & ". ";
+			line &= arguments.chosen.len() ? "To download: " & helper.size( total ) & ", " & helper.size( arguments.ai.free_mb ) & " free" : "None is downloaded. Add --models=all (" & helper.size( arguments.ai.size_mb ) & ") or --models=ID,ID";
+		}
+		return { text: ": " & words.toList( ", " ) & ". Sign in to your coding assistants again", models: line };
 	}
 
 	/**
@@ -241,7 +284,10 @@ class extends="bxos.core.BaseModel" {
 				);
 			else if ( id == "keys" )
 				line &= ": " & arguments.facts.keys & ". One that has another value here stays as it is";
-			else if ( id == "files" )
+			else if ( id == "ai" ) {
+				var ai = aiLines( arguments.facts.ai, arguments.facts.models );
+				line &= ai.text & ( len( ai.models ) ? char( 10 ) & ai.models : "" );
+			} else if ( id == "files" )
 				line &= ". A file that is here already: " & ( arguments.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.existing == "replace" ? "the one from the backup replaces it" : "it stays, and the one from the backup is left out" ) );
 			lines.append( line );
 		}
@@ -361,6 +407,10 @@ class extends="bxos.core.BaseModel" {
 				for ( var one in plugins.left )
 					left.append( one );
 				return { text: plugins.installed & " installed", left: left };
+			case "ai":
+				return boxy( arguments.state, line );
+			case "models":
+				return new bxos.models.backup.MachineAi( variables.runner ).download( about.ai, arguments.state.models, line );
 			case "files":
 				return files( arguments.state );
 			default:
@@ -401,7 +451,7 @@ class extends="bxos.core.BaseModel" {
 				throw( message = "could not read the whole backup, so nothing was changed: " & variables.proc.why( run ) );
 			sortParts( arguments.state, work, chosen );
 			var changed = [];
-			for ( var part in [ "settings", "themes", "wallpapers", "plugins" ] )
+			for ( var part in [ "settings", "themes", "wallpapers", "plugins", "ai" ] )
 				if ( structKeyExists( chosen, part ) )
 					for ( var file in changedFiles( work & "/parts/" & part ) )
 						changed.append( file );
@@ -435,7 +485,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function pathsOf( about, chosen ) {
 		var wanted = [];
-		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+		for ( var part in variables.parts.withPaths() )
 			if ( structKeyExists( arguments.chosen, part ) )
 				for ( var path in specialPaths( part, arguments.about ) )
 					wanted.append( arguments.about.home & "/" & path );
@@ -449,17 +499,18 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The paths of a part that is not the settings.
 	 *
-	 * @param part themes, wallpapers or plugins.
+	 * @param part themes, wallpapers, plugins or ai.
 	 * @param about The content of machine.json.
 	 *
 	 * @return An array of paths under your home.
 	 */
 	private function specialPaths( part, about ) {
-		if ( arguments.part == "themes" )
-			return variables.parts.themes();
-		if ( arguments.part == "wallpapers" )
-			return variables.parts.wallpapers();
-		var paths = variables.parts.plugins();
+		var paths = variables.parts.paths( arguments.part );
+		if ( arguments.part == "ai" )
+			for ( var agent in new bxos.models.backup.MachineAi( variables.runner ).folders( arguments.about.ai ?: {} ) )
+				paths.append( agent );
+		if ( arguments.part != "plugins" )
+			return paths;
 		for ( var folder in new bxos.models.backup.MachinePlugins( variables.runner ).ownFolders( arguments.about.plugins ?: [] ) )
 			if ( !find( "..", folder ) )
 				paths.append( folder );
@@ -475,7 +526,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it does.
 	 */
 	private function isSpecial( path, about ) {
-		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+		for ( var part in variables.parts.withPaths() )
 			for ( var special in specialPaths( part, arguments.about ) )
 				if ( arguments.path == arguments.about.home & "/" & special )
 					return true;
@@ -494,7 +545,7 @@ class extends="bxos.core.BaseModel" {
 	private function sortParts( state, work, chosen ) {
 		var about = arguments.state.about;
 		var from = arguments.work & "/all" & about.home;
-		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+		for ( var part in variables.parts.withPaths() )
 			for ( var path in specialPaths( part, about ) ) {
 				if ( !fileExists( from & "/" & path ) && !directoryExists( from & "/" & path ) )
 					continue;
@@ -646,6 +697,27 @@ class extends="bxos.core.BaseModel" {
 		if ( fileExists( own( "work/backup.json" ) ) )
 			joinPlaces( new bxos.util.JsonStore().load( own( "work/backup.json" ), {} ) );
 		return { text: "", left: left };
+	}
+
+	/**
+	 * Brings Boxy, your agents and the local AI back: their files, and then the programs and services they need.
+	 *
+	 * @param state The state.
+	 * @param tell A function that gets one line of progress.
+	 *
+	 * @return { text, left }.
+	 */
+	private function boxy( state, tell ) {
+		// this list names models whose files are not here, so it is read and not copied; the other file is made from it
+		var configuration = own( "work/parts/ai/.config/bxos" );
+		if ( fileExists( configuration & "/ai.json" ) )
+			shift( configuration & "/ai.json", own( "work/ai.json" ) );
+		variables.proc.exec( [ "rm", "-f", "--", configuration & "/ai-models.ini" ], 5 );
+		var missed = copyPart( "ai", arguments.state.about );
+		var answer = new bxos.models.backup.MachineAi( variables.runner ).setUp( arguments.state.about.ai ?: {}, own( "work/ai.json" ), arguments.state.models ?: [], arguments.tell );
+		for ( var one in answer.left )
+			missed.append( one );
+		return { text: answer.text, left: missed };
 	}
 
 	/**

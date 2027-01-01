@@ -1,3 +1,16 @@
 #!/usr/bin/env bash
-# Only writes down how it was called.
+# Writes down how it was called, and does just enough of what the AI commands do: the engine, bx-agents and the models then exist.
 echo "bxos $*" >> "$LOG"
+case "$*" in
+	"ai engine install "*) mkdir -p "$HOME/.local/bin"; : > "$HOME/.local/bin/llama" ;;
+	"ai agents install "*) mkdir -p "$HOME/.boxlang/modules/bx-agents"; : > "$HOME/.boxlang/modules/bx-agents/ModuleConfig.bx"; echo '{"version":"1.0.0"}' > "$HOME/.boxlang/modules/bx-agents/box.json" ;;
+	"ai models pull "*)
+		if [[ -n "$NO_MODELS" ]]; then echo "✗ Tiny Q4: download failed (curl 6)"; exit 6; fi
+		shift 3; list="$HOME/.config/bxos/ai.json"; mkdir -p "$HOME/.local/share/bxos/models" "${list%/*}"; [[ -s "$list" ]] || echo '{}' > "$list"
+		for name in "$@"; do
+			case "$name" in --*) continue ;; esac
+			id="${name##*/}"; id="${id%.gguf}"; echo model > "$HOME/.local/share/bxos/models/$id.gguf"
+			jq --arg id "$id" '.models[$id] = { file: ($id + ".gguf"), kind: "chat" }' "$list" > "$list.new" && mv "$list.new" "$list"
+		done ;;
+esac
+exit 0
