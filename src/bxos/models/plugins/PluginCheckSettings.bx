@@ -38,7 +38,8 @@ class extends="bxos.core.BaseModel" {
 		if ( len( arguments.updates ) && !arrayFind( [ "on", "off" ], arguments.updates ) )
 			usageError( "--updates is on or off" );
 		var scheduler = new bxos.models.scheduler.Scheduler( new bxos.util.Cli( new bxos.util.Version().current() ), variables.runner );
-		var looks = scheduler.findTask( "plugin-updates" ).enabled ?: false;
+		var task = scheduler.findTask( "plugin-updates" );
+		var looks = task.enabled ?: false;
 		var willLook = len( arguments.updates ) ? arguments.updates == "on" : looks;
 		var next = { ai: len( arguments.ai ) ? arguments.ai == "on" : now.ai, profile: len( arguments.profile ) ? arguments.profile : now.profile };
 		var isReviewer = len( arguments.ai ) || len( arguments.profile );
@@ -58,8 +59,9 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.plan( "change how plugins are checked", data, false, arguments.dry, lines );
 		if ( isReviewer && !reviewer.save( next.ai, next.profile ) )
 			return variables.out.fail( "failed", "could not write " & reviewer.file() );
-		if ( willLook != looks )
-			scheduler.ensureBuiltin( "plugin-updates", willLook );
+		// off is kept too when there is no task yet, or installing the scheduler would turn it on
+		if ( willLook != looks || ( len( arguments.updates ) && structIsEmpty( task ) ) )
+			scheduler.ensureBuiltin( name = "plugin-updates", on = willLook, isKept = true );
 		return variables.out.say( "ok", data, false, lines );
 	}
 }

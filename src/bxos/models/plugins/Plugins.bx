@@ -649,6 +649,22 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Tells whether a plugin must be reviewed again before it runs, because its kept review was not made the way the setting asks for now.
+	 * Files that changed since the review are not looked at here: the service refuses those itself.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry.
+	 *
+	 * @return True when it needs a new review.
+	 */
+	private function needsReview( name, entry ) {
+		if ( arguments.entry.developed ?: false )
+			return false;
+		var fingerprint = variables.registry.fingerprint( arguments.entry.folder );
+		return fingerprint == ( arguments.entry.fingerprint ?: "" ) && !variables.reviews.isCurrent( variables.registry.review( arguments.name, fingerprint ) );
+	}
+
+	/**
 	 * Turns all plugins off, and remembers which ones were on. It works without the service too, so a plugin that breaks the service can be kept from starting.
 	 *
 	 * @param yes True to do it.
@@ -690,17 +706,23 @@ class extends="bxos.core.BaseModel" {
 		needService();
 		if ( !arguments.yes || arguments.dry )
 			return variables.out.plan( "turn on the paused plugins", { names: names }, false, arguments.dry, names.map( ( one ) => "  " & one ) );
-		for ( var name in names ) {
-			var next = variables.registry.require( name );
-			next.enabled = true;
-			variables.registry.save( name, next );
-		}
-		// each plugin has 15 seconds to start
-		var answer = ask( "apply", {}, 60 + 15 * names.len() );
-		var isAnswered = answer.ok ?: false;
 		var started = [];
 		var failed = [];
 		var problems = [];
+		for ( var name in names ) {
+			var next = variables.registry.require( name );
+			next.enabled = !needsReview( name, next );
+			if ( !next.enabled ) {
+				structDelete( next, "paused" );
+				failed.append( name );
+				problems.append( name & " needs a new review, because the way plugins are checked changed. See it: bxos plugins enable " & name );
+			}
+			variables.registry.save( name, next );
+		}
+		names = names.filter( ( one ) => !arrayFind( failed, one ) );
+		// each plugin has 15 seconds to start
+		var answer = names.len() ? ask( "apply", {}, 60 + 15 * names.len() ) : { ok: true };
+		var isAnswered = answer.ok ?: false;
 		var isBarOld = false;
 		for ( var each in names ) {
 			var entry = variables.registry.require( each );
@@ -825,7 +847,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !names.len() )
 			lines.append( "No plugins to update." );
 		// without internet a look finds nothing; that is not a failure of the plugins
-		if ( arguments.check && arguments.notify )
+		if ( arguments.check && arguments.notify && !arguments.dry )
 			tellReady( rows );
 		if ( arguments.check )
 			return variables.out.say( "ok", { plugins: rows }, false, lines );

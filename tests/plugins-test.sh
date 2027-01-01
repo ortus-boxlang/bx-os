@@ -177,7 +177,8 @@ json '.ok and (.data.plugins[] | select(.name == "weather") | .state == "ready" 
 json '.data.plugins[] | select(.name == "weather") | .version == "1.0.0" and .available.version == "1.1.0"' 'the list knows the new version' list
 # the daily task tells each new version once, and only of plugins that are on
 gives 2 'a notice needs --check' update --notify
-: > "$CALLS"; plugins update --check --notify >/dev/null; plugins update --check --notify >/dev/null
+: > "$CALLS"; plugins update --check --notify --dry-run >/dev/null; grep -q 'notification-show' "$CALLS" && fail 'a dry run shows a notice'
+plugins update --check --notify >/dev/null; plugins update --check --notify >/dev/null
 [[ "$(grep -c 'noctalia msg notification-show Plugin updates weather 1.1.0 is ready' "$CALLS")" == 1 ]] || fail "the notice of a new version: $(cat "$CALLS")"
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" && ! -e "$tmp/state/bxos/plugins/reviews/weather.update.json" ]] || fail 'looking changed something'
 gives 2 'the first look at an update shows the review, also with --yes' update weather --yes
@@ -212,6 +213,7 @@ json '.data.version == "1.1.0" and .data.state == "running" and .data.accepted a
 json '.data.plugins[] | select(.name == "weather") | .state == "current"' 'the version that was left is not offered' update --check
 [[ "$(plugins update --check)" == *"You went back from weather 1.2.0"* ]] || fail "why it is not offered: $(plugins update --check)"
 json '.data.available == {}' 'and no screen offers it' show weather
+jq -e '.weather.told == "1.1.0"' "$tmp/state/bxos/plugins/available.json" >/dev/null || fail "the notice was forgotten: $(cat "$tmp/state/bxos/plugins/available.json")"
 gives 0 'nor does an update of all' update
 gives 2 'but it can be asked for by name' update weather --yes
 gives 0 'and comes back' update weather --yes
@@ -253,6 +255,13 @@ plugins pause --yes >/dev/null; cp "$installed/weather/widgets/Bar.bx" "$tmp/bar
 json '(.ok | not) and .exit == 6 and .data.failed == ["weather"] and (.data.error | test("changed since its review"))' 'resume does not start changed files' resume --yes
 json '.data.plugins[] | select(.name == "weather").state == "off"' 'and it is off' list
 cp "$tmp/bar-widget" "$installed/weather/widgets/Bar.bx"; gives 0 'on again' enable weather --yes
+
+# a paused plugin whose review was made another way does not start with the others either
+plugins pause --yes >/dev/null; kept="$tmp/state/bxos/plugins/reviews/weather.json"; cp "$kept" "$tmp/review-before"
+jq '.boxy.asked = "another reviewer"' "$tmp/review-before" > "$kept"
+json '(.ok | not) and .exit == 6 and .data.names == [] and .data.failed == ["weather"] and (.data.error | test("needs a new review.*bxos plugins enable weather"))' 'resume does not skip a review' resume --yes
+json '.data.paused == 0 and (.data.plugins[] | select(.name == "weather").state == "off")' 'and it stays off' list
+cp "$tmp/review-before" "$kept"; gives 0 'on after its review' enable weather --yes
 
 # ---- what other commands say about plugins ----
 doctor() { run "$binary" doctor 2>&1 || true; }
@@ -408,6 +417,8 @@ gives 0 'remove the example' remove todo --yes
 [[ -f "$mine/plugin.json" ]] || fail 'removing a linked plugin deleted the folder of its author'
 # the daily look for new versions is a task of the scheduler
 json '.data.updates == false' 'no task yet' checks
+json '.ok and (.data.updates | not)' 'off before there is a task' checks --updates=off --yes
+jq -e '[.tasks[] | select(.name == "plugin-updates") | .enabled] == [false]' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail 'off is not kept before there is a task'
 gives 2 'a wrong value for updates' checks --updates=maybe --yes
 json '.ok and .data.updates' 'look every day' checks --updates=on --yes
 jq -e '.tasks[] | select(.name == "plugin-updates") | .enabled and .run == ["plugins", "update", "--check", "--notify"]' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "the daily task: $(cat "$tmp/cfg/bxos/schedule.json")"
