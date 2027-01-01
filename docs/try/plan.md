@@ -57,7 +57,7 @@ Short experiments that answer the riskiest questions before the real work. Each 
 {"v":1,"type":"hello","side":"guest","package":"spike","protocols":{"status":[1]},"kernel":"7.3.6-arch1-2","credential":"bxostry.host=windows bxostry.timezone=America/Chicago bxostry.keyboard=us"}
 ```
 
-So the two mechanisms [the guest package](guest-package.md) is built on work on a stock Arch guest with no kernel command line changes. The scripts are in `try/factory/spike/`.
+So the two mechanisms [the guest package](guest-package.md) is built on work on a stock Arch guest with no kernel command line changes. (The spike scripts were removed once the guest package replaced them.)
 
 ### aarch64 builds
 
@@ -95,7 +95,7 @@ Built: ghostty and xremap for aarch64 are in the `[bxos]` package repository (se
 - [x] The image build for x86_64, with btrfs, snapper and Limine.
 - [ ] The image build for aarch64. The first run failed on the Arch Linux ARM keyring (fixed); the next run is the test.
 - [x] `bx-os-try/src/guest/`: `bxos-try` version 1 (status, clipboard, display, time zone, keyboard, shared folder, SSH).
-- [x] CI: package builds (job 7) and the boot test with Setup and Security screenshots (`setup-screenshots.yml`, by hand).
+- [x] CI: package builds (job 7). (The by-hand Setup screenshots workflow was removed on 2027-01-01.)
 - [ ] CI: protocol tests (need `bxos-try`).
 - [ ] Publishing images to S3: written in `try-images.yml`, not run with the upload yet.
 
