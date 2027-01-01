@@ -1,0 +1,361 @@
+/**
+ * Lays out and checks what the Mac publish job (.github/workflows/mac.yml) uploads to https://downloads.ortussolutions.com/ortussolutions/bxos/mac/
+ * (installer-mac contract, section 5): the image folder, Asahi's engine and the signed catalog. It reads only local files; the workflow
+ * downloads the engine and the published catalog, and mac-catalog.bxs writes the new catalog between stage and check.
+ *
+ *   matchbox try/factory/mac-publish.bxs stage OUT
+ *       Copies the image and the engine into the upload folder: OUT/VERSION/ (bxos-mac-VERSION.zip, installer_data.json, IMAGE, PACKAGES,
+ *       BUILD) and OUT/engine/installer-vX.Y.Z.tar.gz, after the engine matched the pin. Prints image=, engine_version= and engine_file=
+ *       lines for $GITHUB_OUTPUT. Needs:
+ *         CHANNEL        stable or snapshot (it must be the channel in the image's BUILD)
+ *         PACKAGE_DIR    mac-package.bxs pack's output
+ *         ENGINE_FILE    the engine as downloaded
+ *       Optional: ENGINE_LOCK (default try/factory/mac-engine.json), the engine's pinned version, URL, size and SHA-256.
+ *   matchbox try/factory/mac-publish.bxs check OUT CHANNEL
+ *       Checks the folder before it is uploaded: it holds only VERSION/, engine/, CHANNEL/ (and latest.json); the catalog in OUT/CHANNEL is
+ *       signed; every file the catalog names is in OUT at the path of its URL, with the size and SHA-256 the catalog gives; the engine is
+ *       the pinned one. Every problem is printed to stderr as "FAIL ...".
+ *       Optional: BASE_URL (default https://downloads.ortussolutions.com/ortussolutions/bxos/mac), ENGINE_LOCK, PUBLIC_KEY (default
+ *       src/resources/keys/release.pub).
+ *   matchbox try/factory/mac-publish.bxs record OUT CHANNEL
+ *       Writes OUT/latest.json: the published latest.json (LATEST, optional) with CHANNEL.aarch64 set to this image, so the nightly run
+ *       (try/factory/plan.sh) skips when the image already comes from the same commit. Needs REVISION (the 40-digit commit); optional
+ *       BUILD, BUILT, BXOS and CI_RUN, written as they are.
+ *
+ * Exit codes: 0 done, 1 a check failed, 2 bad input.
+ */
+HERE = getDirectoryFromPath( getCurrentTemplatePath() );
+DEFAULT_BASE_URL = "https://downloads.ortussolutions.com/ortussolutions/bxos/mac";
+CHANNELS = [ "stable", "snapshot" ];
+IMAGE_FILES = [ "installer_data.json", "IMAGE", "PACKAGES", "BUILD" ];
+VERSION_PATTERN = "^[0-9]+[.][0-9]+[.][0-9]+$";
+IMAGE_VERSION_PATTERN = "^[0-9]+[.][0-9]+[.][0-9]+(-snapshot)?$";
+USAGE = [ "usage:", "  mac-publish.bxs stage OUT            the image and the engine, laid out for upload (see the header for its settings)", "  mac-publish.bxs check OUT CHANNEL    checks the folder and its signed catalog before upload", "  mac-publish.bxs record OUT CHANNEL   writes latest.json for the nightly plan" ].toList( char( 10 ) );
+
+/**
+ * Prints a line to stderr.
+ *
+ * @param message The line to print.
+ *
+ * @return Nothing.
+ */
+function printError( message ) {
+	systemOutput( arguments.message, true, true );
+}
+
+/**
+ * The SHA-256 of a file, read in chunks.
+ *
+ * @param path The file.
+ *
+ * @return The digest as lowercase hex.
+ */
+function sha256( path ) {
+	return lCase( hash( arguments.path, "SHA-256", "utf-8", 1, true ) );
+}
+
+/**
+ * Reads a JSON file.
+ *
+ * @param path The file.
+ *
+ * @return The parsed value, or "" when the file is missing or is not JSON.
+ */
+function readJson( path ) {
+	if ( !fileExists( arguments.path ) )
+		return "";
+	try {
+		return deserializeJSON( fileRead( arguments.path ) );
+	} catch ( any error ) {
+		return "";
+	}
+}
+
+/**
+ * The value of a key in a KEY=VALUE file (the image's BUILD).
+ *
+ * @param path The file.
+ * @param key The key, for example version.
+ *
+ * @return The value, or "" when the key is not there.
+ */
+function propertyValue( path, key ) {
+	for ( var line in fileRead( arguments.path ).listToArray( char( 10 ) ) )
+		if ( listFirst( line, "=" ) == arguments.key )
+			return mid( line, len( arguments.key ) + 2, len( line ) );
+	return "";
+}
+
+/**
+ * Reads the engine pin.
+ *
+ * @param path The lock file, for example try/factory/mac-engine.json.
+ *
+ * @return A struct { problem, version, url, sha256, bytes }; problem is "" when the pin is complete.
+ */
+function engineLock( path ) {
+	var lock = readJson( arguments.path );
+	if ( !isStruct( lock ) )
+		return { problem: "the engine pin " & arguments.path & " is missing or is not JSON" };
+	for ( var key in [ "version", "url", "sha256", "bytes" ] )
+		if ( !structKeyExists( lock, key ) )
+			return { problem: "the engine pin " & arguments.path & " has no " & key };
+	if ( !reFind( VERSION_PATTERN, lock.version ) || !reFind( "^[0-9a-f]{64}$", lock.sha256 ) || left( lock.url, 8 ) != "https://" )
+		return { problem: "the engine pin " & arguments.path & " needs a version like 0.9.2, an https url and a lowercase sha256" };
+	lock.problem = "";
+	return lock;
+}
+
+/**
+ * The problem with a file against a size and a SHA-256.
+ *
+ * @param path The file.
+ * @param label What the file is, for the message.
+ * @param expectedBytes The size it must have.
+ * @param expectedSha256 The SHA-256 it must have.
+ *
+ * @return The problem, or "" when the file matches.
+ */
+function fileProblem( path, label, expectedBytes, expectedSha256 ) {
+	if ( !fileExists( arguments.path ) )
+		return label & ": no file at " & arguments.path;
+	var actualBytes = getFileInfo( arguments.path ).size;
+	if ( actualBytes != arguments.expectedBytes )
+		return label & " is " & actualBytes & " bytes, not " & arguments.expectedBytes;
+	if ( sha256( arguments.path ) != arguments.expectedSha256 )
+		return label & " does not have the SHA-256 " & arguments.expectedSha256;
+	return "";
+}
+
+/**
+ * Runs the stage command: copies the image and the checked engine into the upload folder.
+ *
+ * @param out The upload folder (made when missing).
+ *
+ * @return The exit code: 0 done, 1 the engine is not the pinned one, 2 bad input.
+ */
+function runStage( out ) {
+	var channel = getSystemSetting( "CHANNEL", "" );
+	var packageFolder = getSystemSetting( "PACKAGE_DIR", "" );
+	var engineFile = getSystemSetting( "ENGINE_FILE", "" );
+	var lock = engineLock( getSystemSetting( "ENGINE_LOCK", HERE & "mac-engine.json" ) );
+	if ( !arrayFind( CHANNELS, channel ) ) {
+		printError( "stage: CHANNEL must be stable or snapshot" );
+		return 2;
+	}
+	if ( len( lock.problem ) ) {
+		printError( "stage: " & lock.problem );
+		return 2;
+	}
+	if ( !directoryExists( packageFolder ) || !fileExists( packageFolder & "/BUILD" ) ) {
+		printError( "stage: PACKAGE_DIR must be mac-package.bxs pack's output" );
+		return 2;
+	}
+	var version = propertyValue( packageFolder & "/BUILD", "version" );
+	if ( !reFind( IMAGE_VERSION_PATTERN, version ) ) {
+		printError( "stage: the image's BUILD has no version like 1.1.0" );
+		return 2;
+	}
+	if ( propertyValue( packageFolder & "/BUILD", "channel" ) != channel ) {
+		printError( "stage: the image was built for the " & propertyValue( packageFolder & "/BUILD", "channel" ) & " channel, not " & channel );
+		return 2;
+	}
+	var names = duplicate( IMAGE_FILES );
+	names.prepend( "bxos-mac-" & version & ".zip" );
+	for ( var name in names )
+		if ( !fileExists( packageFolder & "/" & name ) ) {
+			printError( "stage: PACKAGE_DIR has no " & name );
+			return 2;
+		}
+	if ( !fileExists( engineFile ) ) {
+		printError( "stage: ENGINE_FILE must be the downloaded engine" );
+		return 2;
+	}
+	// the engine runs as root on the Mac: only the pinned bytes go out
+	var problem = fileProblem( engineFile, "the engine", lock.bytes, lock.sha256 );
+	if ( len( problem ) ) {
+		printError( "FAIL " & problem & " (the pin is version " & lock.version & ")" );
+		return 1;
+	}
+	var imageFolder = arguments.out & "/" & version;
+	var engineFolder = arguments.out & "/engine";
+	for ( var folder in [ imageFolder, engineFolder ] )
+		if ( !directoryExists( folder ) )
+			directoryCreate( folder, true, true );
+	for ( var name in names )
+		fileCopy( packageFolder & "/" & name, imageFolder & "/" & name );
+	var engineTarget = engineFolder & "/installer-v" & lock.version & ".tar.gz";
+	fileCopy( engineFile, engineTarget );
+	println( "image=" & version );
+	println( "engine_version=" & lock.version );
+	println( "engine_file=" & engineTarget );
+	return 0;
+}
+
+/**
+ * The path in the upload folder that a published URL maps to.
+ *
+ * @param url The URL from the catalog.
+ * @param baseUrl Where the folder is served, without a trailing slash.
+ * @param out The upload folder.
+ *
+ * @return The local path, or "" when the URL is not under the base URL.
+ */
+function localPath( url, baseUrl, out ) {
+	var prefix = arguments.baseUrl & "/";
+	if ( left( arguments.url, len( prefix ) ) != prefix )
+		return "";
+	var relative = mid( arguments.url, len( prefix ) + 1, len( arguments.url ) );
+	if ( !len( relative ) || find( "..", relative ) )
+		return "";
+	return arguments.out & "/" & relative;
+}
+
+/**
+ * The problems with an upload folder and its signed catalog.
+ *
+ * @param out The upload folder.
+ * @param channel The channel whose catalog is checked.
+ * @param baseUrl Where the folder is served, without a trailing slash.
+ * @param lock The engine pin from engineLock().
+ * @param publicKeyFile The Ed25519 public key, PEM.
+ *
+ * @return An array of problems ([] when the folder is ready to upload).
+ */
+function folderProblems( out, channel, baseUrl, lock, publicKeyFile ) {
+	var problems = [];
+	var catalogFile = arguments.out & "/" & arguments.channel & "/catalog.json";
+	var signatureFile = catalogFile & ".sig";
+	if ( !fileExists( catalogFile ) || !fileExists( signatureFile ) )
+		return [ "no catalog.json and catalog.json.sig in " & arguments.out & "/" & arguments.channel ];
+	var signed = false;
+	try {
+		signed = signatureVerify( fileRead( catalogFile ), fileReadBinary( signatureFile ), fileRead( arguments.publicKeyFile ) );
+	} catch ( any error ) {
+		signed = false;
+	}
+	if ( !signed )
+		problems.append( "the catalog's signature does not check with " & arguments.publicKeyFile );
+	var catalog = readJson( catalogFile );
+	if ( !isStruct( catalog ) || !structKeyExists( catalog, "engine" ) || !structKeyExists( catalog, "image" ) || !structKeyExists( catalog, "channel" ) ) {
+		problems.append( "the catalog has no channel, engine or image" );
+		return problems;
+	}
+	if ( catalog.channel != arguments.channel )
+		problems.append( "the catalog in " & arguments.channel & "/ is for the " & catalog.channel & " channel" );
+	// the engine: the pinned one, at the path of its URL
+	if ( catalog.engine.version != arguments.lock.version || catalog.engine.sha256 != arguments.lock.sha256 || catalog.engine.bytes != arguments.lock.bytes )
+		problems.append( "the catalog's engine is not the pinned engine " & arguments.lock.version );
+	var entries = [ { label: "the engine", url: catalog.engine.url, bytes: catalog.engine.bytes, sha256: catalog.engine.sha256 }, { label: "the image zip", url: catalog.image.package, bytes: catalog.image.bytes, sha256: catalog.image.sha256 } ];
+	for ( var entry in entries ) {
+		var path = localPath( entry.url, arguments.baseUrl, arguments.out );
+		if ( !len( path ) ) {
+			problems.append( entry.label & "'s URL " & entry.url & " is not under " & arguments.baseUrl );
+			continue;
+		}
+		var problem = fileProblem( path, entry.label, entry.bytes, entry.sha256 );
+		if ( len( problem ) )
+			problems.append( problem );
+	}
+	var installerData = localPath( catalog.image.installer_data, arguments.baseUrl, arguments.out );
+	if ( !len( installerData ) || !fileExists( installerData ) )
+		problems.append( "the catalog's installer_data " & catalog.image.installer_data & " is not in the folder" );
+	var imageFolder = arguments.out & "/" & catalog.image.version;
+	for ( var name in IMAGE_FILES )
+		if ( !fileExists( imageFolder & "/" & name ) )
+			problems.append( "the image folder " & catalog.image.version & "/ has no " & name );
+	// only what the catalog names goes up: a stray folder would be published too
+	var allowed = [ catalog.image.version, "engine", arguments.channel, "latest.json" ];
+	for ( var name in directoryList( arguments.out, false, "name" ) )
+		if ( !arrayFind( allowed, name ) )
+			problems.append( "the upload folder holds " & name & ", which the catalog does not name" );
+	return problems;
+}
+
+/**
+ * Runs the check command: the upload folder matches its signed catalog and the engine pin.
+ *
+ * @param out The upload folder.
+ * @param channel The channel whose catalog is checked.
+ *
+ * @return The exit code: 0 ready to upload, 1 a check failed, 2 bad input.
+ */
+function runCheck( out, channel ) {
+	var lock = engineLock( getSystemSetting( "ENGINE_LOCK", HERE & "mac-engine.json" ) );
+	var publicKeyFile = getSystemSetting( "PUBLIC_KEY", HERE & "../../src/resources/keys/release.pub" );
+	var baseUrl = reReplace( getSystemSetting( "BASE_URL", DEFAULT_BASE_URL ), "/+$", "" );
+	if ( !arrayFind( CHANNELS, arguments.channel ) || !directoryExists( arguments.out ) ) {
+		printError( "check: give the upload folder and the channel (stable or snapshot)" );
+		return 2;
+	}
+	if ( len( lock.problem ) || !fileExists( publicKeyFile ) ) {
+		printError( "check: " & ( len( lock.problem ) ? lock.problem : "no public key at " & publicKeyFile ) );
+		return 2;
+	}
+	var problems = folderProblems( arguments.out, arguments.channel, baseUrl, lock, publicKeyFile );
+	for ( var problem in problems )
+		printError( "FAIL " & problem );
+	if ( problems.len() )
+		return 1;
+	println( "check: " & arguments.out & " is ready to upload (" & arguments.channel & ")" );
+	return 0;
+}
+
+/**
+ * Runs the record command: writes latest.json with this channel's Mac image.
+ *
+ * @param out The upload folder, which holds the signed catalog.
+ * @param channel The channel.
+ *
+ * @return The exit code: 0 done, 2 bad input.
+ */
+function runRecord( out, channel ) {
+	var revision = getSystemSetting( "REVISION", "" );
+	var latestFile = getSystemSetting( "LATEST", "" );
+	var catalog = readJson( arguments.out & "/" & arguments.channel & "/catalog.json" );
+	if ( !arrayFind( CHANNELS, arguments.channel ) || !isStruct( catalog ) || !structKeyExists( catalog, "image" ) ) {
+		printError( "record: give the upload folder, with its catalog, and the channel" );
+		return 2;
+	}
+	if ( !reFind( "^[0-9a-f]{40}$", revision ) ) {
+		printError( "record: REVISION must be the 40-digit commit the image comes from" );
+		return 2;
+	}
+	var latest = {};
+	if ( len( latestFile ) ) {
+		latest = readJson( latestFile );
+		if ( !isStruct( latest ) ) {
+			printError( "record: LATEST is not a JSON object" );
+			return 2;
+		}
+	}
+	var entry = [ "version": catalog.image.version, "sequence": catalog.sequence, "published": catalog.published, "package": catalog.image.package, "sha256": catalog.image.sha256, "bytes": catalog.image.bytes, "engine": catalog.engine.version, "revision": revision, "commit": left( revision, 7 ), "build": getSystemSetting( "BUILD", "" ), "built": getSystemSetting( "BUILT", "" ), "bxos": getSystemSetting( "BXOS", "" ), "ciRun": getSystemSetting( "CI_RUN", "" ) ];
+	if ( !structKeyExists( latest, arguments.channel ) || !isStruct( latest[ arguments.channel ] ) )
+		latest[ arguments.channel ] = {};
+	latest[ arguments.channel ].aarch64 = entry;
+	fileWrite( arguments.out & "/latest.json", jsonPrettify( serializeJSON( latest ) ) & char( 10 ) );
+	println( "record: " & arguments.out & "/latest.json (" & arguments.channel & ": " & catalog.image.version & ", commit " & left( revision, 7 ) & ")" );
+	return 0;
+}
+
+/**
+ * Runs the command the arguments name.
+ *
+ * @param positionals The command line's words: the command and its arguments.
+ *
+ * @return The exit code (2 for a usage error).
+ */
+function main( positionals ) {
+	var words = arguments.positionals;
+	var command = words.len() ? words[ 1 ] : "";
+	if ( command == "stage" && words.len() == 2 )
+		return runStage( words[ 2 ] );
+	if ( command == "check" && words.len() == 3 )
+		return runCheck( words[ 2 ], words[ 3 ] );
+	if ( command == "record" && words.len() == 3 )
+		return runRecord( words[ 2 ], words[ 3 ] );
+	printError( USAGE );
+	return 2;
+}
+
+CLIExit( main( CLIGetArgs().positionals ) );

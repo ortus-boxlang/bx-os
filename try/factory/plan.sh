@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plans one Try images run (.github/workflows/try-images.yml, website/docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml): which BxOS CI run to take bxos and the packages
+# Plans one Try images run (.github/workflows/try-images.yml, website/docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml) or one Mac image run (.github/workflows/mac.yml): which BxOS CI run to take bxos and the packages
 # from, the image version, the channel, and whether a nightly run has nothing new to build.
 #
 # The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.py): X.Y.Z-snapshot from
@@ -12,6 +12,8 @@
 set -euo pipefail
 # the nightly schedule that skips a build when nothing moved (the live ISO's workflow sets its own, .github/workflows/iso.yml)
 NIGHTLY_CRON=${NIGHTLY_CRON:-'17 4 * * *'}
+# the CPUs the nightly compares in latest.json: the Mac image (.github/workflows/mac.yml) is aarch64 only
+PLAN_CPUS=${PLAN_CPUS:-x86_64 aarch64}
 
 # decide EVENT SCHEDULE VERSION_JSON LATEST_JSON: the channel, the image version and skip, from the run's version.json and the
 # published latest.json ({} when there is none). Pure. Prints channel=, image=, revision=, bxos=, skip= lines; fails on a bad version.
@@ -24,9 +26,12 @@ decide() {
 	if [[ "$event" == workflow_run && "$channel" != stable ]]; then echo "a release run must carry a release version, not $version" >&2; return 1; fi
 	# the nightly run builds only when development moved since the image on the snapshot channel
 	if [[ "$event" == schedule && "$schedule" == "$NIGHTLY_CRON" ]]; then
-		local x86 arm
-		x86="$(jq -r --arg c "$channel" '.[$c].x86_64.revision // ""' <<<"$latest")"; arm="$(jq -r --arg c "$channel" '.[$c].aarch64.revision // ""' <<<"$latest")"
-		[[ "$x86" == "$revision" && "$arm" == "$revision" ]] && skip=true
+		local cpu built
+		skip=true
+		for cpu in $PLAN_CPUS; do
+			built="$(jq -r --arg c "$channel" --arg a "$cpu" '.[$c][$a].revision // ""' <<<"$latest")"
+			[[ "$built" == "$revision" ]] || skip=false
+		done
 	fi
 	printf 'channel=%s\nimage=%s\nrevision=%s\nbxos=%s\nskip=%s\n' "$channel" "$version" "$revision" "$bxos" "$skip"
 }

@@ -20,5 +20,10 @@ iso() { NIGHTLY_CRON='17 5 * * *' PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"
 [[ "$(iso '17 5 * * *')" == *"skip=true"* ]] || fail 'the ISO nightly skips when snapshot already has that commit'
 [[ "$(iso '17 4 * * *')" == *"skip=false"* ]] || fail "the Try images' schedule is not the ISO's nightly"
 [[ "$(decide schedule '23 7 1 * *' "$snap" "$same")" == *"skip=false"* ]] || fail 'the monthly run always builds (a new Arch snapshot)'
+# the Mac image is aarch64 only (mac.yml): PLAN_CPUS names the CPUs the nightly compares
+mac() { PLAN_CPUS=aarch64 PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"; decide schedule "$NIGHTLY_CRON" "$snap" "$2"' _ "$root" "$1"; }
+[[ "$(mac "{\"snapshot\":{\"aarch64\":{\"revision\":\"$a\"}}}")" == *"skip=true"* ]] || fail 'the Mac nightly skips when its aarch64 image has that commit'
+[[ "$(mac "{\"snapshot\":{\"aarch64\":{\"revision\":\"$b\"}}}")" == *"skip=false"* ]] || fail 'the Mac nightly builds when its image is older'
+[[ "$(decide schedule "$NIGHTLY_CRON" "$snap" "{\"snapshot\":{\"aarch64\":{\"revision\":\"$a\"}}}")" == *"skip=false"* ]] || fail 'the Try images nightly still needs both CPUs'
 decide workflow_dispatch '' '{"version":"1.0.0-dev","revision":"'"$a"'"}' '{}' >/dev/null 2>&1 && fail 'a version that is not semver is refused'
 echo 'try plan tests passed'

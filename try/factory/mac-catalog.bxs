@@ -12,7 +12,9 @@
  *         ENGINE_VERSION     the engine's version, for example 0.9.2
  *         SIGNING_KEY_FILE   the Ed25519 private key, PEM (the BXOS_SIGNING_KEY secret written to a file)
  *       Optional:
- *         PREVIOUS           the catalog published now on this channel: the new sequence is its sequence plus 1 (without it, 1)
+ *         PREVIOUS           the catalog published now on this channel, with its signature next to it (PREVIOUS.sig): the new sequence
+ *                            is its sequence plus 1 (without it, 1). Its signature must check with the public key, so a changed copy
+ *                            cannot move the sequence.
  *         PUBLISHED          the publish time, RFC 3339 in UTC, for example 2027-01-15T10:00:00Z (default: now)
  *         BASE_URL           where the files are served (default https://downloads.ortussolutions.com/ortussolutions/bxos/mac)
  *         MODELS             the supported Macs (default try/factory/mac-models.json)
@@ -286,6 +288,8 @@ function readInputs( settings ) {
 		var previous = readJson( settings.previousFile );
 		if ( !isStruct( previous ) || !structKeyExists( previous, "sequence" ) || !isCount( previous.sequence, 1 ) )
 			return { problem: "build: PREVIOUS is not a catalog with a sequence" };
+		if ( !signatureValid( settings.previousFile, settings.previousFile & ".sig", settings.publicKeyFile ) )
+			return { problem: "build: PREVIOUS has no signature next to it (PREVIOUS.sig) that checks with " & settings.publicKeyFile };
 		if ( !structKeyExists( previous, "channel" ) || previous.channel != settings.channel )
 			return { problem: "build: PREVIOUS is a catalog of another channel" };
 		result.sequence = previous.sequence + 1;
