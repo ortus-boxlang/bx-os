@@ -23,9 +23,9 @@ People coming from macOS or Windows expect floating windows with a title bar, wi
 
 | Spike | Result |
 | --- | --- |
-| Real Hyprland in the rig | Not possible: the VM has no `/dev/dri` and no GPU, so Hyprland stops with `CBackend::create() failed`. `Hyprland --verify-config` does work and can check generated config. |
+| Real Hyprland in the capture desktop | Not possible: the VM has no `/dev/dri` and no GPU, so Hyprland stops with `CBackend::create() failed`. `Hyprland --verify-config` does work and can check generated config. |
 | Mockups (Mac dots left, Windows buttons right, snapping, quarters, uniform frame, wizard cards) | Rendered in HTML. They are pictures of the intended look, not captures of Hyprland. |
-| Noctalia overlay (real, in the rig under Sway) | Works: a pool of `[[layer]]` surfaces follows window rectangles read from `swaymsg`. Limit: every bar sits on one layer above all windows, so a lower window's bar draws over a higher window. Noctalia has no window list or geometry API, so rectangles come from the compositor's own tool. Not a good fit for overlapping floating windows. |
+| Noctalia overlay (real, in the capture desktop under Sway) | Works: a pool of `[[layer]]` surfaces follows window rectangles read from `swaymsg`. Limit: every bar sits on one layer above all windows, so a lower window's bar draws over a higher window. Noctalia has no window list or geometry API, so rectangles come from the compositor's own tool. Not a good fit for overlapping floating windows. |
 
 Decision: title bars come from `hyprbars`, drawn inside the compositor. The Noctalia overlay is not used.
 
