@@ -341,6 +341,36 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Everything the serial console needs after a failed install: the end of apply's own log (the step commands and their output,
+	 * which name a failure the factory logs never reach, such as a mount before pacstrap), the end of the newest factory log, and the
+	 * last kernel messages (a disk or file system error is only there).
+	 *
+	 * @param lines How many lines at most from each log. Default 60.
+	 * @param dir The factory's log folder (a test gives a temporary one).
+	 * @param applyLog Apply's log file (a test gives a temporary one).
+	 * @param kernelLines How many kernel message lines at most. Default 40.
+	 *
+	 * @return The parts that had something, each with a header, joined by new lines; "" when none had.
+	 */
+	string function failureReport( numeric lines = 60, string dir = "/var/log/bxos-installer", string applyLog = "/var/log/bxos-installer.log", numeric kernelLines = 40 ) {
+		var text = new bxos.util.Text();
+		var parts = [];
+		if ( fileExists( arguments.applyLog ) ) {
+			var body = text.tail( fileRead( arguments.applyLog ), arguments.lines, 12000 );
+			if ( len( body ) )
+				parts.append( "--- the end of " & arguments.applyLog & char( 10 ) & body & char( 10 ) & "---" );
+		}
+		var factory = failureTail( arguments.lines, arguments.dir );
+		if ( len( factory ) )
+			parts.append( factory );
+		var kernel = variables.proc.exec( [ "dmesg" ], 10 );
+		var messages = kernel.exitCode == 0 ? text.tail( kernel.output ?: "", arguments.kernelLines, 8000 ) : "";
+		if ( len( messages ) )
+			parts.append( "--- the last kernel messages" & char( 10 ) & messages & char( 10 ) & "---" );
+		return parts.toList( char( 10 ) );
+	}
+
+	/**
 	 * Tells whether this is the live installer system (the ISO): only there may auto power the machine off.
 	 *
 	 * @return True when /run/archiso is there.
