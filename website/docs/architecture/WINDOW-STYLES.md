@@ -7,11 +7,11 @@ summary: The plan for floating windows with Mac or Windows title bars, snapping 
 
 # Window styles plan
 
-Status (2026-12-12): **plan.** Nothing here is built. It records a design discussion and the spikes that went with it, so the work can resume later.
+Status (2027-01-01): **built, with open items.** The native layer (`bxos window snap`, `bxos appearance windows style`), the `bxos-hyprbars` package and its load step, the GTK button layout and the wizard diagram cards are in the code. What is still open is listed under Open: hiding the bar over apps that draw their own (`csd`), the left-side button order and the floating-only rule on real Hyprland, and drag-to-edge snapping. The rest of this page keeps the design discussion and the spikes that led here.
 
 ## Goal
 
-People coming from macOS or Windows expect floating windows with a title bar, window buttons, rounded corners, snapping to edges and corners, and the same look on every app. Today `bxos appearance layout` offers dwindle, master, columns, scrolling, monocle and floating, but a floating window has no title bar and no snapping.
+People coming from macOS or Windows expect floating windows with a title bar, window buttons, rounded corners, snapping to edges and corners, and the same look on every app. Before this work, `bxos appearance layout` offered dwindle, master, columns, scrolling, monocle and floating, but a floating window had no title bar and no snapping.
 
 ## Rule: reuse first, fork last
 
@@ -47,7 +47,7 @@ From a read of `basecamp/omarchy`, `omacom/omarchy-pkgs` and `omacom/omarchy-hyp
 
 - One corner radius, border, shadow and gap for every window, written to the generated `look.lua`.
 - A default float size, centered.
-- Snapping as a command, `bxos windows snap left|right|top|bottom|tl|tr|bl|br|max`, bound to `Super+Arrow`. It reads monitor geometry and calls `hyprctl`. Drag-to-edge snapping is a later spike.
+- Snapping as a command, `bxos window snap left|right|top|bottom|tl|tr|bl|br|max`, bound to `Super+Arrow`. It reads monitor geometry and calls `hyprctl`. Drag-to-edge snapping is a later spike.
 - New settings in `appearance.json`: `windows.style` (tiling, master, mac, windows), `windows.chrome` (mac, windows, none), `windows.snap`, `windows.size`.
 
 ### Chrome layer (title bars)
