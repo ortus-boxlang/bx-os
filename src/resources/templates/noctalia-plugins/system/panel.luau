@@ -9,9 +9,7 @@
 --   `checkupdates` (pacman-contrib) the tab says so and offers to install it. Above it, a BxOS card (`bxos update check --json`, every 10
 --   minutes while open): the running version, "Update BxOS" (`bxos update apply --yes`) when the channel has a newer build, and "Roll back"
 --   (`bxos update rollback --yes`) when an update kept the previous program.
--- Backups (`bxos backup status --json`, every 60 s while open): a row per kind (config snapshots, system snapshots, files) with its last run,
---   next run, size and health; a play button on a row and "Back up now" (all rows that can) run the rows' own commands in a terminal;
---   "Open Time Machine" runs `bxos timemachine` there.
+-- Backups (backups.luau, every 60 s while open): saving the whole machine, your files and the system, with its setup, settings and repair.
 -- BoxLang (`bxos boxlang check --json`, every 10 minutes while open, since it asks ForgeBox): the BoxLang you run and the latest release
 --   with "Update BoxLang" (`bxos boxlang update --yes` in a terminal), the modules with the ForgeBox version of each outdated one and
 --   "Update modules" (`bxos boxlang modules update`), "Open home folder" (`bxos boxlang home --open`) and the Modules page in the Control Center.
@@ -24,10 +22,10 @@
 local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local plugins = require("./plugins.luau")
+local backups = require("./backups.luau")
 
 local REFRESH_MS = 60000
 local UPDATES_TIMEOUT_MS = 240000
-local BACKUPS_TIMEOUT_MS = 60000
 local LIST_CAP = 300
 
 local tab = "updates"
@@ -39,11 +37,7 @@ local updErr = nil
 local updLoading = false
 local updFetchedMs = -REFRESH_MS
 
-local bk = nil -- data of `backup status --json`
-local bkErr = nil
-local bkLoading = false
-local bkFetchedMs = -REFRESH_MS
-
+local bkFetchedMs = -REFRESH_MS -- the data itself is in backups.luau
 
 local pluginsFetchedMs = -REFRESH_MS -- the data itself is in plugins.luau
 
@@ -62,8 +56,6 @@ local blErr = nil
 local blLoading = false
 local BL_REFRESH_MS = 600000
 local blFetchedMs = -BL_REFRESH_MS
-
-local TYPE_GLYPH = { config = "adjustments", system = "device-desktop", data = "folders" }
 
 local str = kit.str
 
@@ -122,24 +114,6 @@ local function fetchUpdates()
 		end
 		render()
 	end, UPDATES_TIMEOUT_MS)
-end
-
-local function fetchBackups()
-	if bkLoading then
-		return
-	end
-	bkLoading = true
-	bkFetchedMs = noctalia.nowMs()
-	bxos.json({ "backup", "status", "--json" }, function(data, err)
-		bkLoading = false
-		if err ~= nil then
-			bkErr = err
-		else
-			bk = data
-			bkErr = nil
-		end
-		render()
-	end, BACKUPS_TIMEOUT_MS)
 end
 
 local function fetchBoxlang()
@@ -225,7 +199,8 @@ local function fetchCurrent()
 			fetchBxos()
 		end
 	elseif tab == "backups" then
-		fetchBackups()
+		bkFetchedMs = noctalia.nowMs()
+		backups.fetch()
 	else
 		fetchBoxlang()
 	end
@@ -494,106 +469,6 @@ local function updatesFooter(items)
 	table.insert(items, ui.label({ key = "update-note", text = note, fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
 end
 
--- ---- the Backups tab ----
-
-local HEALTH = {
-	ok = { glyph = "circle-check", color = "primary" },
-	warn = { glyph = "alert-triangle", color = "error" },
-	none = { glyph = "circle-dashed", color = "on_surface_variant" },
-}
-
-local function backupRow(r, index)
-	local kind = str(r.kind)
-	local health = HEALTH[str(r.health)] or HEALTH.none
-	local action = list(r.action)
-	local when = str(r.last_ago) ~= "" and str(r.last_ago) or "never"
-	local detail = "Last " .. when .. "  ·  next " .. str(r.next)
-	if str(r.size_text) ~= "" then
-		detail = detail .. "  ·  " .. str(r.size_text)
-	end
-	local texts = {
-		ui.label({ text = str(r.label), fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
-		ui.label({ text = detail, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
-	}
-	if str(r.note) ~= "" then
-		table.insert(texts, ui.label({ text = str(r.note), fontSize = 10, color = str(r.health) == "warn" and "error" or "on_surface_variant", maxLines = 3 }))
-	end
-	return ui.row({ key = "bk-" .. index .. "-" .. str(r.id), align = "center", gap = 10, paddingH = 12, paddingV = 10, radius = 12, fill = "surface_container" }, {
-		ui.glyph({ name = TYPE_GLYPH[kind] or "folders", size = 20, color = "secondary" }),
-		ui.column({ flexGrow = 1, gap = 2 }, texts),
-		ui.glyph({ name = health.glyph, size = 18, color = health.color }),
-		ui.button({
-			glyph = "player-play",
-			variant = "ghost",
-			controlSize = "sm",
-			enabled = #action > 0,
-			tooltip = #action > 0 and "Back up now" or "Not set up yet",
-			onClick = function()
-				inTerminal({ bx(action) })
-			end,
-		}),
-	})
-end
-
-local function backupsBody(items)
-	if bk == nil then
-		if bkErr ~= nil then
-			table.insert(items, centered("alert-triangle", "error", bkErr, "bk-error"))
-		else
-			table.insert(items, centered("loader", "on_surface_variant", "Reading your backups...", "bk-loading"))
-		end
-		return
-	end
-	local rows = {}
-	for i, r in ipairs(list(bk.rows)) do
-		if type(r) == "table" then
-			table.insert(rows, backupRow(r, i))
-		end
-	end
-	if #rows == 0 then
-		table.insert(items, centered("folders", "on_surface_variant", "No backup information", "bk-empty"))
-	else
-		table.insert(items, ui.column({ key = "bk-rows", gap = 8 }, rows))
-	end
-	if bkErr ~= nil then
-		table.insert(items, ui.label({ key = "bk-stale", text = "Could not refresh: " .. bkErr, fontSize = 10, color = "error", maxLines = 2 }))
-	end
-end
-
-local function backupsFooter(items)
-	local lines = {}
-	if bk ~= nil then
-		for _, r in ipairs(list(bk.rows)) do
-			local action = type(r) == "table" and list(r.action) or {}
-			if #action > 0 then
-				table.insert(lines, bx(action))
-			end
-		end
-	end
-	table.insert(items, ui.row({ key = "bk-actions", gap = 6 }, {
-		ui.button({
-			text = "Back up now",
-			glyph = "device-floppy",
-			variant = "primary",
-			flexGrow = 1,
-			enabled = #lines > 0,
-			onClick = function()
-				inTerminal(lines)
-			end,
-		}),
-		ui.button({
-			text = "Open Time Machine",
-			glyph = "history",
-			variant = "outline",
-			flexGrow = 1,
-			onClick = function()
-				inTerminal({ bx({ "timemachine" }) })
-				panel.close()
-			end,
-		}),
-	}))
-end
-
 local function card(key, children)
 	return ui.column({ key = key, gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = "on_surface/0.05" }, children)
 end
@@ -813,7 +688,7 @@ end
 
 render = function()
 	local badge = nil
-	if bk ~= nil and num(bk.warn_count) > 0 then
+	if backups.warnings() > 0 then
 		badge = "alert-triangle"
 	end
 	local header = {
@@ -825,7 +700,7 @@ render = function()
 		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/system", panel = "panel", tui = "dashboard" })) do
 			table.insert(header, b)
 		end
-table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
+		table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
 	end
 
 	local updatesLabel = "Updates"
@@ -836,7 +711,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		{ "updates", updatesLabel, "package" },
 		{ "backups", "Backups", badge or "device-floppy" },
 		{ "tasks", (tk ~= nil and num(tk.failing) > 0) and ("Tasks " .. num(tk.failing) .. " ✗") or "Tasks", "list-check" },
-		{ "boxlang", (bl ~= nil and (bl.boxlang or {}).update == true or num((bl or {}).outdated) > 0) and "BoxLang •" or "BoxLang", "brand-java" },
+		{ "boxlang", (bl ~= nil and (bl.boxlang or {}).update == true or num((bl or {}).outdated) > 0) and "BoxLang •" or "BoxLang", "coffee" },
 		{ "plugins", plugins.updates() > 0 and ("Plugins " .. plugins.updates()) or "Plugins", "puzzle" },
 	}
 	local sections = {
@@ -853,8 +728,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		updatesBody(sections)
 		updatesFooter(sections)
 	elseif tab == "backups" then
-		backupsBody(sections)
-		backupsFooter(sections)
+		backups.body(sections)
 	elseif tab == "boxlang" then
 		boxlangBody(sections)
 	elseif tab == "plugins" then
@@ -882,8 +756,10 @@ function onOpen(context)
 	end
 	panel.setWantsSecondTicks(true)
 	render()
-	fetchCurrent()
+	backups.setup(render, inTerminal)
 	plugins.setup(render, inTerminal)
+	fetchCurrent()
+	backups.open()
 	plugins.open()
 end
 
@@ -893,6 +769,7 @@ function onClose()
 end
 
 function update()
+	backups.tick(tab == "backups")
 	plugins.tick(tab == "plugins")
 	if noctalia.nowMs() - fetchedFor(tab) >= REFRESH_MS then
 		fetchCurrent()

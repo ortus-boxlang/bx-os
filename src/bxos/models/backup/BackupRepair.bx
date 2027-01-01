@@ -30,7 +30,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
 	 *
-	 * @return The result, with { place, why, here, lost, others }: here are damaged files that this computer still has, lost the ones it has not, others the ones
+	 * @return The result, with { place, why, known, here, lost, others }: known is false when it is not clear which data is damaged, here are damaged files that this computer still has, lost the ones it has not, others the ones
 	 *   that other computers saved.
 	 */
 	function repair( target = "", yes = false, dry = false ) {
@@ -54,7 +54,12 @@ class extends="bxos.core.BaseModel" {
 			environment.RESTIC_FEATURES = "repair-packs-v1";
 		var problem = variables.data.problemOf( name );
 		if ( !arguments.yes || arguments.dry ) {
-			var facts = affected( environment, packsOf( environment, problem ) );
+			var packs = packsOf( environment, problem );
+			if ( !packs.len() )
+				// a practice restore finds damage without naming it
+				packs = packsOf( environment, withDamage( problem, variables.data.restic( environment, [ "check" ], 14400 ).output ) );
+			var facts = affected( environment, packs );
+			facts.known = packs.len() > 0;
 			facts.place = name;
 			facts.why = problem.why;
 			return plan( "repair the backups in " & name, facts, arguments.dry, planLines( facts, isOnDisk( name ) ) );
@@ -121,6 +126,24 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Adds the damaged data that a check names to a problem.
+	 *
+	 * @param problem The problem.
+	 * @param said What the check said.
+	 *
+	 * @return A copy of the problem, with more packs and blobs.
+	 */
+	private function withDamage( problem, said ) {
+		var known = duplicate( arguments.problem );
+		var found = variables.checks.damaged( arguments.said );
+		for ( var list in [ "packs", "blobs" ] )
+			for ( var id in found[ list ] )
+				if ( !arrayFind( known[ list ], id ) )
+					known[ list ].append( id );
+		return known;
+	}
+
+	/**
 	 * Finds the files that have something in damaged packs.
 	 *
 	 * @param environment The environment that opens the place.
@@ -173,13 +196,8 @@ class extends="bxos.core.BaseModel" {
 			return fail( "precondition", busy );
 		try {
 			variables.data.restic( arguments.environment, [ "unlock" ], 120 );
-			var known = duplicate( arguments.problem );
 			var all = variables.data.restic( arguments.environment, isOnDisk( arguments.name ) ? [ "check", "--read-data" ] : [ "check" ], 172800 );
-			var found = variables.checks.damaged( all.output );
-			for ( var list in [ "packs", "blobs" ] )
-				for ( var id in found[ list ] )
-					if ( !arrayFind( known[ list ], id ) )
-						known[ list ].append( id );
+			var known = withDamage( arguments.problem, all.output );
 			var why = rescue( arguments.environment, packsOf( arguments.environment, known ) );
 			if ( len( why ) )
 				return fail( "failed", "nothing was taken out of your backups, but the repair stopped: " & why );

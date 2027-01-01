@@ -281,7 +281,8 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Runs a save with restic, and lets `bxos backup progress` see how far it is when BackupProgress has begun one.
+	 * Runs a save with restic, and lets `bxos backup progress` see how far it is when BackupProgress has begun one. A place on the internet is opened first:
+	 * restic tries a refused key again for 15 minutes, and a save must say so at once.
 	 *
 	 * @param environment The environment variables (see envFor).
 	 * @param args The restic arguments, with --json.
@@ -290,6 +291,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { exitCode, output }. Exit code 130 when you stopped it.
 	 */
 	function resticSave( environment, args, timeout ) {
+		if ( find( ":", arguments.environment.RESTIC_REPOSITORY ?: "" ) > 0 ) {
+			var opened = tryRestic( arguments.environment, [ "cat", "config" ] );
+			if ( opened.exitCode != 0 && len( new bxos.models.backup.BackupReason().explain( opened.output, "" ).cause ) )
+				// not 130, which means that you stopped it
+				return { exitCode: 1, output: opened.output };
+		}
 		var progress = new bxos.models.backup.BackupProgress();
 		var folder = progress.watched();
 		if ( !len( folder ) )
@@ -925,7 +932,7 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.id == "latest" )
 			argv = [ "ls", "--json", "--tag", "bxos", "latest" ];
 		if ( len( arguments.path ) ) {
-			if ( left( arguments.path, 1 ) != "/" || find( "..", arguments.path ) > 0 )
+			if ( left( arguments.path, 1 ) != "/" || find( "/../", arguments.path & "/" ) > 0 )
 				return variables.out.fail( "usage", "PATH is absolute, as it was when backed up" );
 			argv.append( arguments.path );
 		}
