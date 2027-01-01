@@ -128,7 +128,7 @@ class extends="bxos.core.BaseModel" {
 		for ( var shown in parts )
 			lines.append( ( shown.on ? "  yes  " : "  no   " ) & shown.label );
 		lines.append( ( machine.files ? "  yes  " : "  no   " ) & "Your files: " & folders.toList( ", " ) );
-		lines.append( "  never  " & data.never.toList( ", " ) & " (they belong to one computer)" );
+		lines.append( "  never  " & data.never.toList( ", " ) );
 		if ( arguments.restore.unfinished )
 			lines.append( "" ).append( "A restore is not finished. Go on: bxos backup machine restore --continue --yes" );
 		return say( "ok", data, lines );
@@ -327,10 +327,13 @@ class extends="bxos.core.BaseModel" {
 		var lines = [ "Saved to " & machine.place & ": " & answer.text & "." ];
 		for ( var warning in answer.warnings )
 			lines.append( warning );
+		var care = new bxos.models.backup.BackupCare( variables.runner );
+		for ( var line in care.after( where.name, answer.id, answer.paths, arguments.scheduled, false ) )
+			lines.append( line );
 		var facts = { "saved": true, "place": machine.place, "id": answer.id, "counts": answer.counts, "warnings": answer.warnings };
 		// the file backup has its own schedule when it is on, and then it must not run twice
 		if ( machine.files && !( arguments.scheduled && variables.data.readAll().data.schedule != "off" ) ) {
-			var files = variables.data.backUp( machine.place, true, false, false );
+			var files = care.saveFiles( machine.place, true, false, false, false );
 			facts.files = files.code == "ok";
 			if ( files.code != "ok" && !( files.call == "fail" && find( "nothing to back up", files.message ) ) ) {
 				var reason = files.call == "fail" ? files.message : files.lines[ 1 ];
@@ -342,6 +345,8 @@ class extends="bxos.core.BaseModel" {
 		}
 		// only now: a save without your files is tried again within the hour
 		mark( { "ok": new bxos.util.Clock().nowEpoch(), "why": "" } );
+		for ( var cleaned in care.cleanUp( where.name ) )
+			lines.append( cleaned );
 		return say( "ok", facts, lines );
 	}
 
@@ -390,7 +395,7 @@ class extends="bxos.core.BaseModel" {
 		var contents = new bxos.models.backup.MachineContents( variables.runner );
 		var found = contents.gather( arguments.without );
 		try {
-			var argv = [ "backup", "--json", "--tag", variables.places.tag(), "--exclude-caches" ];
+			var argv = [ "backup", "--json", "--tag", variables.places.tag() & "," & variables.data.computerTag(), "--exclude-caches" ];
 			for ( var pattern in found.exclude ) {
 				argv.append( "--exclude" );
 				argv.append( pattern );
@@ -406,7 +411,7 @@ class extends="bxos.core.BaseModel" {
 			var summary = lastOf( run.output );
 			var about = found.about;
 			var counts = { "settings": val( summary.total_files_processed ?: 0 ), "keys": about.keys, "plugins": about.plugins.len(), "apps": ( about.apps.packages ?: [] ).len() + ( about.apps.foreign ?: [] ).len() + ( about.apps.flatpaks ?: [] ).len() + ( about.apps.catalog ?: [] ).len(), "ai": ( about.ai.agents ?: [] ).len() };
-			return { ok: true, why: "", id: left( summary.snapshot_id ?: "", 8 ), counts: counts, warnings: found.warnings, text: counts.settings & " files, " & counts.apps & " apps and packages, " & counts.plugins & " plugins, " & counts.keys & " passwords and keys" };
+			return { ok: true, why: "", id: left( summary.snapshot_id ?: "", 8 ), paths: found.paths, counts: counts, warnings: found.warnings, text: counts.settings & " files, " & counts.apps & " apps and packages, " & counts.plugins & " plugins, " & counts.keys & " passwords and keys" };
 		} finally {
 			contents.forget( found.notes );
 		}
@@ -594,7 +599,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !scheduler.isInstalled() )
 			return false;
 		if ( arguments.when != "off" )
-			scheduler.upsert( scheduler.machineTask() );
+			scheduler.ownBackups();
 		scheduler.ensureBuiltin( "backup-machine", arguments.when != "off" );
 		return arguments.when != "off";
 	}

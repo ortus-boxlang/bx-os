@@ -68,7 +68,18 @@ testkit.check( "data: a file that is not there as keys file is a precondition fa
 testkit.check( "data: an unknown target is a precondition failure", data.initializeTarget( "ghost-target", true, false ).code == "precondition" && data.targetRemove( "ghost-target", true, false ).code == "precondition" && data.setDefault( "ghost-target" ).code == "precondition" );
 testkit.check( "data: restore and files check the snapshot id and the destination before anything else", data.restore( "zzz", "~/x" ).code == "usage" && data.restore( "abcd1234" ).code == "usage" && data.restore( "abcd1234", "../x" ).code == "usage" && data.files( "zzz" ).code == "usage" );
 testkit.check( "data: include and exclude refuse bad edits", data.editList( "include", "add", "../x" ).code == "usage" && data.editList( "include", "add" ).code == "usage" && data.editList( "exclude", "rename", "x" ).code == "usage" && data.editList( "include", "list", "x" ).code == "usage" );
-testkit.check( "data: retention takes numbers from 0 to 999", data.retention( "abc" ).code == "usage" && data.retention( "", "1000" ).code == "usage" );
+checks = new bxos.models.backup.BackupChecks( runner );
+day = 86400;
+testkit.check( "checks: everything is due at first, and the data check looks at the structure too", checks.due( {}, 100 * day ).toList() == "data,practice" );
+testkit.check( "checks: a week for the structure, 30 days for the rest", checks.due( { structure: 92 * day, data: 90 * day, practice: 90 * day }, 100 * day ).toList() == "structure" && checks.due( { structure: 99 * day, data: 90 * day, practice: 70 * day }, 100 * day ).toList() == "practice" && !checks.due( { structure: 99 * day, data: 90 * day, practice: 90 * day }, 100 * day ).len() );
+testkit.check( "checks: without the monthly reading the structure is still looked at", checks.due( {}, 100 * day, false ).toList() == "structure,practice" );
+packId = repeatString( "ab", 32 );
+blobId = repeatString( "cd", 32 );
+found = checks.damaged( "pack " & packId & ": does not exist" & char( 10 ) & "Pack ID does not match, want " & packId & ", got x" & char( 10 ) & "decrypting blob " & blobId & " failed" & char( 10 ) & "tree " & packId & " not found in index" );
+testkit.check( "checks: the damaged ids, each once, without what only the index misses", found.packs.toList() == packId && found.blobs.toList() == blobId );
+testkit.check( "checks: a damaged part is only good again when the same part is", checks.isSolvedBy( { kind: "data", part: 3, packs: [] }, { kind: "data", part: 3 } ) && !checks.isSolvedBy( { kind: "data", part: 3, packs: [] }, { kind: "data", part: 4 } ) && !checks.isSolvedBy( { kind: "data", part: 3, packs: [] }, { kind: "structure" } ) );
+cleanup = new bxos.models.backup.BackupCleanup( runner );
+testkit.check( "cleanup: the choices in words", cleanup.choices().len() == 5 && cleanup.words( { choice: "less", daily: 7, weekly: 2, monthly: 0 } ) == "7 daily, 2 weekly" && cleanup.words( { choice: "everything" } ) == "nothing is ever deleted" );
 testkit.check( "data: schedule refuses an unknown word", data.schedule( "weekly" ).code == "usage" );
 plain = data.confirmPlan( "do it", [ "step one" ], false, false, { a: 1 } );
 testkit.check( "data: a plan without --yes is not done and reports the plan", !plain.done && plain.result.code == "plan" && plain.result.lines[ 2 ] == "  step one" && plain.result.data.a == 1 );
@@ -76,7 +87,7 @@ testkit.check( "data: a dry run reports ok and a yes goes on", data.confirmPlan(
 testkit.check( "data: the exit code of several runs is the worst of them", data.worstExit( [ 0, 0 ] ) == 0 && data.worstExit( [ 0, 2 ] ) == 2 && data.worstExit( [ 2, 4 ] ) == 6 && data.worstExit( [ 0, 6, 0 ] ) == 6 );
 answers = { "command -v": { code: 1, out: "" } };
 noRestic = new bxos.models.backup.BackupData( runner );
-testkit.check( "data: without restic the restic commands are precondition failures", noRestic.backUp().code == "precondition" && noRestic.listSnapshots().code == "precondition" && noRestic.verify().code == "precondition" && noRestic.forget().code == "precondition" );
+testkit.check( "data: without restic the restic commands are precondition failures", noRestic.backUp().code == "precondition" && noRestic.listSnapshots().code == "precondition" );
 
 // ---- send and export ----
 answers = { "command -v": { code: 0, out: "" } };

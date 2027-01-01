@@ -23,7 +23,7 @@ printf 'AWS_ACCESS_KEY_ID=AKIAEXAMPLE\nAWS_SECRET_ACCESS_KEY=s3cr3tvalue\n' > "$
 run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_USER_UNIT_DIR="$tmp/units" BXOS_SELF=/usr/bin/bxos PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
-run "$binary" backup data status --json | jq -e '.data.schedule == "off" and .data.retention.daily == 7 and (.data.include | index("Projects") != null)' >/dev/null || fail 'defaults'
+run "$binary" backup data status --json | jq -e '.data.schedule == "off" and .data.retention.choice == "normal" and (.data.include | index("Projects") != null)' >/dev/null || fail 'defaults'
 [[ "$(code "$binary" backup data nonsense)" == 2 ]] || fail 'usage exits 2'
 run "$binary" backup data targets --json | jq -e '.data.targets == []' >/dev/null || fail 'no targets yet'
 
@@ -56,7 +56,7 @@ run "$binary" backup data targets --json | jq -e '.data.targets | map(select(.na
 : > "$LOG"; [[ "$(code "$binary" backup data run --target=do)" == 2 ]] || fail 'run without --yes is a plan'
 ! has 'restic backup' || fail 'the plan ran restic'
 run "$binary" backup data run --target=do --yes >/dev/null
-has "restic backup --tag bxos --exclude-caches --one-file-system --exclude node_modules" && has "$H/Projects" && has "$H/Documents" && has "$H/.ssh" || fail "run: $(cat "$LOG")"
+grep -qE "restic backup --tag bxos,computer-[0-9a-f]{12} --exclude-caches --one-file-system --exclude node_modules" "$LOG" && has "$H/Projects" && has "$H/Documents" && has "$H/.ssh" || fail "run: $(cat "$LOG")"
 ! has "$H/code" || fail 'a folder that does not exist was added'
 
 # ---- default and --all ----
@@ -77,22 +77,22 @@ run "$binary" backup data files aaaaaaaa --target=do --json | jq -e '.data.files
 has "restic restore aaaaaaaa --target $tmp/out --include /home/dev/Projects/app" || fail "restore: $(cat "$LOG")"
 [[ "$(code "$binary" backup data restore aaaaaaaa --to=/tmp/../etc --target=do --yes)" == 2 ]] || fail 'restore refuses ..'
 
-# ---- verify and forget ----
-: > "$LOG"; run "$binary" backup data verify --target=do >/dev/null; has 'restic check' || fail 'verify'
-run "$binary" backup data verify --target=do --deep >/dev/null; has 'restic check --read-data-subset 5%' || fail 'verify --deep'
-[[ "$(code "$binary" backup data forget --target=do)" == 2 ]] || fail 'forget without --yes is a plan'
-: > "$LOG"; run "$binary" backup data forget --target=do --yes >/dev/null; has 'restic forget --tag bxos --tag bxos-machine --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune' || fail 'retention flags'
-
-run "$binary" backup data retention --daily=14 --monthly=12 --json | jq -e '.data.retention == {"daily":14,"weekly":4,"monthly":12}' >/dev/null || fail 'retention'
-[[ "$(code "$binary" backup data retention --daily=lots)" == 2 ]] || fail 'bad retention exits 2'
-: > "$LOG"; run "$binary" backup data forget --target=do --yes >/dev/null; has '--keep-daily 14 --keep-weekly 4 --keep-monthly 12' || fail 'retention is used by forget'
+# ---- after a save: a look at it, and the cleanup of this computer's own backups ----
+: > "$LOG"; run "$binary" backup data run --target=do --yes >/dev/null
+has 'restic ls --no-cache cccccccc' || fail "the new backup is looked at: $(cat "$LOG")"
+run "$binary" backup cleanup custom --daily=14 --weekly=4 --monthly=12 --yes --json | jq -e '.data | .daily == 14 and .weekly == 4 and .monthly == 12' >/dev/null || fail 'cleanup custom'
+: > "$LOG"; run "$binary" backup data run --target=do --yes >/dev/null
+grep -qE 'restic forget --tag bxos,computer-[0-9a-f]{12} --tag bxos-machine,computer-[0-9a-f]{12} --group-by tags --keep-last 1 --keep-daily 14 --keep-weekly 4 --keep-monthly 12 --prune' "$LOG" || fail "cleanup after a save: $(grep '^restic' "$LOG")"
+: > "$LOG"; run "$binary" backup data run --target=do --yes >/dev/null; ! has 'restic forget' || fail 'only once a day'
+grep -qE 'restic backup --tag bxos,computer-' "$LOG" || fail 'the tag of this computer'
+run "$binary" backup cleanup now --target=do --yes >/dev/null; has 'restic forget' || fail 'cleanup now'
 
 # ---- schedule ----
 [[ "$(code "$binary" backup data schedule daily)" == 2 ]] || fail 'schedule without --yes is a plan'
 [[ ! -e "$tmp/units/bxos-backup.timer" ]] || fail 'the plan wrote a timer'
 : > "$LOG"; run "$binary" backup data schedule daily --yes >/dev/null
 grep -q '^OnCalendar=daily$' "$tmp/units/bxos-backup.timer" && grep -q '^Persistent=true$' "$tmp/units/bxos-backup.timer" || fail 'timer'
-grep -q '^ExecStart=/usr/bin/bxos backup data run --all --yes --scheduled$' "$tmp/units/bxos-backup.service" && grep -q '^ConditionACPower=true$' "$tmp/units/bxos-backup.service" || fail 'service skips on battery'
+grep -q '^ExecStart=/usr/bin/bxos backup data run --all --yes --scheduled$' "$tmp/units/bxos-backup.service" && grep -q '^ConditionACPower=true$' "$tmp/units/bxos-backup.service" && grep -q '^ExecStartPost=-/usr/bin/bxos backup check --scheduled$' "$tmp/units/bxos-backup.service" || fail 'service skips on battery'
 has 'systemctl --user enable --now bxos-backup.timer' || fail 'timer enabled'
 run "$binary" backup data status --json | jq -e '.data.schedule == "daily"' >/dev/null || fail 'status shows the schedule'
 run "$binary" backup data schedule off --yes >/dev/null; [[ ! -e "$tmp/units/bxos-backup.timer" ]] && has 'disable --now bxos-backup.timer' || fail 'schedule off'

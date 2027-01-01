@@ -12,7 +12,7 @@
  *   gs      bucket, project, credentials        Google Cloud Storage (a service account JSON file)
  *   rclone  remote, path                        any rclone remote (FTP, WebDAV, Dropbox ... `bxos cloud configure`)
  * Keys and the repository password live in the keyring (bxos secrets), never in a file; restic is given them in its environment.
- * Retention: 7 daily, 4 weekly, 6 monthly (change with `retention`). The schedule is a systemd user timer (skips on battery; notifies when a backup fails).
+ * Old backups are cleaned up by BackupCleanup, and BackupChecks looks whether the backups are good. The schedule is a systemd user timer (skips on battery; notifies when a backup fails).
  * Never prints or exits: each method that backs a command returns a result (a "say" or a "fail") for the command to print.
  * Works with the commands under bxos.commands.backup.data, BackupMove, BackupStatus and BackupTimeline.
  */
@@ -31,6 +31,7 @@ class extends="bxos.core.BaseModel" {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.systemd = new bxos.util.Systemd( variables.proc );
 		variables.config = new bxos.models.config.ConfigService();
+		variables.resticVersion = -1;
 		return this;
 	}
 
@@ -65,7 +66,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Reads the settings file with its defaults filled in.
 	 *
-	 * @return A struct { targets, data } where data holds include, exclude, retention, schedule, default and runs.
+	 * @return A struct { targets, data } where data holds include, exclude, retention, schedule, default, runs and checks.
 	 */
 	function readAll() {
 		var s = { targets: {}, data: {} };
@@ -86,13 +87,16 @@ class extends="bxos.core.BaseModel" {
 		if ( !structKeyExists( d, "left_out" ) )
 			d.left_out = [];
 		if ( !structKeyExists( d, "retention" ) )
-			d.retention = { daily: 7, weekly: 4, monthly: 6 };
+			d.retention = { choice: "normal", daily: 7, weekly: 4, monthly: 6 };
 		if ( !structKeyExists( d, "schedule" ) )
 			d.schedule = "off";
 		if ( !structKeyExists( d, "default" ) )
 			d.default = "";
 		if ( !structKeyExists( d, "runs" ) )
 			d.runs = {};
+		// how the checks of each place ended (BackupChecks), and when it was cleaned up (BackupCleanup)
+		if ( !structKeyExists( d, "checks" ) )
+			d.checks = {};
 		return s;
 	}
 
@@ -251,15 +255,19 @@ class extends="bxos.core.BaseModel" {
 	 * @param args The restic arguments.
 	 * @param timeout Seconds to wait (default 3600).
 	 * @param input Text for its standard input, such as a new password (default none).
+	 * @param directory The folder it runs in (default: this one). `repair packs` leaves files there.
 	 *
 	 * @return A struct { exitCode, output } (exit code 127 when restic could not be started).
 	 */
-	function restic( environment, args, timeout = 3600, input = "" ) {
-		var rest = arguments.args;
+	function restic( environment, args, timeout = 3600, input = "", directory = "." ) {
+		var rest = duplicate( arguments.args );
+		// another computer, or the weekly check, may be using the place right now
+		if ( arrayFind( [ "backup", "forget", "check", "repair" ], rest[ 1 ] ) && version() >= 16 )
+			rest.append( "--retry-lock=5m" );
 		var e = duplicate( arguments.environment );
 		structDelete( e, "__unmounted" );
 		try {
-			var run = len( arguments.input ) ? systemExecute( "restic", rest, arguments.timeout, true, ".", "", "", true, e, false, arguments.input ) : systemExecute( "restic", rest, arguments.timeout, true, ".", "", "", true, e, false );
+			var run = len( arguments.input ) ? systemExecute( "restic", rest, arguments.timeout, true, arguments.directory, "", "", true, e, false, arguments.input ) : systemExecute( "restic", rest, arguments.timeout, true, arguments.directory, "", "", true, e, false );
 			// a stopped run has no exit code
 			if ( !isNumeric( run.exitCode ?: "" ) )
 				return { exitCode: 124, output: "it took too long" };
@@ -270,6 +278,47 @@ class extends="bxos.core.BaseModel" {
 		} catch ( any x ) {
 			return { exitCode: 127, output: x.message };
 		}
+	}
+
+	/**
+	 * The version of restic.
+	 *
+	 * @return The second number of it, so 16 for 0.16.4. 0 when it cannot be read.
+	 */
+	function version() {
+		if ( variables.resticVersion < 0 ) {
+			var text = variables.proc.exec( [ "restic", "version" ], 10 ).output & "";
+			var place = reFind( "restic [0-9]+[.][0-9]+", text );
+			variables.resticVersion = 0;
+			if ( place ) {
+				var numbers = listToArray( listGetAt( mid( text, place, 30 ), 2, " " ), "." );
+				variables.resticVersion = val( numbers[ 1 ] ) * 100 + val( numbers[ 2 ] );
+			}
+		}
+		return variables.resticVersion;
+	}
+
+	/**
+	 * The tag of this computer and this user. Every save has it, so a cleanup touches nothing that another computer saved to the same place, also when both
+	 * have the same name.
+	 *
+	 * @return computer- and 12 letters and digits. They do not tell which computer it is.
+	 */
+	function computerTag() {
+		var file = variables.environ.named( "machineIdFile", "/etc/machine-id" );
+		return "computer-" & left( lCase( hash( ( fileExists( file ) ? trim( fileRead( file ) ) : "" ) & "|" & variables.environ.home(), "SHA-256" ) ), 12 );
+	}
+
+	/**
+	 * The problem that a check found in a place.
+	 *
+	 * @param name The target name.
+	 *
+	 * @return The problem (see BackupChecks), or an empty struct when there is none.
+	 */
+	function problemOf( name ) {
+		var known = readAll().data.checks[ arguments.name ] ?: {};
+		return known.problem ?: {};
 	}
 
 	/**
@@ -439,6 +488,7 @@ class extends="bxos.core.BaseModel" {
 		for ( var k in keyNames( t.type ) )
 			secrets().drop( secretFor( arguments.name, k ) );
 		structDelete( s.targets, arguments.name );
+		structDelete( s.data.checks, arguments.name );
 		if ( s.data.default == arguments.name )
 			s.data.default = "";
 		writeAll( s );
@@ -573,7 +623,7 @@ class extends="bxos.core.BaseModel" {
 		var src = sources( s );
 		if ( !src.len() )
 			return variables.out.fail( "precondition", "nothing to back up: none of " & s.data.include.toList( ", " ) & " exists (bxos backup data include add PATH)" );
-		var argv = [ "backup", "--tag", "bxos", "--exclude-caches", "--one-file-system" ];
+		var argv = [ "backup", "--tag", "bxos," & computerTag(), "--exclude-caches", "--one-file-system" ];
 		// the last pattern that fits wins, so what is skipped everywhere comes after the choices
 		for ( var step in rulesOf( s ).steps() ) {
 			argv.append( "--exclude" );
@@ -594,13 +644,19 @@ class extends="bxos.core.BaseModel" {
 		if ( !len( environment.RESTIC_PASSWORD ) )
 			return variables.out.fail( "precondition", "this target is not initialized (bxos backup data init " & pt.name & " --yes)" );
 		var r = restic( environment, argv, 43200 );
-		markRun( pt.name, r.exitCode == 0 );
-		if ( r.exitCode != 0 ) {
+		// 3: it is saved, but a file could not be read, for example one that belongs to root
+		var isSaved = r.exitCode == 0 || r.exitCode == 3;
+		markRun( pt.name, isSaved );
+		if ( !isSaved ) {
 			if ( arguments.scheduled )
 				notify( "Backup to " & pt.name & " failed", trim( listLast( trim( r.output ), char( 10 ) ) ) );
 			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: the backup failed: " & trim( r.output ) ] );
 		}
-		return variables.out.say( "ok", { target: pt.name, output: trim( r.output ) }, false, [ "Backed up to " & pt.name & ".", listLast( trim( r.output ), char( 10 ) ) ] );
+		var found = reFind( "snapshot [0-9a-f]{8,64} saved", r.output );
+		var lines = [ "Backed up to " & pt.name & ".", found ? trim( listFirst( mid( r.output, found, len( r.output ) ), char( 10 ) ) ) : listLast( trim( r.output ), char( 10 ) ) ];
+		if ( r.exitCode == 3 )
+			lines.append( "Some files could not be read and are not saved." );
+		return variables.out.say( "ok", { target: pt.name, id: found ? listGetAt( mid( r.output, found, 90 ), 2, " " ) : "", sources: src, output: trim( r.output ) }, false, lines );
 	}
 
 	/**
@@ -620,28 +676,39 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Backs up to every target that is set up, one after the other (what the schedule uses), for `backup data run --all`.
-	 * All are tried even when one fails; the command prints each result and then asks worstExit() for the exit code.
+	 * The places that are set up: the ones whose password is in the keyring.
 	 *
-	 * @param yes True when the change should be applied.
-	 * @param dry True for a dry run.
-	 * @param scheduled True for a scheduled run.
+	 * @param target Only this one; empty for all.
 	 *
-	 * @return A struct { results, empty }: one result per target, and empty is true (with one failure result) when no target is set up.
+	 * @return An array of target names. Throws BxOS.Precondition when the target given is not set up, and is empty when none is.
 	 */
-	function backUpAll( yes = false, dry = false, scheduled = false ) {
-		var s = readAll();
-		var names = structKeyArray( s.targets );
+	function readyTargets( target = "" ) {
+		var names = structKeyArray( readAll().targets );
 		arraySort( names, "text" );
-		var results = [];
-		for ( var n in names ) {
-			if ( !len( secrets().fetch( passwordKey( n ) ) ) )
-				continue;
-			results.append( backUp( n, arguments.yes, arguments.dry, arguments.scheduled ) );
-		}
-		if ( !results.len() )
-			return { results: [ variables.out.fail( "precondition", "no backup place is set up yet (bxos backup data init NAME --yes)" ) ], empty: true };
-		return { results: results, empty: false };
+		var ready = [];
+		for ( var name in names )
+			if ( ( !len( arguments.target ) || name == arguments.target ) && len( secrets().fetch( passwordKey( name ) ) ) )
+				ready.append( name );
+		if ( len( arguments.target ) && !ready.len() )
+			preconditionError( arguments.target & " is not set up (bxos backup data targets)" );
+		return ready;
+	}
+
+	/**
+	 * Remembers something about the checks or the cleanup of a place.
+	 *
+	 * @param name The target name.
+	 * @param facts What to add to data.checks[name].
+	 *
+	 * @return Nothing.
+	 */
+	function noteCheck( name, facts ) {
+		var settings = readAll();
+		var known = settings.data.checks[ arguments.name ] ?: {};
+		for ( var key in arguments.facts )
+			known[ key ] = arguments.facts[ key ];
+		settings.data.checks[ arguments.name ] = known;
+		writeAll( settings );
 	}
 
 	/**
@@ -820,57 +887,6 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { id: arguments.id, to: destination }, false, [ "Restored into " & destination ] );
 	}
 
-	/**
-	 * Checks that a repository is consistent, for `backup data verify`.
-	 *
-	 * @param deep True to also read a sample (5 percent) of the stored data.
-	 * @param target The target name (default: the default target, or the only one).
-	 *
-	 * @return The result: whether the repository is consistent.
-	 */
-	function verify( deep = false, target = "" ) {
-		var missing = needRestic();
-		if ( structCount( missing ) )
-			return missing;
-		var s = readAll();
-		var pt = pickTarget( s, arguments.target );
-		if ( structKeyExists( pt, "error" ) )
-			return variables.out.fail( "precondition", pt.error );
-		var argv = [ "check" ];
-		if ( arguments.deep ) {
-			argv.append( "--read-data-subset" );
-			argv.append( "5%" );
-		}
-		var r = restic( envFor( pt.name, pt.target ), argv, 7200 );
-		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { target: pt.name, ok: r.exitCode == 0, output: trim( r.output ) }, false, [ r.exitCode == 0 ? "The repository " & pt.name & " is consistent." : "The check found a problem: " & trim( r.output ) ] );
-	}
-
-	/**
-	 * Applies the retention and deletes the older backups for good, for `backup data forget`.
-	 *
-	 * @param target The target name (default: the default target, or the only one).
-	 * @param yes True when the change should be applied.
-	 * @param dry True for a dry run.
-	 *
-	 * @return The result: the plan, the dry run or the outcome.
-	 */
-	function forget( target = "", yes = false, dry = false ) {
-		var missing = needRestic();
-		if ( structCount( missing ) )
-			return missing;
-		var s = readAll();
-		var pt = pickTarget( s, arguments.target );
-		if ( structKeyExists( pt, "error" ) )
-			return variables.out.fail( "precondition", pt.error );
-		var rt = s.data.retention;
-		var argv = [ "forget", "--tag", "bxos", "--tag", "bxos-machine", "--keep-daily", rt.daily & "", "--keep-weekly", rt.weekly & "", "--keep-monthly", rt.monthly & "", "--prune" ];
-		var p = confirmPlan( "apply the retention to " & pt.name & ": keep " & rt.daily & " daily, " & rt.weekly & " weekly, " & rt.monthly & " monthly, and delete the older backups for good", [ "restic forget --prune" ], arguments.yes, arguments.dry, { target: pt.name, retention: rt } );
-		if ( !p.done )
-			return p.result;
-		var r = restic( envFor( pt.name, pt.target ), argv, 7200 );
-		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { target: pt.name, output: trim( r.output ) }, false, [ r.exitCode == 0 ? "Retention applied to " & pt.name & "." : "error: " & trim( r.output ) ] );
-	}
-
 	// ---- schedule ----
 	/**
 	 * The text of the systemd service and timer for a schedule.
@@ -880,7 +896,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { service, timer } with the unit file texts.
 	 */
 	function unitTexts( when ) {
-		var service = new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS backup of your files", "ConditionACPower=true", "After=network-online.target" ] }, { name: "Service", lines: [ "Type=oneshot", "Nice=10", "IOSchedulingClass=idle", "ExecStart=" & variables.environ.self() & " backup data run --all --yes --scheduled" ] } ], "Written by `bxos backup data schedule`." );
+		var service = new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS backup of your files", "ConditionACPower=true", "After=network-online.target" ] }, { name: "Service", lines: [ "Type=oneshot", "Nice=10", "IOSchedulingClass=idle", "ExecStart=" & variables.environ.self() & " backup data run --all --yes --scheduled", "ExecStartPost=-" & variables.environ.self() & " backup check --scheduled" ] } ], "Written by `bxos backup data schedule`." );
 		var timer = new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS backup (" & arguments.when & ")" ] }, { name: "Timer", lines: [ "OnCalendar=" & arguments.when, "Persistent=true", "RandomizedDelaySec=15min" ] }, { name: "Install", lines: [ "WantedBy=timers.target" ] } ], "Written by `bxos backup data schedule`." );
 		return { service: service, timer: timer };
 	}
@@ -907,6 +923,8 @@ class extends="bxos.core.BaseModel" {
 			var schedulerPlan = confirmPlan( v == "off" ? "turn the automatic backup off" : "back up " & v & " (the scheduler's backup-data task)", [ v == "off" ? "pauses the task backup-data" : "sets the task backup-data to " & ( v == "hourly" ? "hourly" : "daily 02:30" ) ], arguments.yes, arguments.dry, { schedule: v } );
 			if ( !schedulerPlan.done )
 				return schedulerPlan.result;
+			if ( v != "off" )
+				scheduler.upsert( scheduler.checkTask() );
 			scheduler.ensureBuiltin( "backup-data", v != "off", v == "hourly" ? "hourly" : ( v == "daily" ? "daily 02:30" : "" ) );
 			s.data.schedule = v;
 			writeAll( s );
@@ -989,37 +1007,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Shows or sets how many backups are kept, for `backup data retention`.
-	 *
-	 * @param daily How many daily backups to keep, 0 to 999 (default: unchanged).
-	 * @param weekly How many weekly backups to keep (default: unchanged).
-	 * @param monthly How many monthly backups to keep (default: unchanged).
-	 *
-	 * @return The result: the retention as it is now, or a usage failure.
-	 */
-	function retention( daily = "", weekly = "", monthly = "" ) {
-		var s = readAll();
-		for ( var k in [ "daily", "weekly", "monthly" ] ) {
-			var n = arguments[ k ];
-			if ( !len( n ) )
-				continue;
-			if ( !reFind( "^[0-9]{1,3}$", n & "" ) )
-				return variables.out.fail( "usage", "--" & k & " is a number from 0 to 999" );
-			s.data.retention[ k ] = int( val( n ) );
-		}
-		writeAll( s );
-		var rt = s.data.retention;
-		return variables.out.say( "ok", { retention: rt }, false, [ "keeps " & rt.daily & " daily, " & rt.weekly & " weekly, " & rt.monthly & " monthly (applied by backup data forget)" ] );
-	}
-
-	/**
-	 * The targets, the schedule, what is backed up and the retention, for `backup data status`.
+	 * The targets, the schedule and what is backed up, for `backup data status`.
 	 *
 	 * @return The result: those facts and whether restic is installed.
 	 */
 	function status() {
 		var s = readAll();
 		var d = { targets: structKeyArray( s.targets ), default: s.data.default, schedule: s.data.schedule, include: s.data.include, exclude: s.data.exclude, retention: s.data.retention, restic: variables.proc.has( "restic" ) };
-		return variables.out.say( "ok", d, false, [ "targets: " & ( d.targets.len() ? d.targets.toList( ", " ) : "none" ) & ( len( d.default ) ? " (default " & d.default & ")" : "" ), "schedule: " & d.schedule, "backs up: " & d.include.toList( ", " ), "skips: " & d.exclude.toList( ", " ), "keeps: " & d.retention.daily & " daily, " & d.retention.weekly & " weekly, " & d.retention.monthly & " monthly", "restic: " & ( d.restic ? "installed" : "missing (bxos install restic)" ) ] );
+		return variables.out.say( "ok", d, false, [ "targets: " & ( d.targets.len() ? d.targets.toList( ", " ) : "none" ) & ( len( d.default ) ? " (default " & d.default & ")" : "" ), "schedule: " & d.schedule, "backs up: " & d.include.toList( ", " ), "skips: " & d.exclude.toList( ", " ), "restic: " & ( d.restic ? "installed" : "missing (bxos install restic)" ) ] );
 	}
 }

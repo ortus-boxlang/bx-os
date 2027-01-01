@@ -1,6 +1,6 @@
 /**
  * Gathers what goes into a backup of the whole machine: the real folders, and a small folder of notes with everything that is not a file.
- * The notes: machine.json (which machine, its parts, its apps and plugins), desktop.dconf (the settings of GTK apps) and keys.env (bxos secrets).
+ * The notes: machine.json (which machine, its parts, its apps and plugins), desktop.dconf (the settings of GTK apps), keys.env (bxos secrets) and connections.json (Wi-Fi and VPN).
  * Keys are only ever written to memory (XDG_RUNTIME_DIR or /dev/shm), never to a disk; without one of those they are left out, and the backup says so.
  * Call gather(), save, then forget(). Works with MachineParts, MachineApps, MachinePlugins and BackupMachine.
  */
@@ -91,6 +91,16 @@ class extends="bxos.core.BaseModel" {
 		var ai = structKeyExists( has, "ai" ) ? new bxos.models.backup.MachineAi( variables.runner ).here() : {};
 		for ( var agent in ( ai.folders ?: [] ) )
 			under.append( agent );
+		var extras = structKeyExists( has, "extras" ) ? new bxos.models.backup.MachineExtras( variables.runner ) : "";
+		var extraRows = structKeyExists( has, "extras" ) ? extras.here() : {};
+		if ( structKeyExists( has, "extras" ) )
+			for ( var script in extras.paths( extraRows ) )
+				under.append( script );
+		var services = structKeyExists( has, "services" ) ? new bxos.models.backup.MachineServices( variables.runner ) : "";
+		var serviceRows = structKeyExists( has, "services" ) ? services.here() : {};
+		if ( structKeyExists( has, "services" ) )
+			for ( var unit in services.paths( serviceRows ) )
+				under.append( unit );
 		for ( var outside in ( ai.outside ?: [] ) )
 			warnings.append( "The agent in " & outside & " is not in your home folder and is not saved." );
 		var memory = memory();
@@ -99,7 +109,7 @@ class extends="bxos.core.BaseModel" {
 		if ( variables.proc.exec( [ "sh", "-c", "umask 077; above=$(dirname ""$1""); mkdir -p ""$1"" && [ -O ""$above"" ] && [ ! -L ""$above"" ] && [ -O ""$1"" ] && chmod 700 ""$1""", "sh", notes ], 10 ).exitCode != 0 )
 			throw( message = "could not write in " & notes );
 		var found = { notes: notes, paths: existing( under, home ), exclude: excluded( home, has, ai.folders ?: [] ), warnings: warnings };
-		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "ai": ai, "folders": found.paths };
+		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "ai": ai, "extras": extraRows, "services": serviceRows, "system": {}, "folders": found.paths };
 		try {
 			if ( structKeyExists( has, "apps" ) )
 				about.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
@@ -113,6 +123,18 @@ class extends="bxos.core.BaseModel" {
 					warnings.append( "Passwords and keys were left out: this system has no folder in memory to put them in." );
 				else
 					about.keys = saveKeys( notes & "/keys.env" );
+			}
+			if ( structKeyExists( has, "system" ) ) {
+				var system = new bxos.models.backup.MachineSystem( variables.runner );
+				about.system = system.here();
+				if ( !len( memory ) )
+					warnings.append( "Wi-Fi and VPN were left out: this system has no folder in memory to put their passwords in." );
+				else {
+					var connections = system.saveConnections( notes & "/connections.json" );
+					about.system.connections = connections.rows;
+					if ( connections.unread.len() )
+						warnings.append( "Saved without a password, because NetworkManager gave none: " & connections.unread.toList( ", " ) & "." );
+				}
 			}
 			fileWrite( notes & "/machine.json", jsonSerialize( about ) );
 		} catch ( any e ) {

@@ -1,0 +1,574 @@
+/**
+ * Looks whether the backups are good: the logic of `bxos backup check`. Four kinds of check, for every place that is set up:
+ *   contents   after every save: the new backup is there, and its list of contents can be opened
+ *   structure  every week: nothing is missing in the place
+ *   data       every month: part of the saved data is read and compared with its checksum, the next part each time, so all of it is read over time
+ *   practice   every month: a few files are restored to a folder of their own, compared and deleted again
+ * A place that cannot be reached is no problem: it is tried again later. A problem is kept until it is gone or repaired (BackupRepair), stops the cleanup of
+ * old backups, and is told once a week.
+ * Kept in ~/.config/bxos/backup.json: data.reading (on or off: the monthly reading of places on the internet), and for each place data.checks[NAME] =
+ * { contents, structure, data, practice: when each one was good, part, parts, size, cleaned, problem: { kind, why, at, told, packs, blobs, part } }.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.formatter = new bxos.util.Fmt();
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.places = new bxos.models.backup.MachinePlace( arguments.runner );
+		variables.lock = new bxos.util.RunLock( "machine-backup", arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The time now.
+	 *
+	 * @return Seconds since 1970.
+	 */
+	private function clock() {
+		return new bxos.util.Clock().nowEpoch();
+	}
+
+	// ---- what is known, without reading a place ----
+	/**
+	 * Tells how the checks of a place ended.
+	 *
+	 * @param name The target name.
+	 *
+	 * @return { place, checked: when it was last looked at in full, as epoch seconds, ok, text, problem, reading: { on, size, size_text, part, parts } }.
+	 */
+	function summary( name ) {
+		var settings = variables.data.readAll();
+		var known = settings.data.checks[ arguments.name ] ?: {};
+		var last = max( val( known.structure ?: 0 ), max( val( known.data ?: 0 ), val( known.practice ?: 0 ) ) );
+		var problem = known.problem ?: {};
+		var isOk = structIsEmpty( problem );
+		var text = last > 0 ? "Checked " & variables.formatter.age( clock() - last ) & ", all good" : "Not checked yet";
+		if ( !isOk )
+			text = "Problem found " & variables.formatter.age( clock() - val( problem.at ) ) & ": " & problem.why;
+		var size = val( known.size ?: 0 );
+		return { "place": arguments.name, "checked": last, "ok": isOk, "text": text, "problem": problem, "reading": { "on": !isRemote( settings, arguments.name ) || isReading( settings ), "remote": isRemote( settings, arguments.name ), "size": size, "size_text": size > 0 ? variables.formatter.bytes( size ) : "", "part": int( val( known.part ?: 0 ) ), "parts": int( val( known.parts ?: 0 ) ) } };
+	}
+
+	/**
+	 * Tells whether the monthly reading of places on the internet is on.
+	 *
+	 * @param settings The settings (BackupData.readAll()).
+	 *
+	 * @return True when it is.
+	 */
+	private function isReading( settings ) {
+		return ( arguments.settings.data.reading ?: "on" ) != "off";
+	}
+
+	/**
+	 * Tells whether reading a place costs internet traffic.
+	 *
+	 * @param settings The settings.
+	 * @param name The target name.
+	 *
+	 * @return True for a place that is not a disk or a NAS.
+	 */
+	private function isRemote( settings, name ) {
+		return !arrayFind( [ "local", "nas" ], ( arguments.settings.targets[ arguments.name ] ?: {} ).type ?: "local" );
+	}
+
+	/**
+	 * The checks it is time for.
+	 *
+	 * @param known What is kept about the place (data.checks[NAME]).
+	 * @param now The time now, as epoch seconds.
+	 * @param isReadingData False to leave the data check out.
+	 *
+	 * @return An array of structure, data and practice. data looks at the structure too, so never both.
+	 */
+	function due( known, now, isReadingData = true ) {
+		var day = 86400;
+		var found = [];
+		if ( arguments.isReadingData && arguments.now - val( arguments.known.data ?: 0 ) >= 30 * day )
+			found.append( "data" );
+		else if ( arguments.now - val( arguments.known.structure ?: 0 ) >= 7 * day )
+			found.append( "structure" );
+		if ( arguments.now - val( arguments.known.practice ?: 0 ) >= 30 * day )
+			found.append( "practice" );
+		return found;
+	}
+
+	// ---- commands ----
+	/**
+	 * Shows or runs the checks, for `backup check`.
+	 *
+	 * @param what status, all, structure, data or practice.
+	 * @param target One place (default: all that are set up).
+	 * @param reading on or off: turns the monthly reading of places on the internet on or off. Empty to leave it.
+	 * @param scheduled True when the scheduler asks: only what it is time for runs, and a problem sends a notification.
+	 *
+	 * @return The result, with { places: [ the answer of summary(), and ran: [ { kind, state, why, text } ] ] }.
+	 */
+	function command( what, target = "", reading = "", scheduled = false ) {
+		if ( len( arguments.reading ) ) {
+			if ( !arrayFind( [ "on", "off" ], arguments.reading ) )
+				usageError( "--monthly-reading is on or off" );
+			var settings = variables.data.readAll();
+			settings.data.reading = arguments.reading;
+			variables.data.writeAll( settings );
+		}
+		var names = variables.data.readyTargets( arguments.target );
+		if ( arguments.scheduled )
+			return scheduledRun( names );
+		if ( arguments.what != "status" ) {
+			var missing = variables.data.needRestic();
+			if ( structCount( missing ) )
+				return missing;
+			if ( !names.len() )
+				return fail( "precondition", "no backup place is set up yet" );
+			if ( !variables.lock.take() )
+				return fail( "precondition", "a save, a restore or another check is running" );
+		}
+		var rows = [];
+		var lines = [];
+		var isOk = true;
+		try {
+			for ( var name in names ) {
+				var ran = arguments.what == "status" ? [] : checkPlace( name, arguments.what == "all" ? [ "data", "practice" ] : [ arguments.what ], false );
+				var row = summary( name );
+				row.ran = ran;
+				rows.append( row );
+				lines.append( name & ": " & row.text );
+				for ( var one in ran ) {
+					isOk = isOk && one.state == "ok";
+					lines.append( "  " & one.text );
+				}
+				if ( row.reading.remote )
+					lines.append( "  The monthly reading is " & ( row.reading.on ? "on" & ( len( row.reading.size_text ) ? ", about " & row.reading.size_text & " each time" : "" ) : "off" ) & " (--monthly-reading=on|off)" );
+				if ( !row.ok )
+					lines.append( "  Old backups stay until it is repaired: bxos backup repair --target=" & name );
+			}
+		} finally {
+			variables.lock.free();
+		}
+		return say( isOk ? "ok" : "failed", { "places": rows }, lines.len() ? lines : [ "No backup place is set up yet." ] );
+	}
+
+	/**
+	 * Runs what it is time for, in every place that has a backup. Nothing is said when a place cannot be reached: the next hour tries again.
+	 *
+	 * @param names The target names.
+	 *
+	 * @return The result, always ok: a problem has its own notification.
+	 */
+	private function scheduledRun( names ) {
+		var ran = [];
+		if ( structCount( variables.data.needRestic() ) || !variables.lock.take() )
+			return say( "ok", { "ran": ran }, [] );
+		try {
+			for ( var name in arguments.names ) {
+				var settings = variables.data.readAll();
+				var known = settings.data.checks[ name ] ?: {};
+				// contents is set by the first save
+				if ( !val( known.contents ?: 0 ) && structIsEmpty( known.problem ?: {} ) )
+					continue;
+				var kinds = due( known, clock(), !isRemote( settings, name ) || isReading( settings ) );
+				for ( var one in checkPlace( name, kinds, true ) )
+					ran.append( name & " " & one.kind & ": " & one.state );
+			}
+		} finally {
+			variables.lock.free();
+		}
+		return say( "ok", { "ran": ran }, ran );
+	}
+
+	/**
+	 * Runs checks in one place.
+	 *
+	 * @param name The target name.
+	 * @param kinds An array of structure, data and practice.
+	 * @param isTold True to send a notification about a problem.
+	 *
+	 * @return An array of { kind, state, why, text }: state is ok, problem or unreached.
+	 */
+	private function checkPlace( name, kinds, isTold ) {
+		var ran = [];
+		if ( !arguments.kinds.len() )
+			return ran;
+		var opened = open( arguments.name );
+		if ( len( opened.why ) )
+			return [ { "kind": "place", "state": "unreached", "why": opened.why, "text": "Could not be reached: " & opened.why } ];
+		variables.data.restic( opened.environment, [ "unlock" ], 120 );
+		for ( var kind in arguments.kinds ) {
+			var answer = {};
+			switch ( kind ) {
+				case "structure":
+					answer = structure( arguments.name, opened.environment );
+					break;
+				case "data":
+					answer = readPart( arguments.name, opened.environment );
+					break;
+				default:
+					answer = practice( arguments.name, opened.environment );
+			}
+			answer.kind = kind;
+			settle( arguments.name, answer, arguments.isTold );
+			ran.append( { "kind": kind, "state": answer.state, "why": answer.why, "text": answer.text } );
+		}
+		return ran;
+	}
+
+	/**
+	 * Opens a place.
+	 *
+	 * @param name The target name.
+	 *
+	 * @return { environment, why }: why is empty when it is open.
+	 */
+	private function open( name ) {
+		try {
+			var environment = variables.places.environment( variables.places.resolve( arguments.name ) );
+			var seen = variables.places.look( environment );
+			return { environment: environment, why: seen.state == "open" ? "" : ( seen.state == "empty" ? "there is no backup in it, or the disk is not connected" : seen.why ) };
+		} catch ( any e ) {
+			return { environment: {}, why: e.message };
+		}
+	}
+
+	/**
+	 * Looks at a backup that was just made.
+	 *
+	 * @param name The target name.
+	 * @param id The id of the backup.
+	 * @param paths What was saved, as absolute paths.
+	 * @param isTold True to send a notification about a problem.
+	 *
+	 * @return { state, why, text }: state is ok, problem or unreached.
+	 */
+	function newBackup( name, id, paths, isTold = false ) {
+		var opened = open( arguments.name );
+		if ( len( opened.why ) )
+			return { state: "unreached", why: opened.why, text: "" };
+		if ( !len( arguments.id ) )
+			return { state: "unreached", why: "restic gave it no number", text: "" };
+		// without the cache: what the place really has, not what this computer remembers
+		var argv = [ "ls", "--no-cache", arguments.id ];
+		for ( var path in arguments.paths )
+			if ( argv.len() < 13 && directoryExists( path ) )
+				argv.append( path );
+		var answer = judge( variables.data.restic( opened.environment, argv, 1800 ), opened.environment );
+		answer.text = answer.state == "ok" ? "The list of contents opens" : "";
+		answer.kind = "contents";
+		settle( arguments.name, answer, arguments.isTold );
+		return answer;
+	}
+
+	// ---- the checks ----
+	/**
+	 * Reads what an answer of restic means.
+	 *
+	 * @param run The answer.
+	 * @param environment The environment that opens the place.
+	 *
+	 * @return { state, why, packs, blobs }: a problem only when restic names damage and the place is still there, so a disk that was unplugged is none. packs and
+	 *   blobs are the ids of what is damaged, for the repair.
+	 */
+	function judge( run, environment ) {
+		if ( arguments.run.exitCode == 0 )
+			return { state: "ok", why: "" };
+		var text = arguments.run.output & "";
+		var isDamage = reFindNoCase( "repository contains errors|ciphertext verification failed|does not match|not found in|no such file|does not exist|mismatch|unexpected EOF|invalid data", text ) > 0;
+		if ( !isDamage || variables.places.look( arguments.environment ).state != "open" )
+			return { state: "unreached", why: variables.proc.why( arguments.run ) };
+		var found = damaged( text );
+		var why = "some of the saved data cannot be read";
+		if ( reFindNoCase( "pack [0-9a-f]+: (does not exist|not found)|no such file|does not exist|not found in", text ) )
+			why = "some of the saved data is missing";
+		else if ( reFindNoCase( "error for tree|load.?tree", text ) )
+			why = "a list of contents cannot be read";
+		return { state: "problem", why: why, packs: found.packs, blobs: found.blobs };
+	}
+
+	/**
+	 * Finds the ids of damaged data in what restic said.
+	 *
+	 * @param text The output.
+	 *
+	 * @return { packs, blobs }: arrays of full ids, at most 200 each.
+	 */
+	function damaged( text ) {
+		var found = { packs: [], blobs: [] };
+		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
+			// one that is only missing in the index is repaired without its id
+			if ( find( "not found in", line ) )
+				continue;
+			for ( var kind in [ { words: "(pack|want) [0-9a-f]{64}", list: "packs" }, { words: "(blob|tree) [0-9a-f]{64}", list: "blobs" } ] ) {
+				var place = reFindNoCase( kind.words, line );
+				if ( !place )
+					continue;
+				var id = left( listGetAt( mid( line, place, 80 ), 2, " " ), 64 );
+				if ( !arrayFind( found[ kind.list ], id ) && found[ kind.list ].len() < 200 )
+					found[ kind.list ].append( id );
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Keeps how a check ended.
+	 *
+	 * @param name The target name.
+	 * @param answer { kind, state, why, packs, blobs, part, facts }: facts is more to keep when it was good.
+	 * @param isTold True to send a notification about a problem.
+	 *
+	 * @return Nothing.
+	 */
+	private function settle( name, answer, isTold ) {
+		if ( arguments.answer.state == "unreached" )
+			return;
+		var problem = variables.data.problemOf( arguments.name );
+		if ( arguments.answer.state == "ok" ) {
+			var facts = arguments.answer.facts ?: {};
+			facts[ arguments.answer.kind ] = clock();
+			if ( arguments.answer.kind == "data" )
+				facts.structure = clock();
+			if ( !structIsEmpty( problem ) && isSolvedBy( problem, arguments.answer ) )
+				facts.problem = {};
+			variables.data.noteCheck( arguments.name, facts );
+			return;
+		}
+		var isNew = structIsEmpty( problem );
+		var told = val( problem.told ?: 0 );
+		// the first one found stays the one to solve; what is damaged is added to it
+		if ( isNew )
+			problem = { "kind": arguments.answer.kind, "why": arguments.answer.why, "at": clock(), "part": arguments.answer.part ?: 0, "packs": [], "blobs": [] };
+		for ( var list in [ "packs", "blobs" ] )
+			for ( var id in ( arguments.answer[ list ] ?: [] ) )
+				if ( !arrayFind( problem[ list ], id ) )
+					problem[ list ].append( id );
+		if ( arguments.isTold && clock() - told >= 7 * 86400 ) {
+			problem.told = clock();
+			variables.data.notify( "A backup has a problem", arguments.name & ": " & problem.why & ". Nothing is deleted there. Open Backups to repair it." );
+		}
+		var notes = { "problem": problem };
+		// it has run, so the next one is in a week or a month, not in an hour
+		if ( arguments.answer.kind != "contents" )
+			notes[ arguments.answer.kind ] = clock();
+		if ( arguments.answer.kind == "data" )
+			notes.structure = clock();
+		variables.data.noteCheck( arguments.name, notes );
+	}
+
+	/**
+	 * Tells whether a good check means that an earlier problem is gone.
+	 *
+	 * @param problem The problem.
+	 * @param answer The answer of the check.
+	 *
+	 * @return True when this check looked at the same thing. Damaged data is only seen when the same part is read again.
+	 */
+	function isSolvedBy( problem, answer ) {
+		if ( arguments.problem.kind == "data" )
+			return arguments.answer.kind == "data" && val( arguments.answer.part ?: 0 ) == val( arguments.problem.part );
+		if ( arguments.problem.packs.len() || arguments.problem.kind == "practice" )
+			return false;
+		return arrayFind( [ "structure", "data" ], arguments.answer.kind ) > 0;
+	}
+
+	/**
+	 * Looks whether anything is missing in a place.
+	 *
+	 * @param name The target name.
+	 * @param environment The environment that opens it.
+	 *
+	 * @return { state, why, text, packs, blobs }.
+	 */
+	function structure( name, environment ) {
+		var answer = judge( variables.data.restic( arguments.environment, [ "check" ], 14400 ), arguments.environment );
+		answer.text = says( answer, "Nothing is missing", "The structure" );
+		return answer;
+	}
+
+	/**
+	 * Reads the next part of the saved data. A disk is read in 12 parts, so in a year. A place on the internet is read in parts of about 500 MB, at most 256.
+	 *
+	 * @param name The target name.
+	 * @param environment The environment that opens it.
+	 *
+	 * @return { state, why, text, packs, blobs, part, facts }.
+	 */
+	private function readPart( name, environment ) {
+		var settings = variables.data.readAll();
+		var known = settings.data.checks[ arguments.name ] ?: {};
+		var total = 0;
+		var sizes = variables.data.restic( arguments.environment, [ "stats", "--mode", "raw-data", "--json" ], 1800 );
+		var start = find( "{", sizes.output );
+		if ( sizes.exitCode == 0 && start )
+			try {
+				total = val( jsonDeserialize( mid( sizes.output, start, len( sizes.output ) ) ).total_size ?: 0 );
+			} catch ( any e ) {
+				total = 0;
+			}
+		var problem = known.problem ?: {};
+		var parts = int( val( known.parts ?: 0 ) );
+		var part = int( val( known.part ?: 0 ) ) + 1;
+		// the number of parts changes only when all of them were read
+		if ( parts < 1 || part > parts ) {
+			parts = isRemote( settings, arguments.name ) ? int( min( 256, max( 12, ceiling( total / 500000000 ) ) ) ) : 12;
+			part = 1;
+		}
+		// a part that was damaged is read again until it is good
+		if ( ( problem.kind ?: "" ) == "data" && val( problem.part ) > 0 && val( problem.part ) <= parts )
+			part = int( val( problem.part ) );
+		var answer = judge( variables.data.restic( arguments.environment, [ "check", "--read-data-subset=" & part & "/" & parts ], 43200 ), arguments.environment );
+		var size = int( total / parts );
+		answer.part = part;
+		answer.facts = { "part": part, "parts": parts, "size": size };
+		answer.text = says( answer, "Read part " & part & " of " & parts & ( size > 0 ? ", about " & variables.formatter.bytes( size ) : "" ) & ": good", "Part " & part & " of " & parts );
+		return answer;
+	}
+
+	/**
+	 * Restores a few files of this computer to a folder of their own, looks at them, and deletes them again.
+	 *
+	 * @param name The target name.
+	 * @param environment The environment that opens it.
+	 *
+	 * @return { state, why, text, packs, blobs }.
+	 */
+	private function practice( name, environment ) {
+		var folder = variables.environ.state( "backup-practice" );
+		var total = 0;
+		var same = 0;
+		variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
+		try {
+			variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1""", "sh", folder ], 10 );
+			for ( var tag in [ variables.places.tag(), "bxos" ] ) {
+				var row = newestOfMine( arguments.environment, tag );
+				if ( structIsEmpty( row ) )
+					continue;
+				var picked = {};
+				for ( var turn = 1; turn <= 3; turn++ ) {
+					var walked = pick( arguments.environment, row );
+					if ( walked.answer.state != "ok" )
+						return finished( walked.answer );
+					if ( structCount( walked.file ) )
+						picked[ walked.file.path ] = walked.file;
+				}
+				if ( structIsEmpty( picked ) )
+					continue;
+				var argv = [ "restore", row.id, "--target", folder, "--verify" ];
+				for ( var path in picked ) {
+					argv.append( "--include" );
+					argv.append( variables.data.patternOf( path ) );
+				}
+				var answer = judge( variables.data.restic( arguments.environment, argv, 3600 ), arguments.environment );
+				if ( answer.state != "ok" )
+					return finished( answer );
+				for ( var path in picked ) {
+					if ( !fileExists( folder & path ) || getFileInfo( folder & path ).size != picked[ path ].size )
+						return finished( { state: "problem", why: path & " did not come back as it was saved", packs: [], blobs: [] } );
+					total++;
+					if ( fileExists( path ) && variables.proc.exec( [ "cmp", "-s", "--", folder & path, path ], 60 ).exitCode == 0 )
+						same++;
+				}
+			}
+		} catch ( any e ) {
+			return finished( { state: "unreached", why: e.message } );
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", folder ], 60 );
+		}
+		if ( !total )
+			return finished( { state: "unreached", why: "this computer has no files there yet" } );
+		return { state: "ok", why: "", text: "Practice restore: " & total & ( total == 1 ? " file" : " files" ) & " came back, " & same & " the same as here now" & ( same < total ? ", the rest changed here since" : "" ) };
+	}
+
+	/**
+	 * Adds the text of the practice restore to an answer that is not good.
+	 *
+	 * @param answer The answer.
+	 *
+	 * @return The same answer, with text.
+	 */
+	private function finished( answer ) {
+		arguments.answer.text = says( arguments.answer, "", "The practice restore" );
+		return arguments.answer;
+	}
+
+	/**
+	 * The text of an answer.
+	 *
+	 * @param answer The answer.
+	 * @param good What to say when it is good.
+	 * @param subject What was looked at.
+	 *
+	 * @return The text.
+	 */
+	private function says( answer, good, subject ) {
+		if ( arguments.answer.state == "ok" )
+			return arguments.good;
+		return arguments.subject & ( arguments.answer.state == "problem" ? " has a problem: " : " could not be checked: " ) & arguments.answer.why;
+	}
+
+	/**
+	 * The newest backup of this computer.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param tag bxos for your files, bxos-machine for the machine.
+	 *
+	 * @return The row of MachinePlace.snapshots(), or an empty struct.
+	 */
+	private function newestOfMine( environment, tag ) {
+		for ( var row in variables.places.snapshots( arguments.environment, arguments.tag ) )
+			if ( arrayFind( row.tags, variables.data.computerTag() ) )
+				return row;
+		return {};
+	}
+
+	/**
+	 * Walks from a random saved folder down to a random file. Only the folders on the way are read, so it is quick in a place with a million files.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The backup.
+	 *
+	 * @return { answer, file: { path, size } }: file is empty when the walk ended in an empty folder, or only at files over 20 MB.
+	 */
+	private function pick( environment, row ) {
+		var notes = arguments.row.notes;
+		// the notes have the keys, and those are never written to a disk
+		var starts = arguments.row.paths.filter( function( path ) {
+			return path != notes;
+		} );
+		var good = { state: "ok", why: "" };
+		if ( !starts.len() )
+			return { answer: good, file: {} };
+		var folder = starts[ randRange( 1, starts.len() ) ];
+		for ( var depth = 1; depth <= 12; depth++ ) {
+			var run = variables.data.restic( arguments.environment, [ "ls", "--json", arguments.row.id, folder ], 1800 );
+			var answer = judge( run, arguments.environment );
+			if ( answer.state != "ok" )
+				return { answer: answer, file: {} };
+			var files = [];
+			var folders = [];
+			for ( var line in listToArray( run.output, char( 10 ) ) ) {
+				if ( !find( """node""", line ) )
+					continue;
+				var node = jsonDeserialize( line );
+				if ( node.type == "dir" && node.path != folder )
+					folders.append( node.path );
+				else if ( node.type == "file" && val( node.size ?: 0 ) > 0 && node.size <= 20000000 && !find( char( 10 ), node.path ) )
+					files.append( { path: node.path, size: node.size } );
+			}
+			if ( files.len() && ( !folders.len() || randRange( 1, 2 ) == 1 ) )
+				return { answer: good, file: files[ randRange( 1, files.len() ) ] };
+			if ( !folders.len() )
+				break;
+			folder = folders[ randRange( 1, folders.len() ) ];
+		}
+		return { answer: good, file: {} };
+	}
+}

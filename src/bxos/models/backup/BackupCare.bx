@@ -1,0 +1,99 @@
+/**
+ * What happens around every save: the new backup is looked at, and then old ones are cleaned up. A cleanup runs only after a save that worked and can be read.
+ * It is the way to save your files (`bxos backup data run`), and BackupMachine uses it for the whole machine.
+ * Works with BackupData (saves), BackupChecks (looks) and BackupCleanup (deletes old ones).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.checks = new bxos.models.backup.BackupChecks( arguments.runner );
+		variables.unsure = {};
+		variables.cleanup = new bxos.models.backup.BackupCleanup( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Saves your files to one place, looks at the new backup and cleans up, for `backup data run`.
+	 *
+	 * @param target The target name (default: the default target, or the only one).
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 * @param scheduled True for a scheduled run: a problem sends a notification.
+	 * @param isCleaning False to leave old backups alone (default true).
+	 *
+	 * @return The result of BackupData.backUp(), with what was found added to its lines.
+	 */
+	function saveFiles( target = "", yes = false, dry = false, scheduled = false, isCleaning = true ) {
+		var result = variables.data.backUp( arguments.target, arguments.yes, arguments.dry, arguments.scheduled );
+		if ( result.call != "say" || result.code != "ok" || !arguments.yes || arguments.dry )
+			return result;
+		for ( var line in after( result.data.target, result.data.id, result.data.sources, arguments.scheduled, arguments.isCleaning ) )
+			result.lines.append( line );
+		return result;
+	}
+
+	/**
+	 * Saves your files to every place that is set up, for `backup data run --all`. All are tried, even when one fails.
+	 *
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 * @param scheduled True for a scheduled run.
+	 *
+	 * @return { results, empty }: one result for each place; empty is true, with one failure, when no place is set up.
+	 */
+	function saveFilesEverywhere( yes = false, dry = false, scheduled = false ) {
+		var results = [];
+		for ( var name in variables.data.readyTargets() )
+			results.append( saveFiles( name, arguments.yes, arguments.dry, arguments.scheduled ) );
+		if ( !results.len() )
+			return { results: [ fail( "precondition", "no backup place is set up yet (bxos backup data init NAME --yes)" ) ], empty: true };
+		return { results: results, empty: false };
+	}
+
+	/**
+	 * Looks at a new backup, and cleans up when it is good.
+	 *
+	 * @param name The target name.
+	 * @param id The id of the new backup.
+	 * @param paths What was saved.
+	 * @param scheduled True to send a notification about a problem.
+	 * @param isCleaning False to leave old backups alone, because more is saved first.
+	 *
+	 * @return What to tell, as an array of lines. Empty when all is well.
+	 */
+	function after( name, id, paths, scheduled, isCleaning ) {
+		var seen = variables.checks.newBackup( arguments.name, arguments.id, arguments.paths, arguments.scheduled );
+		if ( seen.state == "problem" )
+			return [ "The new backup has a problem: " & seen.why & ". See: bxos backup repair" ];
+		// without a good look nothing is deleted, also not later in this save
+		if ( seen.state != "ok" )
+			variables.unsure[ arguments.name ] = true;
+		if ( seen.state != "ok" )
+			return [ "The new backup could not be checked: " & seen.why ];
+		return arguments.isCleaning ? cleanUp( arguments.name ) : [];
+	}
+
+	/**
+	 * Deletes the older backups, after a save that worked.
+	 *
+	 * @param name The target name.
+	 *
+	 * @return What to tell, as an array of lines.
+	 */
+	function cleanUp( name ) {
+		if ( structKeyExists( variables.unsure, arguments.name ) )
+			return [];
+		var cleaned = variables.cleanup.run( arguments.name );
+		if ( cleaned.deleted )
+			return [ cleaned.deleted & ( cleaned.deleted == 1 ? " old backup was" : " old backups were" ) & " deleted." ];
+		return cleaned.ok ? [] : [ uCase( left( cleaned.why, 1 ) ) & mid( cleaned.why, 2, len( cleaned.why ) ) & "." ];
+	}
+}
