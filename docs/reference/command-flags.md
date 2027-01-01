@@ -204,6 +204,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--deep` | bool |  | Also read a sample (5%) of the stored data to check it |
 | `backup` | `--description` | value |  | Text to describe the new snapshot |
 | `backup` | `--endpoint` | value | `https` | Custom server address for an s3 target |
+| `backup` | `--models` | value |  | AI models to download again: all, or ids |
 | `backup` | `--existing` | value |  | A file that is here already: both, replace or skip |
 | `backup` | `--files` | bool |  | Also your own files (restore), or the files in home (folders) |
 | `backup` | `--from` | value | `usb` | The target, folder or file to read the backup from |

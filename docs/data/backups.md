@@ -58,7 +58,8 @@ The place is a folder, a disk, or the name of a place you added (see [Back up yo
 | Themes and wallpapers | Drivers |
 | Plugins: their address, exact version and settings; the code of the ones you are writing | Fingerprints |
 | The list of apps and packages, Flatpak too | Passwords that other apps keep in the desktop keyring |
-| Passwords and keys that BxOS keeps | |
+| Passwords and keys that BxOS keeps | The sign-ins of your coding assistants |
+| Boxy and AI: your agents and what they remember, speech to text, and the list of your AI models | The AI models themselves |
 | Your files, the folders you ticked | |
 
 `--without=wallpapers,keys` leaves parts out, and `bxos backup machine schedule daily|weekly|off --yes` changes when it saves. A computer that was off catches up. Old saves stay until you run `bxos backup data forget --yes`, which keeps 7 daily, 4 weekly and 6 monthly ones.
@@ -69,12 +70,17 @@ The place is a folder, a disk, or the name of a place you added (see [Back up yo
 bxos backup machine restore --from=/run/media/me/disk                # shows the plan, changes nothing
 bxos backup machine restore --from=/run/media/me/disk --files --yes  # with your files
 bxos backup machine restore --only=plugins,themes --yes
+bxos backup machine restore --models=all --yes                       # download your AI models again too
 bxos backup machine restore --continue --yes                         # after a stop, or to try failed steps again
 ```
 
 What you have now is saved first, and the last lines say how to go back to it. Going back brings your settings back; apps that were installed stay.
 
 - Plugins are downloaded and reviewed again. One with a danger, or with other code than you had, is not turned on.
+- Boxy, your agents and the local AI are set up again. The ones that were on start again.
+- AI models are not downloaded unless you choose them. The plan shows the size of each one. Take all with `--models=all`, or some with `--models=ID,ID`. They come last, so you can use the computer while they download.
+- Sign in to Claude Code, Codex and your other coding assistants again. Voxtype may ask for its speech model again: `voxtype setup model`.
+- An agent in a folder outside your home folder is not saved. The save and the restore both name it.
 - A key that has another value here stays as it is.
 - When a file is here already with other content, both are kept: the one from the backup gets its date in the name. Use `--existing=replace` or `--existing=skip` to change that.
 - When the backup is damaged, nothing is replaced. In your own files, only the damaged ones are missing, and they are listed.

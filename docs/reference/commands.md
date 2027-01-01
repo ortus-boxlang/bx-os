@@ -1636,7 +1636,7 @@ bxos backup machine [--json]
 bxos backup machine setup --place=FOLDER|NAME [--without=PARTS] [--passphrase-file=FILE] [--yes]
 bxos backup machine now [--to=FILE] [--yes]
 bxos backup machine list [--from=PLACE|FILE]
-bxos backup machine restore [ID] [--from=PLACE|FILE] [--only=PARTS] [--files] [--existing=both|replace|skip] [--continue] [--yes]
+bxos backup machine restore [ID] [--from=PLACE|FILE] [--only=PARTS] [--files] [--models=all|ID,ID] [--existing=both|replace|skip] [--continue] [--yes]
 bxos backup machine schedule daily|weekly|off [--yes]
 bxos backup config now [--reason=TEXT] [--with-secrets]
 bxos backup config list
