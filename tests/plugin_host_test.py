@@ -146,7 +146,7 @@ def run():
 	check("a command needs a running plugin", request(path, {"op": "plugins", "action": "run", "name": "broken", "command": "x"})["code"] == "precondition")
 
 	tasks = {t["name"]: t for t in weather["tasks"]}
-	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"Places.count": "every 5 seconds", "Places.report": "at 08:30 on Monday, Tuesday, Wednesday, Thursday, Friday", "Places.weekly": "at 23:59 on Sunday", "Places.broken": "every 2 hours"}, tasks)
+	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"Places.count": "every 5 seconds", "Places.report": "at 08:30 on weekdays", "Places.weekly": "at 23:59 on Sunday", "Places.broken": "every 2 hours"}, tasks)
 	check("the next times are right", time.strftime("%H:%M", time.localtime(tasks["Places.report"]["next"] / 1000)) == "08:30" and time.localtime(tasks["Places.report"]["next"] / 1000).tm_wday < 5 and time.localtime(tasks["Places.weekly"]["next"] / 1000).tm_wday == 6 and 0 < tasks["Places.weekly"]["next"] / 1000 - time.time() <= 7 * 86400, tasks)
 
 	def now():

@@ -338,6 +338,11 @@ echo '{"weather":{"reason":"it failed 5 times in a minute","time":1}}' > "$tmp/s
 [[ "$(doctor)" == *"warn weather 1.2.0 (stopped: it failed 5 times in a minute; fix: bxos plugins log weather"* ]] || fail "doctor with a stopped plugin: $(doctor)"
 json '.ok and .data.names == []' 'a stopped plugin is not paused, so it does not start with the others' pause --yes
 rm "$tmp/state/bxos/plugins/stopped.json"
+mkdir -p "$tmp/groups/user.slice/user-$UID.slice/user@$UID.service"; echo 'pids' > "$tmp/groups/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+[[ "$(BXOS_CONTROL_GROUPS="$tmp/groups" BXOS_USER_SERVICE_FOLDER="$tmp/none" doctor)" == *"warn plugin limits (BxOS cannot limit the memory and processor time of plugins yet; fix: bxos setup hyprland --yes"* ]] || fail "doctor without limits: $(BXOS_CONTROL_GROUPS="$tmp/groups" doctor)"
+gives 0 'stop for the doctor' stop weather --yes
+[[ "$(doctor)" == *"ok   plugins ("* ]] || fail "doctor with a plugin the user stopped: $(doctor)"
+gives 0 'start after the doctor' restart weather --yes
 cp "$registry" "$tmp/registry-before"; jq '.plugins.weather.address = "https://github.com/someone/weather.git" | .plugins.suspicious.address = "git@git.example:a/b"' "$tmp/registry-before" > "$registry"
 run "$binary" privacy --json | jq -e '.data.plugin_updates == {"enabled": false, "hosts": ["api.github.com", "git.example", "github.com"]}' >/dev/null || fail "privacy: $(run "$binary" privacy --json | jq -c .data.plugin_updates)"
 [[ "$(run "$binary" privacy)" == *"asked only when you look for updates: api.github.com, git.example, github.com"* ]] || fail 'privacy in words'

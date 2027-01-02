@@ -6,7 +6,7 @@ summary: How BxOS plugins look, run, talk to BxOS and get reviewed. The author g
 
 # BxOS plugin specification
 
-Status: release 1 is built, 2026-12-30. The decisions in section 18 are agreed with the owner. **Proven** marks what the first spike tried; section 19 says what is tested now and what is not. Authors start with [Write a plugin](../developer/plugins.md).
+Status: releases 1 and 2 are built. Since 2027-01-02 each plugin runs in a sandbox of its own. The decisions in section 18 are agreed with the owner. **Proven** marks what the first spike tried; section 19 says what is tested now and what is not. Authors start with [Write a plugin](../developer/plugins.md).
 
 ## 1. What this is
 
@@ -19,6 +19,8 @@ The rules behind every choice below:
 3. **ColdBox habits.** `PluginConfig.bx`, injection, interceptors, models, handlers.
 4. **Nothing to compile.** Clone, enable, done. Save a file and it reloads.
 5. **Full words** in names and messages.
+6. **A plugin is an app.** It runs in its own sandbox, asks for what it needs, and the user decides.
+7. **Annotations, one way.** What BxOS must know about a class, function, argument or property is an annotation above it.
 
 ### The smallest plugin
 
@@ -53,12 +55,17 @@ class extends="bxos.plugins.BaseWidget" {
 ## 2. How it runs
 
 ```text
- desktop shell  <-- shell adapter -->  private socket  <-->  bxos-scheduler.service
- (draws)            (translates)       (channels)            event bus, plugin host, your plugins
+ desktop shell <-- shell adapter --> private socket <--> bxos-scheduler.service
+ (draws)           (translates)      (channels)          event bus, plugin manager
+                                                           |         |         |
+                                                         weather   todo     rates
+                                                         (one sandbox for each plugin)
 ```
 
-- Plugins run on the BoxLang runtime inside `bxos-scheduler.service`, beside the event bus. There is no second service.
-- The service is optional today. Without it `bxos plugins enable` stops and names the command that installs it.
+- The **plugin manager** is part of `bxos-scheduler.service`, beside the event bus. It starts, stops, watches and limits plugins. It never runs their code.
+- **Each plugin** runs on MatchBox in a sandbox of its own. BxOS compiles it there too, when it starts for the first time and after each change, and keeps the result.
+- It needs `bubblewrap` and MatchBox. `bxos setup hyprland` installs the first and `install.sh toolchains` the second. `bxos doctor` says when one is missing.
+- The service is optional. Without it `bxos plugins enable` stops and names the command that installs it.
 - A plugin returns a description of what to show. The shell adapter draws it and sends clicks back.
 - The adapter is the only code that knows the shell.
 
@@ -76,7 +83,6 @@ Everything except `plugin.json` and `PluginConfig.bx` is optional.
 | `interceptors/` | Reactions to events | 1 |
 | `handlers/` | Actions shared by several widgets, panels and commands | 1 |
 | `commands/` | Commands for the terminal, section 13 | 2 |
-| `config/Scheduler.bx` | Timed tasks, section 12 | 2 |
 | `menu/menu.json` | Rows for the BxOS menu, under Plugins | 2 |
 | `themes/NAME/` | Themes in the BxOS format: `colors.toml`, `neovim.lua`, `look.toml`, `backgrounds/` | 2 |
 | `translations/es.json` | Texts for each language | 2 |
@@ -104,12 +110,11 @@ Permissions are written as `kind:detail`:
 
 | Permission | Allows |
 |---|---|
-| `network:api.open-meteo.com` | Calls to that address |
+| `network:api.open-meteo.com`, `network:*.example.com` | Calls to that website, or to every one under it |
 | `run:playerctl` | Starting that program |
-| `read:~/Downloads`, `write:~/Pictures` | Files in that folder |
-| `java:java.nio.file` | Using that Java package directly |
+| `read:~/Downloads`, `write:~/Pictures` | Seeing that folder, or changing files in it |
 
-A plugin's own storage, settings and `bxos:shell` notifications need no permission.
+A plugin's own storage, settings and `bxos:shell` notifications need no permission. The user allows or refuses each one, see section 14.
 
 BxOS refuses a plugin whose `interfaceVersion` is newer than it knows, and says which BxOS version is needed.
 
@@ -122,12 +127,19 @@ Versions are git tags, `v1.4.0` or `1.4.0`, read with one `git ls-remote`, so th
 ```java
 class extends="bxos.plugins.BasePlugin" {
 
+	@Setting
+	property name="city" type="string" default="Miami";
+
+	@Setting( { label : "Use Celsius" } )
+	property name="celsius" type="boolean" default="true";
+
+	@Setting( { label : "Style", options : [ "small", "large" ] } )
+	property name="style" type="string" default="small";
+
+	@Setting( { label : "Access key", kind : "secret" } )
+	property name="key" type="string";
+
 	function configure() {
-		variables.settings = {
-			city    : "Miami",
-			celsius : { type : "boolean", label : "Use Celsius", default : true },
-			style   : { type : "choice", label : "Style", choices : [ "small", "large" ], default : "small" }
-		};
 		variables.queues = {
 			downloads : { workers : 4 },
 			saves     : { workers : 1 }
@@ -140,10 +152,10 @@ class extends="bxos.plugins.BasePlugin" {
 }
 ```
 
-- A setting is a plain default value, or a struct with `type`, `label`, `default`. Types: `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder`, `secret`.
+- A setting is a property with `@Setting`. Its type is `string`, `numeric` or `boolean`; `options` makes it a choice; `kind` is `color`, `file`, `folder` or `secret`.
 - BxOS builds the settings screen from this. A plugin author writes no settings screen.
-- A `secret` is stored through `bxos secrets`, never in the settings file.
-- `translate()` works in `configure()`, so labels can follow the user's language.
+- A secret is stored through `bxos secrets`, never in the settings file.
+- `label` is looked up in the translations first, so it can follow the user's language.
 - `onUnload()` runs on disable, update, removal and service stop.
 
 ## 6. Injection
@@ -151,8 +163,8 @@ class extends="bxos.plugins.BasePlugin" {
 **Proven** for models and settings.
 
 ```java
-property name="weather" inject="WeatherService";
-property name="city"    inject="bxos:setting:city";
+@Inject( "WeatherService" ) property name="weather";
+@Inject( "bxos:setting:city" ) property name="city";
 ```
 
 | Name | Gives you |
@@ -174,9 +186,10 @@ property name="city"    inject="bxos:setting:city";
 `BaseWidget` and `BasePanel` share one base, `BaseView`.
 
 ```java
+@Size( "small" )
 class extends="bxos.plugins.BasePanel" {
 
-	property name="weather" inject="WeatherService";
+	@Inject( "WeatherService" ) property name="weather";
 
 	function load() {
 		return { city : setting( "city" ), search : "", degrees : weather.current().degrees };
@@ -217,7 +230,7 @@ class extends="bxos.plugins.BasePanel" {
 - A function starting with `$`, and anything `BaseView` defines, cannot be called by a click.
 - A widget may set `variables.refreshSeconds`. The host then runs `load()` and draws again that often, while somebody looks at it.
 - `onClick` on an input runs when Enter is pressed. When the plugin changes the text of a field itself, the field shows it and keeps the focus.
-- Panels set their size with `variables.size = "small" | "medium" | "large"`, and may set `variables.placement = "center" | "bar"`.
+- Panels set their size with `@Size( "small" )`, `medium` or `large`, and may set `variables.placement = "center" | "bar"`.
 
 ## 8. Interface elements
 
@@ -233,7 +246,6 @@ Authors choose meaning, never colors or pixels, so every theme and shell looks r
 | Controls | `button`, `input`, `toggle`, `slider`, `dropdown`, `tabs`, `search` |
 | Data | `list`, `listRow`, `progress`, `chart` |
 | Whole pieces | `panel`, `footer`, `emptyState`, `loading`, `confirm` |
-
 
 Every element has `add()`, `onClick()`, `openPanel()`, `bind()`, `tooltip()`, `set()`, `visible()` and `disabled()`. In a panel the header, the first tabs and the footer stay in place; the middle scrolls.
 
@@ -292,7 +304,7 @@ Every message is one line of JSON with the same outer fields. Everything specifi
 
 The bus refuses a message with an unknown outer field, or with `data` that does not match its type, and answers with an `error` that says why. Error codes: `unreadable`, `invalid`, `unknown-channel`, `unknown-type`, `failed`, `queue-full`, `too-slow`.
 
-In BoxLang a message is an object: `getType()`, `getData()`, `getChannel()`, `getSource()`, `getTime()`, `reply( data )`.
+In BoxLang a message is an object: `getType()`, `getData()`, `getChannel()`, `getSource()`, `getTime()`.
 
 ## 11. Events and interceptors
 
@@ -301,7 +313,7 @@ A function name is the event name: `usb.added` becomes `onUsbAdded`. It works in
 ```java
 class {
 
-	property name="shell" inject="bxos:shell";
+	@Inject( "bxos:shell" ) property name="shell";
 
 	function onUsbAdded( message ) {
 		shell.notify( "Drive connected", message.getData().text );
@@ -313,7 +325,7 @@ class {
 - **System events:** what `bxos events` lists today, for example `usb.added`, `disk.added`, `monitor.added`, `network.connected`, `battery.low`, `sleep`, `wake`, `window.open`, `file.created`.
 - **New events BxOS adds for plugins:** `theme.changed`, `plugin.enabled`, `plugin.disabled`, `setting.changed`.
 - **Your own events:** `broadcast( "forecast.arrived", data )` reaches `onForecastArrived` in your plugin.
-- **Another plugin's events:** list them in `PluginConfig.bx`: `variables.listen = [ "plugin:calendar" ];`
+- **Another plugin's events:** `@Listen( { channel : "plugin:calendar", event : "event.added" } )` above the function that hears it. The function may have any name.
 
 ## 12. Queues
 
@@ -334,30 +346,28 @@ function onDownloadsFailed( message ) {
 ```
 
 - One worker keeps strict order. More workers run jobs side by side.
-- `workers` is 1 by default and at most 8. `limit` is 1,000 waiting jobs by default.
+- `workers` is 3 by default and at most 4. `limit` is 1,000 waiting jobs by default and at most.
 - A full queue refuses the job with `queue-full`. It never blocks the caller.
 - Jobs live in memory. A service restart loses them.
 
 ### Timed tasks
 
-`config/Scheduler.bx` names work that runs by itself:
+`@Schedule` above a function makes it run by itself:
 
 ```java
-class extends="bxos.plugins.BaseScheduler" {
+@Schedule( { everyMinutes : 30, startNow : true } )
+function refresh() { ... }
 
-	function configure() {
-		task( "refresh" ).call( "Forecast.refresh" ).everyMinutes( 30 ).startNow();
-		task( "report" ).call( "Forecast.report", { days : 3 } ).everyDayAt( "08:30" ).onWeekdays();
-	}
-
-}
+@Schedule( { everyDayAt : "08:30", on : [ "weekdays" ] } )
+function report() { ... }
 ```
 
-- When: `everySeconds` (5 or more), `everyMinutes`, `everyHours`, `everyDayAt`, `everyWeekOn( day, time )` with Monday as 1. `onWeekdays()`, `onWeekends()` and `startNow()` (also when the plugin starts) can follow.
+- When: one of `everySeconds` (5 or more), `everyMinutes`, `everyHours` and `everyDayAt`. `on` names days (`monday` to `sunday`, `weekdays`, `weekends`), and `startNow` runs it when the plugin starts too.
+- It stands above a function of a model, a handler or `PluginConfig.bx` that has no required arguments. The task is called `Forecast.refresh`.
 - A task has a queue of its own and never runs twice at once. A run that is due meanwhile is skipped.
 - The plugin hears `task.done` with `{ task, result }` or `task.failed` with `{ task, message }`. A failure is logged and does not count towards turning the plugin off.
 - A time that passes while the computer sleeps runs when it wakes. One that passes while it is off is not made up for.
-- A task that names a missing class or function stops the plugin from starting, so the author sees it at once.
+- A schedule with a mistake stops the plugin from starting, so the author sees it at once.
 
 ## 13. Commands for plugin authors and users
 
@@ -371,6 +381,9 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins review NAME` | Runs the review in section 14 and shows the report |
 | `bxos plugins checks [--ai=on\|off] [--profile=NAME] [--updates=on\|off]` | Shows or changes whether Boxy reads the code, with which model, and whether the scheduler looks for new versions once a day |
 | `bxos plugins enable NAME`, `disable NAME` | Starts or stops it. Enabling needs a review of this exact version |
+| `bxos plugins allow NAME PERMISSION`, `deny NAME PERMISSION` | Gives a permission or takes it back |
+| `bxos plugins restart [NAME]` | Starts one plugin again, or all. Also one that was stopped |
+| `bxos plugins stop NAME` | Stops it until the next restart or login |
 | `bxos plugins pause`, `resume` | Stops all plugins, and starts the same ones again |
 | `bxos plugins update [NAME]` | Reviews the new version, shows what changed, then updates |
 | `bxos plugins update NAME@VERSION` | The same for one version, newer or older |
@@ -387,7 +400,7 @@ These follow the BxOS command contract: anything that changes the system is a pl
 
 ### Tests
 
-- A test extends `bxos.plugins.BasePluginTest` and uses the real plugin host with a pretend event bus, internet, programs and shell. Messages and jobs run one after another, after the click that caused them.
+- A test extends `bxos.plugins.BasePluginTest` and uses the real plugin classes with a pretend event bus, internet, programs and shell. Messages and jobs run one after another, after the click that caused them.
 - A website or program that a test does not pretend fails that test. Permissions are enforced as in the service.
 - `tests/` is deleted when a plugin is added or updated, before the review. What is never on the computer needs no review and cannot run.
 
@@ -395,9 +408,10 @@ These follow the BxOS command contract: anything that changes the system is a pl
 
 ```java
 class extends="bxos.plugins.BaseCommand" {
-	property name="tasks" inject="TaskService";
+	@Inject( "TaskService" ) property name="tasks";
 
-	/** Adds a task. */
+	@Description( "Adds a task" )
+	@words.description( "What to do" )
 	function run( required array words ) {
 		tasks.add( words.toList( " " ) );
 		return "Open tasks: " & tasks.open();
@@ -409,7 +423,7 @@ class extends="bxos.plugins.BaseCommand" {
 - `commands/Add.bx` in the plugin `todo` is `bxos plugins run todo add Buy milk`. `ShowAll.bx` is `show-all`.
 - The short form `bxos todo add Buy milk` works only when BxOS has no command with that name. BxOS always wins: `bxos weather` is a command of BxOS, so a plugin called `weather` has only the long form.
 - Words fill the arguments of `run()` in order. `--name=value` fills one by name, `--name` sets it to true. A last argument of the type `array` takes the words that are left. After `--`, words may start with dashes.
-- BxOS checks what is missing, unknown or not a number before `run()` starts, and builds the help from the comment above it.
+- BxOS checks what is missing, unknown or not a number before `run()` starts, and builds the help from the annotations. `@NAME.options( [ ... ] )` and `@NAME.range( { min, max } )` are checked too.
 - `run()` returns a text, a list or a struct. `--json` gives it as data. It runs in the service and has 60 seconds.
 
 ### Menu rows
@@ -437,13 +451,37 @@ The rows show in `bxos menu` under Plugins, then the plugin's title. A plugin ca
 
 ## 14. Safety
 
-**A plugin runs as you, with your rights.** Release 1 has no sandbox. The review below finds problems before a plugin runs. It lowers the risk; it does not prove a plugin is safe, and BxOS says so.
+Two things protect the user. The **review** finds problems before a plugin runs. The **sandbox** keeps a plugin that runs away from everything it was not given. Neither proves that a plugin is safe with what the user did allow, and BxOS says so.
+
+### The sandbox
+
+Each plugin is a process of its own, started by the plugin manager with bubblewrap.
+
+| A plugin sees | A plugin does not see |
+|---|---|
+| The programs of the system, read only | The home folder, other than the folders it was given |
+| Its own code, read only | The internet |
+| Its own folder for storage | Other plugins and other processes |
+| Its line to BxOS | The environment of the user, the screen, sound and the system bus |
+
+- Websites, programs, secrets, notifications and timed tasks go through the line. BxOS does the work and checks the permission each time.
+- A folder permission shows that folder at the same path. Changing one starts the plugin again. The others change at once.
+- `enable` gives what the review listed. After an update the plugin keeps what it had; what is new stays blocked until `bxos plugins allow`.
+- A folder linked with `develop` may do all that its `plugin.json` asks for.
+
+| Limit | One plugin | All together |
+|---|---|---|
+| Memory | 128 megabytes | 512 megabytes, or 256 on a computer with 8 gigabytes or less |
+| Programs and threads | 32 | 512 |
+| Processors | 1 | A quarter, at least one |
+
+systemd keeps these limits. openSUSE allows that only after a settings file, which `bxos setup hyprland` writes. Without it the sandbox works and the limits on memory and processors do not; `bxos doctor` says so.
 
 ### The review
 
 `add` never runs a plugin's code. Before `enable`, and before every update, BxOS reviews that exact commit in three steps.
 
-**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java use, code built from text while running, and compiled or unreadable files. It compares them with `permissions`. It reads BoxLang code through its syntax tree (`boxAST`), so a call or a statement split over several lines is read whole, every call on a line is checked, and a comment inside a call cannot hide the rest of it. Text that tries to instruct the reviewer is found even when it wraps over two lines.
+**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java, code built from text while running, and compiled or unreadable files. It compares them with `permissions`. It reads BoxLang code through its syntax tree (`boxAST`), so a call or a statement split over several lines is read whole, every call on a line is checked, and a comment inside a call cannot hide the rest of it. Text that tries to instruct the reviewer is found even when it wraps over two lines.
 
 | Finding | Result |
 |---|---|
@@ -497,9 +535,7 @@ Result: be careful
 - A folder linked with `develop` is your own code. `bxos plugins validate` shows what step 1 finds. Nothing blocks.
 - Nothing updates by itself. The private socket has no web port. **Proven.**
 
-### What the review does not do
-
-`permissions` are compared with the code, not enforced while the plugin runs. Enforcing them needs a sandbox, which is a later project.
+### When something goes wrong
 
 When a plugin misbehaves:
 
@@ -509,9 +545,8 @@ When a plugin misbehaves:
 | A click fails | The panel shows the error. The plugin stays on |
 | It fails 5 times in a minute | It is turned off, with a notification |
 | A click takes over 5 seconds | The panel says so, and the job is interrupted |
-| A job ignores the interruption | The plugin is turned off and the service restarts |
-
-The restart is there because an endless calculation cannot be stopped safely from inside the service.
+| It hangs, crashes or uses too much memory | Only that plugin starts again. The others and the service do not notice |
+| Its start takes too long | It is turned off |
 
 ## 15. The shell adapter
 
@@ -558,7 +593,11 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 10. A public list of plugins on the BxOS site.
 11. Moving our own panels to these elements.
-12. A sandbox that enforces permissions.
+
+**Release 3: plugins like apps**
+
+12. A sandbox for each plugin that enforces permissions and limits. **Built.**
+13. Permission switches, Stop and Restart in the System panel.
 
 ## 18. Decisions agreed with the owner
 
@@ -566,12 +605,15 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 |---|---|
 | 1 | The same panel on two screens shares one state |
 | 2 | A plugin may add a short command such as `bxos weather` when BxOS has no command with that name |
-| 3 | Release 1 has no sandbox. Fixed checks and Boxy review every plugin and every update first, and Boxy can block but never approve alone |
-| 4 | A plugin may listen to another plugin's channel when it lists it in `PluginConfig.bx` |
+| 3 | Fixed checks and Boxy review every plugin and every update first, and Boxy can block but never approve alone |
+| 4 | A plugin may listen to another plugin's channel with `@Listen` |
 | 5 | Plugin commands and timed tasks come in release 2 |
+| 6 | One sandbox for each plugin. The plugin manager in the scheduler service never runs a plugin's code |
+| 7 | Annotations are the only way to declare settings, injection, tasks, listeners, sizes and the help of commands |
+| 8 | No Java in plugins |
 
 ## 19. What is tested
 
-Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh`, `plugins-test.sh` and `plugin-author-test.sh`. They run the real service, the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
+Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh`, `plugins-test.sh` and `plugin-author-test.sh`. They run the real service, the real sandbox (the limits of systemd are pretended), the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
 
 Not tested yet: Hyprland itself, widgets on a bar at the side, the same panel on two real screens. With a real local model (Gemma 4 E4B) only seven small plugins were tried; an online model was never tried.

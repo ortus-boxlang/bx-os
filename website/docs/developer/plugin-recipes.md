@@ -20,8 +20,8 @@ Start with [Write a plugin](plugins.md). Each recipe is complete: copy the files
 
 ```java
 class {
-	property name="web" inject="bxos:http";
-	property name="storage" inject="bxos:storage";
+	@Inject( "bxos:http" ) property name="web";
+	@Inject( "bxos:storage" ) property name="storage";
 
 	function latest() {
 		return storage.get( "temperature", "" );
@@ -39,9 +39,9 @@ class {
 `panels/Weather.bx` opens at once and asks on a queue, so nobody waits:
 
 ```java
+@Size( "small" )
 class extends="bxos.plugins.BasePanel" {
-	property name="forecast" inject="Forecast";
-	variables.size = "small";
+	@Inject( "Forecast" ) property name="forecast";
 
 	function load() {
 		enqueue( "downloads", "Forecast.refresh" );
@@ -69,29 +69,20 @@ class extends="bxos.plugins.BasePanel" {
 The queue has a name in `PluginConfig.bx`:
 
 ```java
-variables.queues = { downloads : { workers : 1 } };
+function configure() {
+	variables.queues = { downloads : { workers : 1 } };
+}
 ```
 
 ## Do something at a time
-
-`config/Scheduler.bx`:
-
-```java
-class extends="bxos.plugins.BaseScheduler" {
-
-	function configure() {
-		task( "water" ).call( "Drink.remind" ).everyHours( 2 );
-	}
-
-}
-```
 
 `models/Drink.bx`:
 
 ```java
 class {
-	property name="shell" inject="bxos:shell";
+	@Inject( "bxos:shell" ) property name="shell";
 
+	@Schedule( { everyHours : 2 } )
 	function remind() {
 		shell.notify( "Drink some water", "The last glass was two hours ago." );
 	}
@@ -103,31 +94,30 @@ Do not wait for two hours to see it:
 
 ```java
 it( "reminds you", () => {
-	runTask( "water" );
+	runTask( "Drink.remind" );
 	expect( getNotifications()[ 1 ].title ).toBe( "Drink some water" );
 } );
 ```
 
 ## Keep an access key
 
-A setting of the type `secret` is kept in the keyring of the desktop, never in a file. In `PluginConfig.bx`:
+A setting of the kind `secret` is kept in the keyring of the desktop, never in a file. In `PluginConfig.bx`:
 
 ```java
-function configure() {
-	variables.settings = {
-		city : "Miami",
-		key  : { type : "secret", label : "Access key" }
-	};
-}
+@Setting( { label : "City" } )
+property name="city" type="string" default="Miami";
+
+@Setting( { label : "Access key", kind : "secret" } )
+property name="key" type="string";
 ```
 
 A model asks for it by name:
 
 ```java
 class {
-	property name="web" inject="bxos:http";
-	property name="city" inject="bxos:setting:city";
-	property name="key" inject="bxos:setting:key";
+	@Inject( "bxos:http" ) property name="web";
+	@Inject( "bxos:setting:city" ) property name="city";
+	@Inject( "bxos:setting:key" ) property name="key";
 
 	function rain() {
 		if ( !len( key ) ) return "Add your access key first";

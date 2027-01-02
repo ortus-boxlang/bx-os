@@ -22,13 +22,12 @@ A plugin is a folder with BoxLang classes, found by folder as in ColdBox. You ne
 | Path | What it holds |
 |---|---|
 | `plugin.json` | `name`, `title`, `version`, `interfaceVersion` (1), `description`, `permissions` |
-| `PluginConfig.bx` | `extends="bxos.plugins.BasePlugin"`. `configure()` sets `variables.settings` and `variables.queues`. Also `onLoad()`, `onUnload()` |
+| `PluginConfig.bx` | `extends="bxos.plugins.BasePlugin"`. Settings are properties with `@Setting`. `configure()` sets `variables.queues`. Also `onLoad()`, `onUnload()` |
 | `widgets/Bar.bx` | On the bar. `extends="bxos.plugins.BaseWidget"` |
 | `panels/Main.bx` | Opens from a widget. `extends="bxos.plugins.BasePanel"` |
 | `models/Counter.bx` | Your services, one object each. No base class |
 | `interceptors/Usb.bx` | Answers events with functions such as `onUsbAdded( message )`. No base class |
 | `commands/Add.bx` | `bxos plugins run NAME add`. `extends="bxos.plugins.BaseCommand"`, with `run()` |
-| `config/Scheduler.bx` | Timed tasks. `extends="bxos.plugins.BaseScheduler"` |
 | `menu/menu.json`, `translations/en.json` | Menu rows, and texts by name |
 | `tests/specs/MainTest.bx` | `extends="bxos.plugins.BasePluginTest"`. Never installed on a user's computer |
 
@@ -37,9 +36,9 @@ A widget and a panel need different names. `version` is a semantic version (`1.0
 ## A view
 
 ```java
+@Size( "small" )                                    // small, medium or large
 class extends="bxos.plugins.BasePanel" {
-	property name="counter" inject="Counter";
-	variables.size = "small";                       // small, medium or large
+	@Inject( "Counter" ) property name="counter";
 
 	function load() {                               // the first state
 		return { name : "", count : counter.current() };
@@ -76,6 +75,7 @@ A function `onForecastArrived( message )` in a view, an interceptor or `PluginCo
 | `task.done`, `task.failed` | A timed task ended | `task`, and `result` or `message` |
 | `QUEUE.done`, `QUEUE.failed` | A job on a queue ended | `result` or `message`, and `data` |
 | `setting.changed` | The user changed a setting. Open views also run `load()` again | `name`, `value` |
+| of another plugin | Write `@Listen( { channel : "plugin:calendar", event : "event.added" } )` above the function | what it sends |
 | `usb.added` and others | Something happened on the computer (`bxos events` lists them) | depends on the event |
 
 So a timed task that brings new numbers stores them and calls `events.broadcast( "rates.arrived", { ... } )`. Every open view then shows them at once.
@@ -84,20 +84,22 @@ So a timed task that brings new numbers stores them and calls `events.broadcast(
 
 ```java
 class extends="bxos.plugins.BaseCommand" {           // commands/Convert.bx
-	property name="rates" inject="Rates";
+	@Inject( "Rates" ) property name="rates";
 
-	/** Shows an amount in dollars. */
+	@Description( "Shows an amount in dollars" )
+	@amount.description( "How much" )
+	@amount.range( { min : 0 } )                       // also @NAME.options( [ "a", "b" ] )
 	function run( required numeric amount, boolean short = false ) {
 		return rates.dollars( arguments.amount );
 	}
 }
 ```
 
-`bxos plugins run NAME convert 10 --short`: words fill the arguments in order, `--name=value` fills one by name, and a last `array` argument takes the rest. Return a text, a list or a struct.
+`bxos plugins run NAME convert 10 --short`: words fill the arguments in order, `--name=value` fills one by name, and a last `array` argument takes the rest. Return a text, a list or a struct. Every argument needs a type, or BoxLang misreads its annotations.
 
 ## What to inject
 
-`property name="web" inject="bxos:http";` and so on. In a class, use it by its name: `web.get( ... )`.
+`@Inject( "bxos:http" ) property name="web";` and so on. In a class, use it by its name: `web.get( ... )`.
 
 | Name | Functions |
 |---|---|
@@ -108,13 +110,21 @@ class extends="bxos.plugins.BaseCommand" {           // commands/Convert.bx
 | `bxos:shell` | `notify( title, text, important )`, `openPanel( name )`, `copy( text )`, `openLink( address )`, `run( program, arguments )`, which gives `exitCode` and `output` |
 | `bxos:translations`, `bxos:events`, `bxos:log` | `translate( name, values )`. `last( kind )`, `recent( kind )` and `broadcast( type, data )`. `info()` `warn()` `error()` |
 
-Permissions in `plugin.json`: `network:api.example.com` for each website, `run:playerctl` for each program, `read:~/Folder` and `write:~/Folder`, `java:package`. Use `bxos:http` for the internet, never `http()`. Write addresses and program names as plain text in the code, so the review can read them.
+Permissions in `plugin.json`: `network:api.example.com` for each website, `run:playerctl` for each program, `read:~/Folder` and `write:~/Folder`. The plugin runs in a sandbox: it sees only its own code and folder, and the user can refuse each permission. So use `bxos:http` for the internet, never `http()`, and `bxos:shell` for programs. Java does not work. What is not allowed throws `bxos.blocked`; the rest of the plugin must still work. Write addresses and program names as plain text in the code, so the review can read them.
 
-Settings: `{ city : "Miami", style : { type : "choice", label : "Style", choices : [ "small", "large" ], default : "small" }, key : { type : "secret", label : "Access key" } }`. Types: text, number, boolean, choice, color, file, folder, secret. A number has no limits, so check it where you use it.
+Settings are properties of `PluginConfig.bx`, with the type `string`, `numeric` or `boolean`:
 
-Timed tasks: `task( "refresh" ).call( "Forecast.refresh" ).everyMinutes( 30 ).startNow()`; also `everySeconds`, `everyHours`, `everyDayAt( "08:30" )`, `everyWeekOn( 1, "08:30" )`, `onWeekdays()`, `onWeekends()`. `call()` takes the name of a function in a model as text, never a function itself.
+```java
+@Setting( { label : "City" } ) property name="city" type="string" default="Miami";
+@Setting( { label : "Style", options : [ "small", "large" ] } ) property name="style" type="string" default="small";
+@Setting( { label : "Access key", kind : "secret" } ) property name="key" type="string";   // also color, file, folder
+```
 
-A click has 5 seconds. Slow work goes on a queue: `variables.queues = { downloads : { workers : 2 } }`, then `enqueue( "downloads", "Forecast.load" )`, and the view hears `onDownloadsDone( message )` with `message.getData().result`, or `onDownloadsFailed( message )`.
+A number has no limits, so check it where you use it.
+
+Timed tasks: `@Schedule( { everyMinutes : 30, startNow : true } )` above a function without required arguments, in a model, a handler or `PluginConfig.bx`. Use one of `everySeconds` (5 or more), `everyMinutes`, `everyHours` or `everyDayAt : "08:30"`, and optionally `on : [ "monday", "weekdays", "weekends" ]`. Its name is `Forecast.refresh`.
+
+A click has 5 seconds. Slow work goes on a queue: `variables.queues = { downloads : { workers : 3 } }` in `configure()` (1 to 4 workers, one keeps the order), then `enqueue( "downloads", "Forecast.load" )`, and the view hears `onDownloadsDone( message )` with `message.getData().result`, or `onDownloadsFailed( message )`.
 
 ## Tests
 
@@ -137,7 +147,7 @@ class extends="bxos.plugins.BasePluginTest" {
 - The rest: `runCommand( name, words, options )`, `runTask( name )`, `sendEvent( "usb.added", data )`, `getModel( Name )`.
 - Pretend: `pretendWebsite( address, answer, status )` (a `*` at the end stands for anything), `pretendNoInternet()`, `pretendProgram( name, output, exitCode )`, `setSetting( key, value )`. A website or program you do not pretend fails the test.
 - What happened: `getNotifications()` (each has `title`, `text`, `important`), `getRequests()` (`method`, `address`, `headers`, `text`), `getPrograms()` and `getOpenedPanels()` (texts).
-- Timed tasks never start by themselves in a test, also not with `startNow()`: use `runTask( name )`.
+- Timed tasks never start by themselves in a test, also not with `startNow()`: use `runTask( "Forecast.refresh" )`.
 - Each test starts the plugin again with nothing in it. The tests are TestBox: `expect( x ).toBe( y )`, `toInclude`, `toBeTrue`, `toHaveLength`.
 
 ## Mistakes to avoid
