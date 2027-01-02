@@ -26,6 +26,7 @@ local AGENT_GLYPHS = {
 local state = nil -- the last `wizard state` answer: { pages, answers, steps }
 local answers = {} -- what the person chose; sent back to `wizard state` to recompute what shows
 local secrets = {} -- typed API keys by env name, in memory only, until the page is left
+local storingKeys = false -- true while typed keys are being handed to `bxos secrets set`
 local current = 1 -- index into the visible pages
 local phase = "loading" -- loading | finish | pages | password | applying | done
 local openKey = nil -- the dropdown that is open
@@ -319,6 +320,10 @@ end
 
 -- Stores every typed key of the page in the keyring, one after the other, then calls done().
 local function storeKeys(page, done)
+	-- a second click must not move on while the first one is still storing
+	if storingKeys then
+		return
+	end
 	local pending = {}
 	for _, q in ipairs(page.questions or {}) do
 		if q.type == "secret" and q.visible ~= false and (secrets[q.env] or "") ~= "" then
@@ -328,11 +333,13 @@ local function storeKeys(page, done)
 	local function nextKey(i)
 		local q = pending[i]
 		if q == nil then
+			storingKeys = false
 			done()
 			return
 		end
 		local file = dataFile("key-" .. tostring(noctalia.nowMs()) .. ".tmp")
 		if not noctalia.writeFile(file, secrets[q.env] .. "\n") then
+			storingKeys = false
 			pageNote = "Could not hand the key over safely."
 			render()
 			return
@@ -341,6 +348,7 @@ local function storeKeys(page, done)
 		bxos.run({ "secrets", "set", q.env, "--from-file=" .. file }, function(ok, why)
 			noctalia.removeFile(file)
 			if not ok then
+				storingKeys = false
 				pageNote = "Could not save " .. q.env .. ": " .. str(why)
 				render()
 				return
@@ -349,6 +357,7 @@ local function storeKeys(page, done)
 			nextKey(i + 1)
 		end)
 	end
+	storingKeys = true
 	nextKey(1)
 end
 
@@ -842,11 +851,18 @@ local function doneBody(page)
 	return kids
 end
 
--- Boxy's settings are their own window. This one closes for it, so the answers are kept for when Setup opens again.
+-- Boxy's settings are their own window. This one closes for it, so the answers are kept for when Setup opens again. Closing forgets the
+-- typed keys, so they go to the keyring first; when that fails the window stays open and says why.
 local function customizeBoxy()
-	saveAnswers()
-	writeProgress({ phase = "pages", next = current, keep = true })
-	noctalia.togglePanel("bxos/boxy-settings:panel")
+	local page = currentPage()
+	if page == nil then
+		return
+	end
+	storeKeys(page, function()
+		saveAnswers()
+		writeProgress({ phase = "pages", next = current, keep = true })
+		noctalia.togglePanel("bxos/boxy-settings:panel")
+	end)
 end
 
 local function pageBody(page)
@@ -1072,6 +1088,7 @@ end
 
 function onOpen(_context)
 	openKey = nil
+	storingKeys = false
 	pageNote = ""
 	secrets = {}
 	steps = {}
