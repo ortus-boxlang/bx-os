@@ -1,0 +1,153 @@
+/**
+ * The cloud services a backup can go to, with what each one asks for. Only facts: nothing here opens a connection.
+ * A screen draws its fields from this list, and BackupPlaces turns the answers into a backup place.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Every service.
+	 *
+	 * @return An array of { id, label, group (browser, key or server), icon, type, site, help, more, fields: [ { id, label, hint, value, secret, optional } ] }.
+	 *   id of a field is an option of `backup data target add`, or the name of a key when secret is true or the field belongs to the key. more is true for
+	 *   the ones a screen shows after the well known ones.
+	 */
+	function all() {
+		var bucket = "A bucket is a folder in the cloud. Give the key access to that bucket only.";
+		var rows = [ browser( "drive", "Google Drive", "brand-google-drive" ), browser( "onedrive", "OneDrive", "cloud" ), browser( "dropbox", "Dropbox", "box" ), browser( "pcloud", "pCloud", "cloud", true ), browser( "box", "Box", "archive", true ) ];
+		rows.append( service( "backblaze", "Backblaze", "key", "flame", "b2", "https://secure.backblaze.com/b2_buckets.htm", bucket, [ field( "bucket", "Bucket", "my-laptop-backup" ), field( "B2_ACCOUNT_ID", "Key ID" ), field( "B2_ACCOUNT_KEY", "Application key", "", "", true ) ] ) );
+		rows.append( service( "amazon", "Amazon S3", "key", "brand-aws", "s3", "https://console.aws.amazon.com/s3/", bucket, withAmazonKeys( [ field( "bucket", "Bucket", "my-laptop-backup" ), field( "region", "Region", "us-east-1", "us-east-1" ) ] ) ) );
+		rows.append( service( "digitalocean", "DigitalOcean", "key", "droplet", "s3", "https://cloud.digitalocean.com/spaces", "DigitalOcean calls a bucket a Space.", withAmazonKeys( [ field( "bucket", "Space", "my-laptop-backup" ), field( "region", "Region", "nyc3", "nyc3" ) ] ) ) );
+		rows.append( service( "wasabi", "Wasabi", "key", "database", "s3", "https://console.wasabisys.com/", bucket, withAmazonKeys( [ field( "bucket", "Bucket", "my-laptop-backup" ), field( "region", "Region", "us-east-1", "us-east-1" ) ] ) ) );
+		rows.append( service( "azure", "Microsoft Azure", "key", "brand-azure", "azure", "https://portal.azure.com/", "Azure calls a bucket a container.", [ field( "container", "Container", "backup" ), field( "AZURE_ACCOUNT_NAME", "Storage account" ), field( "AZURE_ACCOUNT_KEY", "Key", "", "", true ) ] ) );
+		rows.append( service( "google-cloud", "Google Cloud", "key", "brand-google", "gs", "https://console.cloud.google.com/storage", "It needs the JSON file of a service account.", [ field( "bucket", "Bucket", "my-laptop-backup" ), field( "project", "Project id", "my-project" ), field( "credentials", "JSON key file", "/home/me/key.json" ) ] ) );
+		rows.append( service( "ssh", "SSH server", "server", "server-2", "sftp", "", "It uses your SSH key, so connect to the server once in a terminal first.", [ field( "host", "Server", "backup.example.com" ), field( "user", "User name" ), field( "path", "Folder on the server", "backups/laptop", "bxos-backup" ), field( "port", "Port", "22", "", false, true ) ] ) );
+		rows.append( service( "s3", "S3 server", "server", "world", "s3", "", "For MinIO and every other service that speaks S3.", withAmazonKeys( [ field( "endpoint", "Address", "https://storage.example.com" ), field( "bucket", "Bucket", "my-laptop-backup" ), field( "region", "Region", "", "", false, true ) ] ) ) );
+		return rows;
+	}
+
+	/**
+	 * One service.
+	 *
+	 * @param id Its id.
+	 *
+	 * @return The row of all(). Throws BxOS.Usage when it is not known.
+	 */
+	function byId( id ) {
+		var ids = [];
+		for ( var row in all() ) {
+			if ( row.id == arguments.id )
+				return row;
+			ids.append( row.id );
+		}
+		usageError( "SERVICE is " & ids.toList( ", " ) );
+	}
+
+	/**
+	 * The options of `backup data target add` for a service.
+	 *
+	 * @param service A row of all().
+	 * @param given What the user filled in, by the id of the field.
+	 *
+	 * @return The options without the keys. Throws BxOS.Usage when a field is empty.
+	 */
+	function options( service, given ) {
+		var found = { "type": arguments.service.type };
+		var missed = [];
+		for ( var one in arguments.service.fields ) {
+			if ( isKey( one.id ) )
+				continue;
+			var text = trim( arguments.given[ one.id ] ?: "" );
+			if ( len( text ) )
+				found[ one.id ] = text;
+			else if ( !one.optional )
+				missed.append( "--" & one.id );
+		}
+		if ( missed.len() )
+			usageError( arguments.service.label & " needs " & missed.toList( ", " ) );
+		var region = found.region ?: "";
+		if ( len( region ) && !reFind( "^[a-z0-9-]{2,40}$", region ) )
+			usageError( "--region is a short name such as us-east-1" );
+		if ( arguments.service.id == "digitalocean" )
+			found.endpoint = "https://" & region & ".digitaloceanspaces.com";
+		if ( arguments.service.id == "wasabi" )
+			found.endpoint = "https://s3." & region & ".wasabisys.com";
+		// a folder of its own, so the bucket can hold other things too
+		if ( arguments.service.group == "key" || arguments.service.id == "s3" )
+			found.path = "bxos-backup";
+		return found;
+	}
+
+	/**
+	 * Tells whether a field goes to the keyring and not into the settings.
+	 *
+	 * @param id The id of the field.
+	 *
+	 * @return True for the name or the secret of a key.
+	 */
+	function isKey( id ) {
+		return compare( arguments.id, uCase( arguments.id ) ) == 0;
+	}
+
+	/**
+	 * A service you sign in to with the browser.
+	 *
+	 * @param id The name rclone has for it.
+	 * @param label Its name for people.
+	 * @param icon The icon.
+	 * @param more True to show it after the well known ones.
+	 *
+	 * @return The row.
+	 */
+	private function browser( id, label, icon, more = false ) {
+		var row = service( arguments.id, arguments.label, "browser", arguments.icon, "rclone", "", "", [] );
+		row.more = arguments.more;
+		return row;
+	}
+
+	/**
+	 * A row of the list.
+	 *
+	 * @param id The id.
+	 * @param label Its name for people.
+	 * @param group browser, key or server.
+	 * @param icon The icon.
+	 * @param type The type of backup target (see BackupData).
+	 * @param site Where you make the bucket and the key; empty when there is no such page.
+	 * @param help One sentence of help.
+	 * @param fields What it asks for.
+	 *
+	 * @return The row.
+	 */
+	private function service( id, label, group, icon, type, site, help, fields ) {
+		return { "id": arguments.id, "label": arguments.label, "group": arguments.group, "icon": arguments.icon, "type": arguments.type, "site": arguments.site, "help": arguments.help, "more": false, "fields": arguments.fields };
+	}
+
+	/**
+	 * A field.
+	 *
+	 * @param id An option of `backup data target add`, or the name of a key in capitals.
+	 * @param label Its name for people.
+	 * @param hint An example.
+	 * @param value What it is filled in with at first.
+	 * @param secret True to hide what is typed.
+	 * @param optional True when it may stay empty.
+	 *
+	 * @return The field.
+	 */
+	private function field( id, label, hint = "", value = "", secret = false, optional = false ) {
+		return { "id": arguments.id, "label": arguments.label, "hint": arguments.hint, "value": arguments.value, "secret": arguments.secret, "optional": arguments.optional };
+	}
+
+	/**
+	 * Adds the two fields of a key for Amazon and the services that work like it.
+	 *
+	 * @param fields The fields before them.
+	 *
+	 * @return All the fields.
+	 */
+	private function withAmazonKeys( fields ) {
+		arguments.fields.append( field( "AWS_ACCESS_KEY_ID", "Access key" ) );
+		arguments.fields.append( field( "AWS_SECRET_ACCESS_KEY", "Secret key", "", "", true ) );
+		return arguments.fields;
+	}
+}

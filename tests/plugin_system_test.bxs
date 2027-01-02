@@ -82,7 +82,7 @@ for ( line in listToArray( manifest, char( 10 ) ) ) {
 		}
 	}
 }
-testkit.check( "every entry script of the manifest exists (" & entries & ")", ok && entries == 3 );
+testkit.check( "every entry script of the manifest exists (" & entries & ")", ok && entries == 4 );
 testkit.check( "a bar widget and an attached panel that opens near the clicked widget", find( "id = ""bar""", manifest ) > 0 && find( "id = ""panel""", manifest ) > 0 && find( "placement = ""attached""", manifest ) > 0 && find( "position = ""auto""", manifest ) > 0 && find( "open_near_click = true", manifest ) > 0 );
 testkit.check( "bxos.luau is the shared helper, byte for byte", compare( textOf( "system/bxos.luau" ), textOf( "agents/bxos.luau" ) ) == 0 );
 tr = jsonDeserialize( textOf( "system/translations/en.json" ) );
@@ -114,12 +114,18 @@ testkit.check( "no em dash in any file", ok );
 // ---- what it runs ----
 bar = textOf( "system/bar.luau" );
 pn = textOf( "system/panel.luau" );
+// the Backups tab and its window are in files of their own
+bk = textOf( "system/backups.luau" );
+pc = textOf( "system/backupplaces.luau" );
+fo = textOf( "system/backupfolders.luau" );
+pt = textOf( "system/backupparts.luau" );
+tm = textOf( "system/timemachine.luau" );
 testkit.check( "bar: the glyph in a palette role, the count hidden at 0, the panel toggled, the count shared by noctalia.state", find( "refresh", bar ) > 0 && find( "color = reboot and ""tertiary"" or nil", bar ) > 0 && find( "count > 0", bar ) > 0 && find( "togglePanel(""bxos/system:panel"")", bar ) > 0 && find( "noctalia.state.watch(""updates""", bar ) > 0 );
 testkit.check( "bar: 10 minutes in the background", find( "REFRESH_MS = 600000", bar ) > 0 && find( "setUpdateInterval(REFRESH_MS)", bar ) > 0 );
 testkit.check( "panel: 60 seconds while open", find( "REFRESH_MS = 60000", pn ) > 0 && find( "setWantsSecondTicks(true)", pn ) > 0 );
 // the commands, as the words the Luau passes: each must be a variant of its command in the registry
 usage = new bxos.models.help.CommandSpec();
-for ( c in [ [ """system"", ""updates"", ""--json""", "system updates" ], [ """update"", ""all"", ""--yes""", "update all" ], [ """update"", ""apply"", ""--yes""", "update apply" ], [ """update"", ""rollback"", ""--yes""", "update rollback" ], [ """update"", ""check"", ""--json""", "update check" ], [ """backup"", ""status"", ""--json""", "backup status" ], [ "{ ""timemachine"" }", "timemachine" ] ] ) {
+for ( c in [ [ """system"", ""updates"", ""--json""", "system updates" ], [ """update"", ""all"", ""--yes""", "update all" ], [ """update"", ""apply"", ""--yes""", "update apply" ], [ """update"", ""rollback"", ""--yes""", "update rollback" ], [ """update"", ""check"", ""--json""", "update check" ] ] ) {
 	testkit.check( "the panel runs " & c[ 1 ] & " and the CLI has `" & c[ 2 ] & "`", ( find( c[ 1 ], pn ) > 0 || find( c[ 1 ], bar ) > 0 ) && find( "Usage: bxos", usage.usage( c[ 2 ] ) ) > 0 && find( c[ 2 ], usage.usage( c[ 2 ] ) ) > 0 );
 }
 testkit.check( "bar: reads system updates --json", find( """system"", ""updates"", ""--json""", bar ) > 0 );
@@ -128,10 +134,27 @@ testkit.check( "Update all also shows when only BxOS is new", find( "if total ==
 testkit.check( "the BxOS card: Update BxOS runs update apply, Roll back runs update rollback, each only when the check says so", find( "inTerminal({ bx({ ""update"", ""apply"", ""--yes"" }) })", pn ) > 0 && find( "inTerminal({ bx({ ""update"", ""rollback"", ""--yes"" }) })", pn ) > 0 && find( "bu.update_available == true", pn ) > 0 && find( "bu.rollback_available == true", pn ) > 0 );
 testkit.check( "the BxOS check reads exit 10 itself (its ok is false) and refreshes every 10 minutes", find( "{ bxos.command(), ""update"", ""check"", ""--json"" }", pn ) > 0 && find( "BU_REFRESH_MS = 600000", pn ) > 0 );
 testkit.check( "the bar's updates button and Security's Update now run update all", find( " update all --yes", textOf( "connect/bar_upd.luau" ) ) > 0 && find( "S.terminal({ ""update"", ""all"", ""--yes"" })", textOf( "security/p_access.luau" ) ) > 0 );
-testkit.check( "Back up now runs each row's own action in a terminal; Time Machine runs in a terminal too", find( "bx(action)", pn ) > 0 && find( "inTerminal({ bx({ ""timemachine"" }) })", pn ) > 0 );
+// ---- the Backups tab and BxTimeMachine ----
+backupScreens = bk & pc & fo & tm;
+for ( c in [ "status", "machine now", "machine schedule", "machine compare", "machine restore", "progress", "stop", "cleanup", "check", "repair", "data places", "data connect", "data sign-in", "data folders", "data files", "data bring-back", "config restore", "timeline" ] ) {
+	words = """backup""";
+	for ( word in listToArray( c, " " ) )
+		words &= ", """ & word & """";
+	testkit.check( "the backup screens run backup " & c & " and the CLI has it", find( words, backupScreens ) > 0 && find( "Usage: bxos", usage.usage( "backup " & c ) ) > 0 );
+}
+testkit.check( "the folders page adds and removes what is always skipped", find( """backup"", ""data"", ""exclude"", action", fo ) > 0 );
+testkit.check( "the Backups tab: in the tab row with a sign when a backup needs attention", find( "{ ""backups"", ""Backups"", badge", pn ) > 0 && find( "backups.warnings() > 0", pn ) > 0 && find( "backups.body(sections)", pn ) > 0 );
+testkit.check( "BxTimeMachine reads a backup from the place it is in", len( tm ) - len( replace( tm, "placeOf(", "", "all" ) ) == 5 * len( "placeOf(" ) && find( "other.target == one.target", tm ) > 0 );
+testkit.check( "BxTimeMachine is a window of its own, and the Backups tab opens it", find( "id = ""timemachine""", manifest ) > 0 && find( "bxos/system:timemachine", bk ) > 0 );
+testkit.check( "a save from the panel goes on in the background and says so when it fails", find( """machine"", ""now"", ""--background"", ""--notify"", ""--yes""", bk ) > 0 && find( """--background"", ""--notify"", ""--yes""", pc ) > 0 );
+testkit.check( "passphrases and keys go through a file in the private folder, never as an argument", find( "parts.secretFile(", bk ) > 0 && find( "parts.secretFile(", pc ) > 0 && find( "--passphrase=", backupScreens ) == 0 && find( "--secret=", backupScreens ) == 0 );
+testkit.check( "long work does not end with the panel", find( "setsid", pt ) > 0 && find( "parts.work(""going-back""", tm ) > 0 && find( "parts.collect(""going-back""", tm ) > 0 );
+testkit.check( "going back leaves out what needs the administrator, and a terminal does that", find( "WITHOUT_ADMINISTRATOR = ""settings,themes,wallpapers,keys,extras,plugins,ai,services""", tm ) > 0 && find( "only == ""apps"" or only == ""system""", tm ) > 0 );
+testkit.check( "files that come back keep yours unless you choose otherwise", find( "local existing = ""both""", tm ) > 0 && find( """--existing="" .. existing", tm ) > 0 );
+testkit.check( "the backup screens use the shared switches, which hand over a real true or false", find( "ui.toggle(", backupScreens ) == 0 );
 testkit.check( "the terminal command quotes the executable and every word, and waits for Enter", find( "local function shq", pn ) > 0 && find( "shq(bxos.command())", pn ) > 0 && find( "read -r _", pn ) > 0 );
 testkit.check( "a missing checkupdates offers to install pacman-contrib", find( "pacman-contrib", pn ) > 0 && find( "sudo pacman -S pacman-contrib", pn ) > 0 );
-testkit.check( "the panel has the Updates and Backups tabs, the restart banner and the three health glyphs", find( "{ ""updates"", updatesLabel", pn ) > 0 && find( "{ ""backups"", ""Backups""", pn ) > 0 && find( "refresh-alert", pn ) > 0 && find( "circle-check", pn ) > 0 && find( "alert-triangle", pn ) > 0 && find( "circle-dashed", pn ) > 0 );
+testkit.check( "the panel has the Updates and Backups tabs, the restart banner and the three health glyphs", find( "{ ""updates"", updatesLabel", pn ) > 0 && find( "{ ""backups"", ""Backups""", pn ) > 0 && find( "refresh-alert", pn ) > 0 && find( "circle-check", bk ) > 0 && find( "alert-triangle", bk ) > 0 && find( "circle-dashed", bk ) > 0 );
 testkit.check( "the panel shows the snapshot-first note", find( "snapshot is taken first", pn ) > 0 );
 // ---- the Plugins tab (plugins.luau) ----
 pl = textOf( "system/plugins.luau" );
@@ -167,7 +190,7 @@ bs = fileRead( expandPath( "../src/bxos/models/backup/BackupStatus.bx" ) );
 for ( fld in [ "total", "repo_count", "aur_count", "packages", "needs_reboot", "reboot_stale", "reboot_reasons", "last_update_ago", "aur_error", "snapshot_tool" ] ) {
 	testkit.check( "system updates provides " & fld & ", which the panel reads", find( fld, su ) > 0 && find( fld, pn & bar ) > 0 );
 }
-for ( fld in [ "rows", "warn_count", "label", "kind", "health", "last_ago", "next", "size_text", "note", "action" ] ) {
-	testkit.check( "backup status provides " & fld & ", which the panel reads", find( fld, bs ) > 0 && find( fld, pn ) > 0 );
+for ( fld in [ "rows", "warn_count", "kind", "health", "last_ago", "next", "note", "repair", "cause", "check" ] ) {
+	testkit.check( "backup status provides " & fld & ", which the panel reads", find( fld, bs ) > 0 && find( fld, bk ) > 0 );
 }
 testkit.done( "all passed" );

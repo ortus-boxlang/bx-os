@@ -133,21 +133,30 @@ class extends="bxos.core.BaseModel" {
 	 * Tries to open a place.
 	 *
 	 * @param environment The answer of environment().
+	 * @param label The name of the place for people, used in the reason.
+	 * @param isTrying True when someone waits for the answer: then it gives up quickly.
 	 *
-	 * @return { state, why }: open, locked (another password), empty (nothing there yet) or unreachable.
+	 * @return { state, why, cause }: state is open, locked (another password), empty (nothing there yet) or unreachable; cause is the one of BackupReason.
 	 */
-	function look( environment ) {
+	function look( environment, label = "the place", isTrying = false ) {
 		if ( !len( arguments.environment.RESTIC_PASSWORD ) )
-			return { state: "locked", why: "no password is stored for it" };
-		var run = variables.data.restic( arguments.environment, [ "cat", "config" ], 120 );
+			return { state: "locked", why: "no password is stored for it", cause: "" };
+		var run = arguments.isTrying ? variables.data.tryRestic( arguments.environment, [ "cat", "config" ] ) : variables.data.restic( arguments.environment, [ "cat", "config" ], 120 );
 		if ( run.exitCode == 0 )
-			return { state: "open", why: "" };
+			return { state: "open", why: "", cause: "" };
 		var text = trim( run.output & "" );
 		if ( run.exitCode == 12 || findNoCase( "wrong password", text ) )
-			return { state: "locked", why: "another password opens it" };
-		if ( run.exitCode == 10 || findNoCase( "Is there a repository at", text ) || findNoCase( "repository does not exist", text ) )
-			return { state: "empty", why: listFirst( text, char( 10 ) ) };
-		return { state: "unreachable", why: variables.proc.why( run ) };
+			return { state: "locked", why: "another password opens it", cause: "" };
+		// this question follows every error, also a refused key, so it says nothing. The address after it can hold any word
+		var question = findNoCase( "Is there a repository at", text );
+		if ( question > 1 )
+			text = trim( left( text, question - 1 ) );
+		var reason = new bxos.models.backup.BackupReason().explain( text, arguments.label );
+		if ( len( reason.cause ) )
+			return { state: "unreachable", why: reason.text, cause: reason.cause };
+		if ( run.exitCode == 10 || findNoCase( "does not exist", text ) || findNoCase( "no such file", text ) || findNoCase( "not found", text ) )
+			return { state: "empty", why: listFirst( text, char( 10 ) ), cause: "" };
+		return { state: "unreachable", why: new bxos.util.Text().tail( text ), cause: "" };
 	}
 
 	/**
@@ -229,7 +238,7 @@ class extends="bxos.core.BaseModel" {
 		var rows = [];
 		for ( var one in readList( run ) ) {
 			var time = left( one.time ?: "", 19 );
-			var row = { "id": left( one.id, 8 ), "time": time, "epoch": clock.epoch( time ), "computer": one.hostname ?: "", "paths": one.paths ?: [], "tags": one.tags ?: [], "notes": "" };
+			var row = { "id": left( one.id, 8 ), "time": time, "epoch": clock.epoch( one.time ?: "" ), "computer": one.hostname ?: "", "paths": one.paths ?: [], "tags": one.tags ?: [], "notes": "" };
 			for ( var path in row.paths )
 				if ( listLast( path, "/" ) == notesName )
 					row.notes = path;

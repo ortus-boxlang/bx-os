@@ -1,0 +1,254 @@
+/**
+ * The places a backup can go to, and connecting a new one in the cloud: the logic of `bxos backup data places` and `connect`.
+ * A new place is tried first, and only kept when it works: a wrong key never ends up in your keyring.
+ * Works with CloudServices (what each service asks for), BackupData (the places and their keys), MachinePlace (opening one) and CloudSignIn.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.opener = new bxos.models.backup.MachinePlace( arguments.runner );
+		variables.services = new bxos.models.backup.CloudServices();
+		variables.formatter = new bxos.util.Fmt();
+		return this;
+	}
+
+	/**
+	 * What can be chosen, for `backup data places`. Nothing is read over the network.
+	 *
+	 * @return The result, with { places: [ { name, label, icon, type, service, where, fields } ], disks: [ { path, label, free, free_text } ], services, restic, rclone,
+	 *   runtime }: runtime is the private folder where a screen writes a file with keys.
+	 */
+	function list() {
+		var settings = variables.data.readAll();
+		var names = structKeyArray( settings.targets );
+		arraySort( names, "text" );
+		var rows = [];
+		var lines = [];
+		for ( var name in names ) {
+			var target = settings.targets[ name ];
+			var about = look( name, target );
+			rows.append( about );
+			lines.append( name & "   " & about.label & "   " & about.where );
+		}
+		var disks = mounted( settings );
+		for ( var disk in disks )
+			lines.append( disk.path & "   a disk, " & disk.free_text & " free" );
+		if ( !lines.len() )
+			lines.append( "No place is set up yet, and no disk is connected." );
+		lines.append(
+			"In the cloud: bxos backup data connect SERVICE, or sign-in SERVICE. SERVICE is " & variables.services.all().map( function( one ) {
+				return one.id;
+			} ).toList( ", " )
+		);
+		return say( "ok", { "places": rows, "disks": disks, "services": variables.services.all(), "restic": variables.proc.has( "restic" ), "rclone": variables.proc.has( "rclone" ), "runtime": privateFolder() }, lines );
+	}
+
+	/**
+	 * The folder in memory that only you can read, where a screen writes a file with a key or a passphrase for the next command.
+	 *
+	 * @return The path, made when it was not there; empty when it cannot be private.
+	 */
+	private function privateFolder() {
+		var folder = variables.environ.runtime();
+		return variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1"" && [ -O ""$1"" ] && [ ! -L ""$1"" ] && chmod 700 ""$1""", "sh", folder ], 10 ).exitCode == 0 ? folder : "";
+	}
+
+	/**
+	 * A place for people.
+	 *
+	 * @param name Its name.
+	 * @param target The target (see BackupData).
+	 *
+	 * @return { name, label, icon, type, service, where, fields }: fields is what was filled in for a service, without the keys.
+	 */
+	function look( name, target ) {
+		var type = arguments.target.type;
+		var label = arguments.name;
+		var icon = "server";
+		var id = arguments.target.service ?: "";
+		if ( type == "nas" )
+			label = "NAS " & arguments.target.nas;
+		if ( type == "local" ) {
+			icon = "usb";
+			var folder = getDirectoryFromPath( arguments.target.path );
+			label = listLast( folder, "/" );
+			if ( !len( label ) )
+				label = arguments.name;
+		}
+		if ( arrayFind( [ "s3", "b2", "azure", "gs", "rclone" ], type ) )
+			icon = "cloud";
+		for ( var service in variables.services.all() )
+			if ( service.id == id ) {
+				icon = service.icon;
+				label = service.label;
+			}
+		var fields = {};
+		for ( var key in structKeyArray( arguments.target ) )
+			if ( !arrayFind( [ "type", "service" ], key ) )
+				fields[ key ] = arguments.target[ key ];
+		return { "name": arguments.name, "label": label, "icon": icon, "type": type, "service": id, "where": variables.data.repositoryOf( arguments.name, arguments.target ), "fields": fields };
+	}
+
+	/**
+	 * The disks that are connected and not a place yet.
+	 *
+	 * @param settings The settings (see BackupData.readAll).
+	 *
+	 * @return An array of { path, label, free, free_text }.
+	 */
+	private function mounted( settings ) {
+		var used = {};
+		for ( var name in structKeyArray( arguments.settings.targets ) )
+			if ( arguments.settings.targets[ name ].type == "local" )
+				used[ reReplace( arguments.settings.targets[ name ].path, "/bxos-backup$", "" ) ] = true;
+		var found = [];
+		var run = variables.proc.exec( [ "findmnt", "-rnb", "-o", "TARGET,AVAIL", "-t", "nosquashfs,notmpfs,nooverlay,nofuse.portal" ], 10 );
+		for ( var line in listToArray( run.output & "", char( 10 ) ) ) {
+			// findmnt writes a space in a name as \x20
+			var path = replace( listFirst( line, " " ), "\x20", " ", "all" );
+			if ( !reFind( "^(/run/media/|/media/|/mnt/)", path ) || find( "\x", path ) || structKeyExists( used, path ) )
+				continue;
+			var free = val( listLast( line, " " ) );
+			found.append( { "path": path, "label": listLast( path, "/" ), "free": free, "free_text": variables.formatter.bytes( free ) } );
+		}
+		return found;
+	}
+
+	/**
+	 * Connects a service with a key, for `backup data connect`. It is tried first, and only kept when it works.
+	 *
+	 * @param id The id of the service.
+	 * @param name The name of the place (default: the id of the service). An existing one gets the new key.
+	 * @param given What was filled in, by the id of the field.
+	 * @param keysFile A file with KEY=VALUE lines. One in BxOS's runtime folder is deleted at once.
+	 * @param dry True to only try it.
+	 *
+	 * @return The result, with { name, service, where, has_backups }.
+	 */
+	function connect( id, name, given, keysFile, dry ) {
+		var missing = variables.data.needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		var service = variables.services.byId( arguments.id );
+		if ( service.group == "browser" )
+			return fail( "usage", service.label & " needs your browser: bxos backup data sign-in " & service.id & " --yes" );
+		var settings = variables.data.readAll();
+		var called = len( arguments.name ) ? arguments.name : service.id;
+		if ( !new bxos.util.Names().valid( "slug", called ) )
+			usageError( "--name is lower case letters, digits and dashes, starting with a letter" );
+		var known = settings.targets[ called ] ?: {};
+		if ( !structIsEmpty( known ) && ( known.service ?: "" ) != service.id )
+			return fail( "precondition", "there is another place called " & called & ". Choose another --name" );
+		for ( var field in structKeyArray( known ) )
+			if ( !len( arguments.given[ field ] ?: "" ) )
+				arguments.given[ field ] = known[ field ];
+		var keys = readKeys( service, called, arguments.keysFile );
+		var options = variables.services.options( service, arguments.given );
+		var checked = variables.data.targetAdd( called, options, true, true );
+		if ( checked.call != "say" )
+			return checked;
+		var target = duplicate( options );
+		target.service = service.id;
+		var tried = attempt( service.label, called, target, keys );
+		if ( len( tried.why ) )
+			return say( "failed", { "error": tried.why, "cause": tried.cause, "name": called, "service": service.id }, [ "error: " & tried.why ] );
+		var facts = { "name": called, "service": service.id, "where": variables.data.repositoryOf( called, target ), "has_backups": tried.hasBackups };
+		var line = service.label & " works." & ( tried.hasBackups ? " It has backups already: use the passphrase you chose for them." : "" );
+		if ( arguments.dry )
+			return say( "ok", facts, [ line ], true );
+		for ( var key in structKeyArray( keys ) ) {
+			var stored = variables.data.secrets().store( variables.data.secretFor( called, key ), keys[ key ] );
+			if ( len( stored ) )
+				return fail( "failed", "could not keep the key in your keyring: " & stored );
+		}
+		keep( called, target );
+		return say( "ok", facts, [ line, "Save this machine there: bxos backup machine setup --place=" & called & " --yes" ] );
+	}
+
+	/**
+	 * Writes a place into the settings.
+	 *
+	 * @param name Its name.
+	 * @param target The target.
+	 *
+	 * @return Nothing.
+	 */
+	function keep( name, target ) {
+		var settings = variables.data.readAll();
+		settings.targets[ arguments.name ] = arguments.target;
+		if ( !len( settings.data.default ) )
+			settings.data.default = arguments.name;
+		variables.data.writeAll( settings );
+	}
+
+	/**
+	 * Tries whether a place opens.
+	 *
+	 * @param label The service for people.
+	 * @param name The name of the place.
+	 * @param target The target.
+	 * @param keys The keys, by their name; empty for none.
+	 *
+	 * @return { why, cause, hasBackups }: why is empty when it works.
+	 */
+	function attempt( label, name, target, keys = {} ) {
+		var environment = variables.data.envFor( arguments.name, arguments.target );
+		for ( var key in structKeyArray( arguments.keys ) )
+			environment[ key ] = arguments.keys[ key ];
+		// the question is whether the service lets us in, and a place that has backups says that the password is wrong
+		environment.RESTIC_PASSWORD = "only to knock on the door";
+		var seen = variables.opener.look( environment, arguments.label, true );
+		if ( seen.state == "unreachable" )
+			return { why: seen.why, cause: seen.cause, hasBackups: false };
+		return { why: "", cause: "", hasBackups: seen.state != "empty" };
+	}
+
+	/**
+	 * Reads the keys of a service: from the file, else from the keyring when the place is known, else typed hidden.
+	 *
+	 * @param service The service.
+	 * @param name The name of the place.
+	 * @param file The file, or an empty string.
+	 *
+	 * @return The keys by their name. Throws BxOS.Usage when one is missing.
+	 */
+	private function readKeys( service, name, file ) {
+		var text = "";
+		if ( len( arguments.file ) ) {
+			if ( !fileExists( arguments.file ) )
+				preconditionError( "there is no file " & arguments.file );
+			text = fileRead( arguments.file );
+			var runtime = variables.environ.runtime() & "/";
+			if ( left( arguments.file, len( runtime ) ) == runtime && !find( "..", arguments.file ) )
+				fileDelete( arguments.file );
+		}
+		var given = {};
+		for ( var pair in new bxos.util.Props().pairs( text ) )
+			given[ pair.key ] = pair.value;
+		var secrets = variables.data.secrets();
+		var found = {};
+		for ( var field in arguments.service.fields ) {
+			if ( !variables.services.isKey( field.id ) )
+				continue;
+			var value = trim( given[ field.id ] ?: "" );
+			if ( !len( value ) )
+				value = secrets.fetch( variables.data.secretFor( arguments.name, field.id ) );
+			if ( !len( value ) && !len( arguments.file ) )
+				value = trim( secrets.ask( field.label & ": " ) );
+			if ( !len( value ) )
+				usageError( arguments.service.label & " needs the " & field.label );
+			found[ field.id ] = value;
+		}
+		return found;
+	}
+}

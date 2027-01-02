@@ -10,7 +10,7 @@ class extends="bxos.core.BaseCommand" {
 	 * @return The command description (see bxos.core.CommandSchema).
 	 */
 	function describe() {
-		return { summary: "Saves this machine and your files now, or the machine into one file.", mutates: true, arguments: [], flags: [ { name: "to", type: "value", desc: "A new file to save the machine into, instead of the place" }, { name: "passphrase-file", type: "value", desc: "File whose first line is the passphrase (default: it asks)" }, { name: "scheduled", type: "any", desc: "Marks a scheduled run: it saves only when the last save is too old" } ], examples: [ "bxos backup machine now --yes", "bxos backup machine now --to=~/my-machine.bxos --yes" ] };
+		return { summary: "Saves this machine and your files now, or the machine into one file.", mutates: true, arguments: [], flags: [ { name: "to", type: "value", desc: "A new file to save the machine into, instead of the place" }, { name: "passphrase-file", type: "value", desc: "File whose first line is the passphrase (default: it asks)" }, { name: "scheduled", type: "any", desc: "Marks a scheduled run: it saves only when the last save is too old" }, { name: "background", type: "bool", desc: "Start it and come back at once (see bxos backup progress)" }, { name: "notify", type: "bool", desc: "Send a notification when it fails" } ], examples: [ "bxos backup machine now --yes", "bxos backup machine now --to=~/my-machine.bxos --yes" ] };
 	}
 
 	/**
@@ -21,6 +21,18 @@ class extends="bxos.core.BaseCommand" {
 	 * @return The exit code.
 	 */
 	function run( input ) {
-		return show( new bxos.models.backup.BackupMachine().saveNow( input.option( "to" ), input.option( "passphrase-file" ), input.isYes(), input.isDryRun(), input.hasOption( "scheduled" ) ), input );
+		if ( input.flag( "background" ) && input.isYes() && !input.isDryRun() ) {
+			// nobody can type a passphrase there
+			if ( len( input.option( "to" ) ) && !len( input.option( "passphrase-file" ) ) )
+				throw( type = "BxOS.Usage", message = "--to with --background needs --passphrase-file" );
+			var words = [ "backup", "machine", "now", "--notify" ];
+			for ( var name in [ "to", "passphrase-file" ] )
+				if ( len( input.option( name ) ) )
+					words.append( "--" & name & "=" & input.option( name ) );
+			if ( input.hasOption( "scheduled" ) )
+				words.append( "--scheduled" );
+			return show( new bxos.models.backup.BackupProgress().startInBackground( words ), input );
+		}
+		return show( new bxos.models.backup.BackupMachine().saveNow( input.option( "to" ), input.option( "passphrase-file" ), input.isYes(), input.isDryRun(), input.hasOption( "scheduled" ), input.flag( "notify" ) ), input );
 	}
 }

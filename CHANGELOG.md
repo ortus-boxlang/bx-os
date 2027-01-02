@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Backups in the System panel**: set up, choose folders, see how far a save is, stop it, change how long old backups stay, run checks and repair, without a terminal. A save that failed says why and has the button to fix it.
+- **Cloud backups with a few clicks**: sign in with your browser (Google Drive, OneDrive, Dropbox, pCloud, Box) or paste a key (Backblaze, Amazon S3, DigitalOcean, Wasabi, Microsoft Azure, Google Cloud, your own SSH or S3 server). A key is tried before it is kept. In a terminal: `bxos backup data places`, `connect` and `sign-in`.
+- **BxTimeMachine window**: every backup on a line of time. See what changed, look inside a day, go back to it, undo that, and bring single files back. In a terminal: `bxos backup machine compare` and `bxos backup data bring-back`.
+- **Progress of a save**: `bxos backup progress` and `bxos backup stop`.
 - **Backups look after themselves**: old backups are deleted after a save that worked (`bxos backup cleanup`, with choices from *less space* to *keep everything*). Every backup is opened after the save, the place is checked every week, and every month part of the data is read and a few files are restored for practice (`bxos backup check`). `bxos backup repair` shows what can be saved of a damaged backup, and repairs it.
 - **More in the machine backup**: Wi-Fi and VPN connections with their passwords, NAS folders, firewall, login screen, time zone and language, background services, fonts, icons, your own scripts, and the lists of VS Code extensions, Java and Node versions.
 - **Boxy and AI in the machine backup**: `bxos backup machine` now saves your agents and what they remember, Boxy's settings, speech to text and the list of your AI models. A restore sets Boxy and the local AI up again and starts what was on. Models are downloaded again only when you choose them with `--models`, and the plan shows their size.
@@ -26,3 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Backups**: a backup that failed now says why. restic writes its reason to the error output, which was not read.
 - **Channels**: the bleeding-edge channel is now `snapshot` (it was `beta`) everywhere: `bxos update channel`, the installer's `--channel` and `--source`, the S3 folder `bxos/snapshot/`, and the `latest.json` key of the Try images and the ISO. `beta` is no longer accepted. The Mac package is `bxos-mac-VERSION.zip`.
+
+### Fixed
+- **Backups**: the ages of backups were wrong outside the time zone UTC.
+- **Backups**: a save with a key that the cloud refuses waited for many minutes. It now says so in seconds.
+- **Backups**: the plan of `bxos backup repair` said that nothing was lost when files were.
+- **Backups**: on a system without `cmp`, every file counted as changed when files came back.

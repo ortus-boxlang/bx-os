@@ -1,0 +1,485 @@
+/**
+ * What changed in your machine between two saves, or since a save: the logic of `bxos backup machine compare`.
+ * It reads the lists in the saves (apps, plugins, services) and compares the files. Passwords and keys are only counted, never shown.
+ * Works with BackupMachine and MachinePlace (reading a save), MachineGroups (the groups of settings) and MachineRestore, which brings a group back.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.places = new bxos.models.backup.MachinePlace( arguments.runner );
+		variables.parts = new bxos.models.backup.MachineParts();
+		variables.groups = new bxos.models.backup.MachineGroups();
+		return this;
+	}
+
+	/**
+	 * Compares a save with another one, or with how things are now.
+	 *
+	 * @param id The id of the save.
+	 * @param other The id of a later save, or now.
+	 * @param from Where it is: a target name, a folder, a file, or an empty string for the place in the settings.
+	 * @param passphraseFile A file with the passphrase, for a place this computer has no password of.
+	 *
+	 * @return The result, with { id, time, epoch, computer, with, groups: [ { id, label, has, changes: [ text ], only } ] }: has says what is in the save, changes
+	 *   what is different later, only is the word for `backup machine restore --only=`.
+	 */
+	function compare( id, other = "now", from = "", passphraseFile = "" ) {
+		var missing = variables.data.needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		var machine = new bxos.models.backup.BackupMachine( variables.runner );
+		var opened = machine.open( arguments.from, arguments.passphraseFile );
+		try {
+			var rows = variables.places.snapshots( opened.environment );
+			var row = variables.places.choose( rows, arguments.id );
+			var before = variables.places.about( opened.environment, row );
+			var isNow = arguments.other == "now";
+			var later = isNow ? {} : variables.places.choose( rows, arguments.other );
+			var after = isNow ? here( before.parts ?: [] ) : variables.places.about( opened.environment, later );
+			var prefixes = prefixes( before, after );
+			var files = isNow ? changedSince( opened.environment, row, before, prefixes ) : changedBetween( opened.environment, row, later, before.home );
+			var groups = [];
+			for ( var group in variables.groups.all() )
+				groups.append( { "id": group.id, "label": group.label, "only": group.id, "has": "", "changes": [] } );
+			groups.append( { "id": "settings", "label": "Other settings", "only": "settings", "has": "", "changes": [] } );
+			for ( var part in variables.parts.all() )
+				if ( part.id != "settings" )
+					groups.append( { "id": part.id, "label": part.label, "only": part.id, "has": "", "changes": [] } );
+			groups = groups.filter( function( entry ) {
+				return arrayFind( before.parts ?: [], entry.id ) || variables.groups.split( entry.id ).groups.len();
+			} );
+			var lines = [];
+			for ( var group in groups ) {
+				group.has = amount( group.id, before );
+				if ( group.id == "theme" )
+					group.changes = theme( opened.environment, row, later, before.home, files );
+				else
+					group.changes = lists( group.id, before, after );
+				var names = [];
+				for ( var file in files )
+					if ( groupOf( file.path, prefixes ) == group.id )
+						names.append( ( file.kind == "+" ? "new " : ( file.kind == "-" ? "deleted " : "" ) ) & "~/" & file.path );
+				// the name of the theme says enough; without another name it is the mode or something else in the file
+				if ( names.len() && !( group.id == "theme" && group.changes.len() ) )
+					group.changes.append( "Files: " & short( names ) );
+				lines.append( group.label & ( len( group.has ) ? " (" & group.has & ")" : "" ) & ": " & ( group.changes.len() ? group.changes.toList( ". " ) : "no change" ) );
+			}
+			return say( "ok", { "id": row.id, "time": row.time, "epoch": row.epoch, "computer": row.computer, "with": isNow ? "now" : later.id, "groups": groups }, lines );
+		} finally {
+			machine.close( opened );
+		}
+	}
+
+	// ---- lists ----
+	/**
+	 * The lists of this computer now, like the ones in a save.
+	 *
+	 * @param wanted The parts the save has; the others are not read.
+	 *
+	 * @return A struct like machine.json.
+	 */
+	private function here( wanted ) {
+		var found = { "home": variables.environ.home(), "keys": 0 };
+		if ( arrayFind( arguments.wanted, "apps" ) )
+			found.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "plugins" ) )
+			found.plugins = new bxos.models.backup.MachinePlugins( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "ai" ) )
+			found.ai = new bxos.models.backup.MachineAi( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "extras" ) )
+			found.extras = new bxos.models.backup.MachineExtras( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "services" ) )
+			found.services = new bxos.models.backup.MachineServices( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "system" ) )
+			found.system = new bxos.models.backup.MachineSystem( variables.runner ).here();
+		if ( arrayFind( arguments.wanted, "keys" ) )
+			found.keys = new bxos.models.secrets.Secrets().names().len();
+		return found;
+	}
+
+	/**
+	 * What a save has of a part.
+	 *
+	 * @param id The id of the part or group.
+	 * @param about The content of machine.json.
+	 *
+	 * @return For example "312 apps"; empty when there is nothing to count.
+	 */
+	function amount( id, about ) {
+		var count = 0;
+		var word = "";
+		if ( arguments.id == "apps" ) {
+			count = named( arguments.about.apps ?: {} ).len();
+			word = "app";
+		} else if ( arguments.id == "plugins" ) {
+			count = ( arguments.about.plugins ?: [] ).len();
+			word = "plugin";
+		} else if ( arguments.id == "keys" ) {
+			count = val( arguments.about.keys ?: 0 );
+			word = "saved";
+			return count ? count & " " & word : "none";
+		} else
+			return "";
+		return count & " " & word & ( count == 1 ? "" : "s" );
+	}
+
+	/**
+	 * What is different in the lists of a part.
+	 *
+	 * @param id The id of the part.
+	 * @param before The content of the older machine.json.
+	 * @param after The content of the later one, or the answer of here().
+	 *
+	 * @return An array of texts.
+	 */
+	function lists( id, before, after ) {
+		var changes = [];
+		if ( arguments.id == "keys" ) {
+			var more = val( arguments.after.keys ?: 0 ) - val( arguments.before.keys ?: 0 );
+			if ( more != 0 )
+				changes.append( abs( more ) & ( more > 0 ? " more" : " fewer" ) );
+			return changes;
+		}
+		if ( arguments.id == "plugins" )
+			return plugins( arguments.before.plugins ?: [], arguments.after.plugins ?: [] );
+		var titles = { "apps": "", "ai": "", "extras": "", "services": "", "system": "" };
+		if ( !structKeyExists( titles, arguments.id ) )
+			return changes;
+		var old = duplicate( arguments.before[ arguments.id ] ?: {} );
+		var recent = duplicate( arguments.after[ arguments.id ] ?: {} );
+		// the connections now are not read: that needs the passwords
+		if ( arguments.id == "system" && !( recent.connections ?: [] ).len() )
+			structDelete( old, "connections" );
+		var one = named( old );
+		var two = named( recent );
+		var added = two.filter( function( name ) {
+			return !arrayFind( one, name );
+		} );
+		var removed = one.filter( function( name ) {
+			return !arrayFind( two, name );
+		} );
+		if ( added.len() )
+			changes.append( added.len() & " added: " & short( added ) );
+		if ( removed.len() )
+			changes.append( removed.len() & " removed: " & short( removed ) );
+		var words = { "zone": "Time zone", "language": "Language", "active": "Model in use", "module": "bx-agents", "javaDefault": "Java", "nodeDefault": "Node" };
+		for ( var key in words )
+			if ( len( old[ key ] ?: "" ) && len( recent[ key ] ?: "" ) && old[ key ] != recent[ key ] )
+				changes.append( words[ key ] & " went from " & old[ key ] & " to " & recent[ key ] );
+		return changes;
+	}
+
+	/**
+	 * What is different in the plugins.
+	 *
+	 * @param before The older rows.
+	 * @param after The later rows.
+	 *
+	 * @return An array of texts.
+	 */
+	private function plugins( before, after ) {
+		var old = {};
+		for ( var row in arguments.before )
+			old[ row.name ] = row;
+		var changes = [];
+		for ( var row in arguments.after ) {
+			if ( !structKeyExists( old, row.name ) ) {
+				changes.append( row.title & " was added" );
+				continue;
+			}
+			var was = old[ row.name ];
+			structDelete( old, row.name );
+			if ( was.version != row.version )
+				changes.append( row.title & " went from " & was.version & " to " & row.version );
+			else if ( was.commit != row.commit )
+				changes.append( row.title & " has other code" );
+			if ( was.enabled != row.enabled )
+				changes.append( row.title & " was turned " & ( row.enabled ? "on" : "off" ) );
+		}
+		for ( var gone in old )
+			changes.append( old[ gone ].title & " was removed" );
+		return changes;
+	}
+
+	/**
+	 * Every name in the lists of a part.
+	 *
+	 * @param value The part, or something inside it.
+	 *
+	 * @return An array of names without doubles, in the order of the alphabet.
+	 */
+	function named( value ) {
+		var found = {};
+		collect( arguments.value, found );
+		var names = structKeyArray( found );
+		arraySort( names, "textnocase" );
+		return names;
+	}
+
+	/**
+	 * Looks for names in a list or struct, and in everything inside it.
+	 *
+	 * @param value The list or struct.
+	 * @param found The names so far; new ones are added.
+	 *
+	 * @return Nothing.
+	 */
+	private function collect( value, found ) {
+		if ( isArray( arguments.value ) ) {
+			for ( var item in arguments.value ) {
+				if ( isSimpleValue( item ) )
+					arguments.found[ item ] = true;
+				else {
+					arguments.found[ item.label ?: ( item.id ?: ( item.share ?: ( item.name ?: "" ) ) ) ] = true;
+					collect( item, arguments.found );
+				}
+			}
+			return;
+		}
+		for ( var key in arguments.value )
+			// where a project is says nothing that its name does not
+			if ( !isSimpleValue( arguments.value[ key ] ) && !arrayFind( [ "folders", "outside", "files" ], key ) )
+				collect( arguments.value[ key ], arguments.found );
+	}
+
+	/**
+	 * The first names of a list.
+	 *
+	 * @param names The names.
+	 *
+	 * @return At most five of them as text, and how many more there are.
+	 */
+	function short( names ) {
+		if ( arguments.names.len() <= 6 )
+			return arguments.names.toList( ", " );
+		return arraySlice( arguments.names, 1, 5 ).toList( ", " ) & " and " & ( arguments.names.len() - 5 ) & " more";
+	}
+
+	/**
+	 * Which theme it was and is.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The older save.
+	 * @param later The later save, or an empty struct for now.
+	 * @param home The home folder in the older save.
+	 * @param files The changed files.
+	 *
+	 * @return An array with one text, or an empty one.
+	 */
+	private function theme( environment, row, later, home, files ) {
+		var path = ".config/bxos/theme.json";
+		var isChanged = false;
+		for ( var file in arguments.files )
+			isChanged = isChanged || file.path == path;
+		if ( !isChanged )
+			return [];
+		var was = themeIn( variables.data.restic( arguments.environment, [ "--quiet", "dump", arguments.row.id, arguments.home & "/" & path ], 300 ) );
+		var now = "";
+		if ( structIsEmpty( arguments.later ) ) {
+			var mine = variables.environ.home() & "/" & path;
+			now = themeIn( { exitCode: fileExists( mine ) ? 0 : 1, output: fileExists( mine ) ? fileRead( mine ) : "" } );
+		} else
+			now = themeIn( variables.data.restic( arguments.environment, [ "--quiet", "dump", arguments.later.id, arguments.home & "/" & path ], 300 ) );
+		return len( was ) && len( now ) && was != now ? [ "Went from " & was & " to " & now ] : [];
+	}
+
+	/**
+	 * The name of the theme in a theme.json.
+	 *
+	 * @param run The answer of a program that printed it: { exitCode, output }.
+	 *
+	 * @return The name for people, or an empty string.
+	 */
+	private function themeIn( run ) {
+		try {
+			var name = arguments.run.exitCode == 0 ? jsonDeserialize( arguments.run.output ).name : "";
+			return len( name ) ? new bxos.models.theme.Theme().label( name ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	// ---- files ----
+	/**
+	 * Which path belongs to which group.
+	 *
+	 * @param before The older machine.json.
+	 * @param after The later one, or the answer of here().
+	 *
+	 * @return An array of { path, group }; the longest path that fits a file counts.
+	 */
+	private function prefixes( before, after ) {
+		var found = [];
+		for ( var group in variables.groups.all() )
+			for ( var path in group.paths )
+				found.append( { path: path, group: group.id } );
+		for ( var part in variables.parts.withPaths() )
+			for ( var path in variables.parts.paths( part ) )
+				found.append( { path: path, group: part } );
+		for ( var about in [ arguments.before, arguments.after ] ) {
+			for ( var folder in new bxos.models.backup.MachineAi( variables.runner ).folders( about.ai ?: {} ) )
+				found.append( { path: folder, group: "ai" } );
+			for ( var script in new bxos.models.backup.MachineExtras( variables.runner ).paths( about.extras ?: {} ) )
+				found.append( { path: script, group: "extras" } );
+			for ( var unit in new bxos.models.backup.MachineServices( variables.runner ).paths( about.services ?: {} ) )
+				found.append( { path: unit, group: "services" } );
+			for ( var folder in new bxos.models.backup.MachinePlugins( variables.runner ).ownFolders( about.plugins ?: [] ) )
+				found.append( { path: folder, group: "plugins" } );
+		}
+		// files that BxOS writes itself, from the other ones or at every run
+		for ( var own in [ ".config/bxos/backup.json", ".config/bxos/plugins.json", ".config/bxos/tour.json", ".config/bxos/update.json", ".config/hypr/bxos.lua", ".config/hypr/look.lua" ] )
+			found.append( { path: own, group: "" } );
+		for ( var own in variables.parts.ofThisComputer() )
+			found.append( { path: own, group: "" } );
+		return found;
+	}
+
+	/**
+	 * The group of a file.
+	 *
+	 * @param path The path under your home.
+	 * @param prefixes The answer of prefixes().
+	 *
+	 * @return The id of the group, settings when none fits, or an empty string for a file that is not worth telling.
+	 */
+	private function groupOf( path, prefixes ) {
+		var best = 0;
+		var group = "settings";
+		for ( var one in arguments.prefixes )
+			if ( len( one.path ) > best && ( arguments.path == one.path || left( arguments.path, len( one.path ) + 1 ) == one.path & "/" ) ) {
+				best = len( one.path );
+				group = one.group;
+			}
+		return group;
+	}
+
+	/**
+	 * The files that are different in two saves.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The older save.
+	 * @param later The later one.
+	 * @param home The home folder in them.
+	 *
+	 * @return An array of { path, kind }: path is under the home folder, kind is M for changed, + for new and - for deleted.
+	 */
+	private function changedBetween( environment, row, later, home ) {
+		var run = variables.data.restic( arguments.environment, [ "diff", "--json", arguments.row.id, arguments.later.id ], 600 );
+		if ( run.exitCode != 0 )
+			preconditionError( "could not compare the two saves: " & variables.proc.why( run ) );
+		var found = [];
+		for ( var line in listToArray( run.output, char( 10 ) ) ) {
+			if ( !find( """change""", line ) )
+				continue;
+			var change = jsonDeserialize( line );
+			var path = change.path ?: "";
+			var kind = left( change.modifier ?: "", 1 );
+			// a folder ends with a slash, and U is only another date
+			if ( right( path, 1 ) == "/" || !arrayFind( [ "M", "+", "-", "T" ], kind ) || left( path, len( arguments.home ) + 1 ) != arguments.home & "/" )
+				continue;
+			found.append( { path: mid( path, len( arguments.home ) + 2, len( path ) ), kind: kind } );
+		}
+		return found;
+	}
+
+	/**
+	 * The files that are different now from a save, or are gone. New files are not counted: bringing a save back does not delete them.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The save.
+	 * @param about The content of its machine.json.
+	 * @param prefixes The answer of prefixes().
+	 *
+	 * @return An array of { path, kind }, like changedBetween().
+	 */
+	private function changedSince( environment, row, about, prefixes ) {
+		var run = variables.data.restic( arguments.environment, [ "ls", "--json", arguments.row.id ], 600 );
+		if ( run.exitCode != 0 )
+			preconditionError( "could not read the save: " & variables.proc.why( run ) );
+		var saved = {};
+		var old = arguments.about.home & "/";
+		for ( var line in listToArray( run.output, char( 10 ) ) ) {
+			if ( !find( """type"":""file""", line ) )
+				continue;
+			var file = jsonDeserialize( line );
+			if ( left( file.path, len( old ) ) != old )
+				continue;
+			var path = mid( file.path, len( old ) + 1, len( file.path ) );
+			if ( len( groupOf( path, arguments.prefixes ) ) )
+				saved[ path ] = { size: val( file.size ?: 0 ), exact: variables.data.moments( file ) };
+		}
+		var paths = structKeyArray( saved );
+		var found = [];
+		var doubt = [];
+		var mine = variables.environ.home() & "/";
+		for ( var start = 1; start <= paths.len(); start += 500 ) {
+			var part = arraySlice( paths, start, min( 500, paths.len() - start + 1 ) );
+			var argv = [ "sh", "-c", "cd ""$1"" || exit; shift; for file in ""$@""; do stat -c '%.9Y %.9Z %s' -- ""./$file"" 2>/dev/null || echo gone; done", "sh", mine ];
+			for ( var path in part )
+				argv.append( path );
+			var states = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
+			for ( var i = 1; i <= part.len(); i++ ) {
+				var now = states[ i ] ?: "";
+				var was = saved[ part[ i ] ];
+				if ( now == "gone" )
+					found.append( { path: part[ i ], kind: "-" } );
+				else if ( val( listLast( now, " " ) ) != was.size )
+					found.append( { path: part[ i ], kind: "M" } );
+				else if ( now != was.exact & " " & was.size )
+					doubt.append( part[ i ] );
+			}
+		}
+		// the same size, but something touched it since: only the content says whether it changed
+		for ( var path in differ( arguments.environment, arguments.row, arguments.about.home, doubt ) )
+			found.append( { path: path, kind: "M" } );
+		arraySort( found, function( a, b ) {
+			return compareNoCase( a.path, b.path );
+		} );
+		return found;
+	}
+
+	/**
+	 * The files of a list that have other content now. They are taken out of the save into a private folder, and deleted again.
+	 *
+	 * @param environment The environment that opens the place.
+	 * @param row The save.
+	 * @param home The home folder in it.
+	 * @param paths The paths under it.
+	 *
+	 * @return An array of paths.
+	 */
+	private function differ( environment, row, home, paths ) {
+		if ( !arguments.paths.len() )
+			return [];
+		var work = variables.environ.state( "machine-restore/compare-" & createUUID() );
+		var found = [];
+		try {
+			variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1""", "sh", work ], 10 );
+			for ( var start = 1; start <= arguments.paths.len(); start += 500 ) {
+				var part = arraySlice( arguments.paths, start, min( 500, arguments.paths.len() - start + 1 ) );
+				var argv = [ "restore", arguments.row.id, "--target", work ];
+				for ( var path in part ) {
+					argv.append( "--include" );
+					argv.append( variables.data.patternOf( arguments.home & "/" & path ) );
+				}
+				if ( variables.data.restic( arguments.environment, argv, 1800 ).exitCode != 0 )
+					preconditionError( "could not read the save" );
+				found.append( variables.proc.differentFiles( work & arguments.home, variables.environ.home(), part ), true );
+			}
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", work ], 300 );
+		}
+		return found;
+	}
+}

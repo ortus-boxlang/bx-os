@@ -1,0 +1,242 @@
+// What the backup screens ask for, with the real restic: places and cloud services, progress and stop, what changed since a save, bringing one group or one file back.
+// The homes and the fakes are in tests/lib/MachineHomes.bx; rclone and the cloud are fakes there.
+// Run from src/: (cd src && matchbox ../tests/backup_screens_test.bxs). BXOS_BINARY names the program (default ../dist/bxos).
+testkit = new lib.Check( "backup screens" );
+homes = new lib.MachineHomes( testkit, expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) ), expandPath( "../tests/lib/backup-machine" ) );
+work = homes.work();
+newline = char( 10 );
+ana = work & "/home/ana";
+runtime = homes.memory() & "/bxos";
+last = {};
+
+/**
+ * Runs bxos as ana and keeps the answer in `last`.
+ *
+ * @param text The command (see MachineHomes.bxos).
+ * @param more More environment variables.
+ *
+ * @return { exitCode, output }.
+ */
+function bxos( text, more = [] ) {
+	last = homes.bxos( ana, arguments.text, arguments.more );
+	return last;
+}
+
+/**
+ * Runs bxos as ana in the background.
+ *
+ * @param text The command.
+ *
+ * @return Nothing.
+ */
+function start( text ) {
+	homes.runAs( ana, [ "sh", "-c", "setsid ""$0"" " & arguments.text & " > ""$HOME/answer"" 2>&1 &", homes.binary() ] );
+}
+
+/**
+ * Waits until something is true.
+ *
+ * @param isReady A function that answers true or false.
+ *
+ * @return True when it became true within 15 seconds.
+ */
+function waitFor( isReady ) {
+	for ( var i = 1; i <= 75; i++ ) {
+		if ( isReady() )
+			return true;
+		sleep( 200 );
+	}
+	return false;
+}
+
+/**
+ * The group of a comparison.
+ *
+ * @param answer The data of `backup machine compare`.
+ * @param id The id of the group.
+ *
+ * @return The changes as one text.
+ */
+function changes( answer, id ) {
+	for ( var group in ( arguments.answer.groups ?: [] ) )
+		if ( group.id == arguments.id )
+			return group.changes.toList( "; " );
+	return "there is no group " & arguments.id;
+}
+
+for ( path in { ".config/bxos/theme.json": "{""name"":""bxos"",""mode"":""dark""}", ".config/bxos/shortcuts.json": "{""a"":1}", ".config/ghostty/config": "font-size = 12", ".config/kitty/kitty.conf": "same", ".bashrc": "alias ll=ls", "Documents/report.txt": "first", "Documents/letter.txt": "letter", "Documents/old/note.txt": "note", "Documents/it's [odd] $(name).txt": "odd" } )
+	testkit.text( ana & "/" & path, { ".config/bxos/theme.json": "{""name"":""bxos"",""mode"":""dark""}", ".config/bxos/shortcuts.json": "{""a"":1}", ".config/ghostty/config": "font-size = 12", ".config/kitty/kitty.conf": "same", ".bashrc": "alias ll=ls", "Documents/report.txt": "first", "Documents/letter.txt": "letter", "Documents/old/note.txt": "note", "Documents/it's [odd] $(name).txt": "odd" }[ path ] );
+testkit.text( work & "/packages-ana", "git" & newline & "htop" & newline );
+testkit.text( work & "/pass", "correct horse battery" & newline );
+
+// ---- places and a key ----
+places = homes.facts( ana, "backup data places" );
+homes.checkAnswer( "no place yet, and the services to choose from", !places.places.len() && places.services.len() == 13 && places.restic && places.rclone && places.runtime == runtime );
+testkit.sh( "mkdir -p '#runtime#' && chmod 700 '#runtime#'" );
+/**
+ * Connects Backblaze with a key.
+ *
+ * @param secret The key.
+ * @param more More words of the command.
+ *
+ * @return The exit code.
+ */
+function connect( secret, more = "" ) {
+	testkit.text( runtime & "/keys", "B2_ACCOUNT_ID=id" & newline & "B2_ACCOUNT_KEY=" & arguments.secret & newline );
+	return bxos( "backup data connect backblaze --bucket=bucket --keys-file=#runtime#/keys --json" & arguments.more ).exitCode;
+}
+homes.checkAnswer( "a wrong key is refused in seconds", connect( "wrong" ) == 6 && jsonDeserialize( last.output ).data.cause == "key" );
+homes.checkAnswer( "and nothing is kept: no file, no place, no key", !fileExists( runtime & "/keys" ) && !homes.facts( ana, "backup data places" ).places.len() && !find( "B2_ACCOUNT", bxos( "secrets list" ).output ) );
+homes.checkAnswer( "--dry-run tries it and keeps nothing", connect( "good", " --dry-run" ) == 0 && !homes.facts( ana, "backup data places" ).places.len() );
+homes.checkAnswer( "a key that works is kept", connect( "good" ) == 0 && !jsonDeserialize( last.output ).data.has_backups && homes.facts( ana, "backup data places" ).places[ 1 ].label == "Backblaze" );
+homes.checkAnswer( "the key is not in the settings", !find( "good", fileRead( ana & "/.config/bxos/backup.json" ) ) );
+homes.checkAnswer( "a new key for the same place, without typing the bucket again", bxos( "backup data connect backblaze --json" ).exitCode == 0 );
+homes.checkAnswer( "a place that has backups says so", connect( "full", " --name=other" ) == 0 && jsonDeserialize( last.output ).data.has_backups );
+homes.checkAnswer( "a name that is used by another service", bxos( "backup data connect wasabi --name=backblaze --bucket=b --region=us-east-1" ).exitCode == 4 );
+homes.checkAnswer( "a service that needs the browser says so", bxos( "backup data sign-in backblaze --yes" ).exitCode == 2 );
+
+// ---- the sign-in with the browser ----
+homes.checkAnswer( "without --yes it is a plan", bxos( "backup data sign-in drive" ).exitCode == 2 && find( "BxOS-Backups", last.output ) );
+start( "backup data sign-in drive --yes --json" );
+homes.checkAnswer(
+	"it waits, and gives the page to open",
+	waitFor( function() {
+		return homes.facts( ana, "backup data sign-in --status" ).link == "http://127.0.0.1:53682/auth?state=abc_DEF-1";
+	} )
+);
+homes.checkAnswer( "only one at a time", bxos( "backup data sign-in dropbox --yes" ).exitCode == 4 );
+homes.checkAnswer(
+	"it can be stopped",
+	homes.facts( ana, "backup data sign-in --cancel" ).stopped &&
+			waitFor( function() {
+				return find( "was stopped", fileRead( ana & "/answer" ) ) > 0;
+			} ) &&
+		!directoryExists( runtime & "/sign-in" )
+);
+testkit.text( ana & "/deny" );
+homes.checkAnswer( "you said no in the browser", bxos( "backup data sign-in drive --yes" ).exitCode == 6 && find( "access_denied", last.output ) );
+testkit.sh( "rm '#ana#/deny'" );
+testkit.text( ana & "/allow" );
+homes.checkAnswer( "you said yes", bxos( "backup data sign-in drive --yes --json" ).exitCode == 0 && jsonDeserialize( last.output ).data.where == "rclone:bxos-drive:BxOS-Backups" );
+bxos( "backup data sign-in drive --yes" );
+text = fileRead( ana & "/.config/rclone/rclone.conf" );
+homes.checkAnswer( "signing in again leaves one sign-in, and only you can read it", find( "[bxos-drive]", text ) && !find( "-new]", text ) && find( "[bxos-drive]", text, find( "[bxos-drive]", text ) + 1 ) == 0 && trim( testkit.sh( "stat -c %a '#ana#/.config/rclone/rclone.conf'" ).output ) == "600" );
+testkit.sh( "mkdir '#ana#/.config/rclone/rclone.conf.bxos'" );
+homes.checkAnswer( "when the new sign-in cannot be kept, the one that worked is still there", bxos( "backup data sign-in drive --yes" ).exitCode == 6 && fileRead( ana & "/.config/rclone/rclone.conf" ) == text );
+testkit.sh( "rmdir '#ana#/.config/rclone/rclone.conf.bxos'" );
+homes.checkAnswer( "Google Drive shows only the files of rclone", find( "config create bxos-drive-new drive scope=drive.file", fileRead( homes.logFile() ) ) );
+
+// ---- saving, progress and stop ----
+homes.checkAnswer( "no save is running", !homes.facts( ana, "backup progress" ).running && !homes.facts( ana, "backup stop" ).stopped );
+homes.checkAnswer( "setup", bxos( "backup machine setup --place=%D --passphrase-file=%P --yes" ).exitCode == 0 );
+testkit.sh( "head -c 900000000 /dev/urandom > '#ana#/Documents/big.bin'" );
+homes.checkAnswer( "a save in the background", bxos( "backup data run --target=my-disk --background --yes", [ "BXOS_SELF=" & homes.binary() ] ).exitCode == 0 );
+seen = {};
+homes.checkAnswer(
+	"its progress",
+	waitFor( function() {
+						seen.clear();
+						seen.append( homes.facts( ana, "backup progress" ) );
+						return seen.running && seen.phase == "saving" && seen.total >= 900000000;
+					} ) &&
+					seen.place == "my-disk" &&
+				seen.what == "files" &&
+			seen.first &&
+		len( seen.total_text )
+);
+homes.checkAnswer(
+	"it stops",
+	homes.facts( ana, "backup stop" ).stopped &&
+			waitFor( function() {
+				return !homes.facts( ana, "backup progress" ).running;
+			} ) &&
+		find( "No snapshots", bxos( "backup data list --target=my-disk" ).output )
+);
+homes.runAs( ana, [ "sh", "-c", "(""$0"" backup data run --target=my-disk --yes; echo $? > ""$HOME/code"") > /dev/null 2>&1 &", homes.binary() ] );
+homes.checkAnswer(
+	"a save that you stopped gives exit code 130",
+	waitFor( function() {
+				return homes.facts( ana, "backup progress" ).phase == "saving";
+			} ) &&
+			homes.facts( ana, "backup stop" ).stopped &&
+		waitFor( function() {
+			return fileExists( ana & "/code" ) && trim( fileRead( ana & "/code" ) ) == "130";
+		} )
+);
+testkit.sh( "rm '#ana#/Documents/big.bin'" );
+homes.checkAnswer( "a dry run in the background saves nothing", bxos( "backup data run --target=my-disk --background --yes --dry-run" ).exitCode == 0 && find( "Dry run", last.output ) && bxos( "backup machine now --background --yes --dry-run" ).exitCode == 0 && find( "Dry run", last.output ) && !homes.facts( ana, "backup progress" ).running );
+homes.checkAnswer( "one file in the background needs a passphrase file", bxos( "backup machine now --to=~/one.bxos --background --yes" ).exitCode == 2 );
+homes.checkAnswer(
+	"and then it is that file",
+	bxos( "backup machine now --to=~/one.bxos --passphrase-file=%P --background --yes", [ "BXOS_SELF=" & homes.binary() ] ).exitCode == 0 &&
+		waitFor( function() {
+			return fileExists( ana & "/one.bxos" );
+		} )
+);
+homes.checkAnswer( "a save that could not read every file says what it saved", bxos( "backup machine now --to=~/two.bxos --passphrase-file=%P --yes --json", [ "SAVE_PARTLY=1" ] ).exitCode == 0 && jsonDeserialize( last.output ).data.counts.settings > 0 );
+// another save has the progress: its notes stay, and this one just runs
+testkit.sh( "mkdir -p '#runtime#/backup' '#ana#/.local/state/bxos'; echo theirs > '#runtime#/backup/output'; setsid sh -c 'p=$$; printf ""%s"" ""$p $(sed ""s/.*) //"" /proc/$p/stat | cut -d"" "" -f20)"" > ""#ana#/.local/state/bxos/backup-progress.lock""; exec sleep 60' > /dev/null 2>&1 & echo $! > '#work#/holder'; sleep 1" );
+testkit.text( ana & "/Documents/more.txt", "more" );
+homes.checkAnswer( "two saves do not touch each other's progress", bxos( "backup data run --target=my-disk --yes" ).exitCode == 0 && trim( fileRead( runtime & "/backup/output" ) ) == "theirs" );
+testkit.sh( "kill $(cut -d' ' -f1 '#ana#/.local/state/bxos/backup-progress.lock')" );
+homes.checkAnswer( "a whole save", bxos( "backup machine now --yes" ).exitCode == 0 && !directoryExists( runtime & "/backup" ) );
+first = homes.facts( ana, "backup machine list" ).backups[ 1 ].id;
+files = homes.facts( ana, "backup data list --target=my-disk" ).snapshots[ 1 ].id;
+
+// ---- what changed since ----
+testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos"",""mode"":""lite""}" );
+testkit.sh( "touch -r '#ana#/.bashrc' '#work#/date'; cp -p '#ana#/.config/ghostty/config' '#work#/ghostty'; printf 'font-size = 99' > '#ana#/.config/ghostty/config'; touch -r '#work#/ghostty' '#ana#/.config/ghostty/config'" );
+since = homes.facts( ana, "backup machine compare " & first & " --from=my-disk" );
+homes.checkAnswer( "another mode of the same theme", find( "~/.config/bxos/theme.json", changes( since, "theme" ) ) );
+homes.checkAnswer( "other content with the same size and the same date", find( "~/.config/ghostty/config", changes( since, "terminal" ) ) );
+testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos"",""mode"":""dark""}" );
+testkit.sh( "cp -p '#work#/ghostty' '#ana#/.config/ghostty/config'" );
+homes.checkAnswer( "nothing changed yet", !reFind( """changes"":\[[^\]]", bxos( "backup machine compare " & first & " --json" ).output ) );
+testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos-light"",""mode"":""light""}" );
+testkit.text( ana & "/.config/ghostty/config", "font-size = 14" );
+testkit.sh( "touch '#ana#/.config/kitty/kitty.conf'; rm '#ana#/.bashrc'" );
+testkit.text( ana & "/.config/bxos/shortcuts.json", "{""a"":1,""b"":2}" );
+testkit.text( work & "/packages-ana", "git" & newline & "obsidian" & newline );
+since = homes.facts( ana, "backup machine compare " & first );
+homes.checkAnswer( "the theme", reFind( "^Went from .+ to .+$", changes( since, "theme" ) ) );
+homes.checkAnswer( "files with the same size too, but not one with only another date", find( "~/.config/ghostty/config", changes( since, "terminal" ) ) && find( "deleted ~/.bashrc", changes( since, "terminal" ) ) && !find( "kitty", changes( since, "terminal" ) ) );
+homes.checkAnswer( "shortcuts and apps", find( "shortcuts.json", changes( since, "shortcuts" ) ) && changes( since, "apps" ) == "1 added: obsidian; 1 removed: htop" );
+bxos( "backup machine now --yes" );
+second = homes.facts( ana, "backup machine list" ).backups[ 1 ].id;
+between = homes.facts( ana, "backup machine compare " & first & " " & second );
+homes.checkAnswer( "the same between two saves", between.with == second && changes( between, "theme" ) == changes( since, "theme" ) && changes( between, "apps" ) == changes( since, "apps" ) && find( "ghostty", changes( between, "terminal" ) ) );
+homes.checkAnswer( "nothing of it stays on the disk", !testkit.sh( "ls '#ana#/.local/state/bxos/machine-restore' 2>/dev/null | grep compare" ).output.len() );
+homes.checkAnswer( "one group comes back, and only that one", bxos( "backup machine restore #first# --only=shortcuts --yes" ).exitCode == 0 && fileRead( ana & "/.config/bxos/shortcuts.json" ) == "{""a"":1}" && find( "light", fileRead( ana & "/.config/bxos/theme.json" ) ) && find( "14", fileRead( ana & "/.config/ghostty/config" ) ) );
+
+// ---- files ----
+testkit.text( ana & "/Documents/report.txt", "second" );
+testkit.sh( "chmod 600 '#ana#/Documents/more.txt'" );
+testkit.sh( "rm -r '#ana#/Documents/old' '#ana#/Documents/it'*" );
+states = {};
+for ( row in homes.facts( ana, "backup data files #files# #ana#/Documents --target=my-disk" ).files )
+	states[ listLast( row.path, "/" ) ] = row.state;
+homes.checkAnswer( "how each file is now", states[ "report.txt" ] == "changed" && states[ "letter.txt" ] == "same" && states[ "more.txt" ] == "alike" && states[ "old" ] == "gone" && states[ "it's [odd] $(name).txt" ] == "gone" && !structKeyExists( states, "note.txt" ) );
+homes.checkAnswer( "without --yes it is a plan", bxos( "backup data bring-back #files# #ana#/Documents/old --target=my-disk" ).exitCode == 2 && !directoryExists( ana & "/Documents/old" ) );
+homes.checkAnswer( "one path that is not in the backup, and nothing is changed", bxos( "backup data bring-back #files# #ana#/Documents/old #ana#/Documents/nope --target=my-disk --yes" ).exitCode == 4 && !directoryExists( ana & "/Documents/old" ) );
+back = homes.facts( ana, "backup data bring-back #files# #ana#/Documents/old/ #ana#/Documents/old/note.txt #ana#/Documents/report.txt --target=my-disk --yes" );
+homes.checkAnswer( "a folder that was deleted comes back, also when a file in it is chosen too", back.added == 1 && fileRead( ana & "/Documents/old/note.txt" ) == "note" );
+homes.checkAnswer(
+	"a file you changed stays, and the old one lands beside it",
+	back.both == 1 && fileRead( ana & "/Documents/report.txt" ) == "second" &&
+		directoryList( ana & "/Documents", false, "name" ).filter( function( name ) {
+				return find( "report (", name ) || find( "report ", name ) || find( "report-", name );
+			} ).len() ==
+			1
+);
+last = homes.runAs( ana, [ homes.binary(), "backup", "data", "bring-back", files, ana & "/Documents/it's [odd] $(name).txt", "--to=~/other", "--target=my-disk", "--yes" ] );
+homes.checkAnswer( "a strange name, into another folder", last.exitCode == 0 && fileRead( ana & "/other/it's [odd] $(name).txt" ) == "odd" );
+homes.checkAnswer( "paths that are refused", bxos( "backup data bring-back #files# /etc/passwd --target=my-disk --yes" ).exitCode == 4 && bxos( "backup data bring-back #files# #ana#/../x --target=my-disk --yes" ).exitCode == 2 && bxos( "backup data bring-back #files# #ana#/nope --target=my-disk --yes" ).exitCode == 4 );
+
+// ---- a save that fails ----
+homes.checkAnswer( "a refused key", bxos( "backup machine now --yes", [ "SAVE_SAYS=b2_upload_file: 401: unauthorized" ] ).exitCode == 6 && homes.facts( ana, "backup status" ).rows[ 1 ].cause == "key" );
+bxos( "backup machine now --yes" );
+testkit.sh( "sed -i 's/""ok"":[0-9]*/""ok"":1700000000/g' '#ana#/.config/bxos/backup.json'" );
+bxos( "backup machine now --yes --scheduled", [ "SAVE_SAYS=dial tcp: lookup example.com: no such host" ] );
+machine = jsonDeserialize( fileRead( ana & "/.config/bxos/backup.json" ) ).machine.run;
+homes.checkAnswer( "a computer without internet is not a failure for the scheduler", last.exitCode == 6 && !len( machine.cause ?: "" ) && val( machine.waiting ?: 0 ) > 0 );
+testkit.done();

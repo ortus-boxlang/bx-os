@@ -99,17 +99,17 @@ class extends="bxos.core.BaseModel" {
 	 * Builds one point of a row.
 	 *
 	 * @param id The id of the backup.
-	 * @param time The time text of the backup.
+	 * @param time The time text of the backup; without an offset it is UTC.
 	 * @param label What to show for it.
 	 * @param now The current epoch seconds, to find its tier.
 	 * @param size The size in bytes (default 0, unknown).
-	 * @param extra More keys to put on the point (default none).
+	 * @param extra More keys to put on the point (default none). epoch replaces the one read from the time.
 	 *
 	 * @return A struct { id, time, epoch, label, tier, size, ...extra }.
 	 */
 	function point( id, time, label, now, size = 0, extra = {} ) {
-		var e = epoch( arguments.time );
-		var p = { id: arguments.id, time: arguments.time, epoch: e, label: arguments.label, tier: tier( arguments.now - e ), size: arguments.size };
+		var e = arguments.extra.epoch ?: epoch( arguments.time );
+		var p = { id: arguments.id, time: left( arguments.time, 19 ), epoch: e, label: arguments.label, tier: tier( arguments.now - e ), size: arguments.size };
 		for ( var k in arguments.extra )
 			p[ k ] = arguments.extra[ k ];
 		return p;
@@ -141,9 +141,21 @@ class extends="bxos.core.BaseModel" {
 		var row = { id: "system", label: "System", kind: "system", target: "", points: [], error: "" };
 		try {
 			var snapshots = new bxos.models.backup.BackupSnapshots( variables.runner );
-			if ( snapshots.tool() == "snapper" )
-				for ( var s in snapshots.allSnapshots() )
-					row.points.append( point( s.config & ":" & s.number, replace( s.date, " ", "T" ), len( s.description ) ? s.description : s.type, arguments.now, 0, { number: s.number, config: s.config } ) );
+			var found = snapshots.tool() == "snapper" ? snapshots.allSnapshots() : [];
+			if ( found.len() ) {
+				// snapper writes the time on your clock, without saying which zone that is
+				var argv = [ "sh", "-c", "for text in ""$@""; do date -d ""$text"" +%s 2>/dev/null || echo 0; done", "sh" ];
+				for ( var s in found )
+					argv.append( s.date );
+				var times = listToArray( new bxos.util.Proc( variables.runner ).exec( argv, 20 ).output & "", char( 10 ) );
+				for ( var i = 1; i <= found.len(); i++ ) {
+					var one = found[ i ];
+					var extra = { number: one.number, config: one.config };
+					if ( val( times[ i ] ?: 0 ) > 0 )
+						extra.epoch = val( times[ i ] );
+					row.points.append( point( one.config & ":" & one.number, replace( one.date, " ", "T" ), len( one.description ) ? one.description : one.type, arguments.now, 0, extra ) );
+				}
+			}
 		} catch ( any e ) {
 			row.error = e.message;
 		}
@@ -220,7 +232,7 @@ class extends="bxos.core.BaseModel" {
 				for ( var x in jsonDeserialize( r.output ) ) {
 					// a place can hold saves of the whole machine too; they have a row of their own
 					var isMachine = arrayFind( x.tags ?: [], "bxos-machine" ) > 0;
-					( isMachine ? machines : row.points ).append( point( x.short_id ?: left( x.id, 8 ), left( replace( x.time ?: "", "Z", "" ), 19 ), ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [], target: n } ) );
+					( isMachine ? machines : row.points ).append( point( x.short_id ?: left( x.id, 8 ), x.time ?: "", ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [], target: n } ) );
 				}
 			} catch ( any e ) {
 				row.error = "could not read the snapshot list";

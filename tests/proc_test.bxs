@@ -50,4 +50,28 @@ bare = new bxos.util.Proc( function( argv, timeout ) {
 } );
 r = bare.exec( [ "x" ], 1 );
 testkit.check( "a result without exitCode that did not time out gives exit 1 and timeout false", r.exitCode == 1 && r.timeout == false );
+// comparing files, with cmp and on a system without it
+folder = getTempDirectory() & "/proc-same-" & createUUID();
+directoryCreate( folder & "/bin" );
+fileWrite( folder & "/one", "a" );
+fileWrite( folder & "/two", "a" );
+fileWrite( folder & "/other", "b" );
+real = new bxos.util.Proc();
+testkit.check( "isSameFile compares the content", real.isSameFile( folder & "/one", folder & "/two" ) && !real.isSameFile( folder & "/one", folder & "/other" ) && !real.isSameFile( folder & "/one", folder & "/none" ) );
+directoryCreate( folder & "/second" );
+for ( name in [ "one", "two", "it's [odd]" ] ) {
+	fileWrite( folder & "/" & name, "a" );
+	fileWrite( folder & "/second/" & name, name == "two" ? "b" : "a" );
+}
+real.exec( [ "sh", "-c", "ln -s ""$(command -v sha256sum)"" ""$1/bin/""; ln -s ""$(command -v sh)"" ""$1/bin/""", "sh", folder ], 10 );
+without = new bxos.util.Proc( function( argv, timeout ) {
+	var words = [ "PATH=" & folder & "/bin" ];
+	for ( var word in argv )
+		words.append( word );
+	return systemExecute( "env", words, timeout );
+} );
+testkit.check( "isSameFile compares the content without cmp too", without.isSameFile( folder & "/one", folder & "/two" ) && !without.isSameFile( folder & "/one", folder & "/other" ) && !without.isSameFile( folder & "/none", folder & "/none2" ) );
+for ( one in [ real, without ] )
+	testkit.check( "differentFiles names the files that differ, with cmp and without", one.differentFiles( folder, folder & "/second", [ "one", "two", "it's [odd]", "none" ] ).toList() == "two,none" );
+directoryDelete( folder, true );
 testkit.done( "proc tests passed" );

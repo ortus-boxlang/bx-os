@@ -1,0 +1,224 @@
+/**
+ * How far a running save is, and stopping it: the logic of `bxos backup progress` and `bxos backup stop`.
+ * While a save runs, restic writes what it does into files in BxOS's runtime folder, which is in memory and gone after a restart:
+ *   about.json { owner, what, place, started, first }, pid, output, error, and stopped when you stopped it.
+ * owner is the process of the bxos that saves. Only one save at a time has progress; a second one to another place just runs without.
+ * Works with RunLock (which save that is), BackupData (which runs restic), BackupMachine and BackupCare.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.folder = new bxos.util.Env().runtime( "backup" );
+		variables.formatter = new bxos.util.Fmt();
+		variables.lock = new bxos.util.RunLock( "backup-progress", arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Notes that a save begins, or goes on with the next thing.
+	 *
+	 * @param what machine or files.
+	 * @param place The name of the place.
+	 * @param isFirst True when nothing was saved there before.
+	 *
+	 * @return True when this call began it, and end() must follow. False when this program had begun it already, or another one is saving.
+	 */
+	function begin( what, place, isFirst = false ) {
+		var me = ownProcess();
+		var about = read();
+		var isMine = ( about.owner ?: "" ) == me;
+		// of two saves that start together only one gets the lock, and only that one may touch the folder
+		if ( !isMine && !variables.lock.take() )
+			return false;
+		if ( !isMine && variables.proc.exec( [ "sh", "-c", "umask 077; rm -rf -- ""$1"" && mkdir -p ""$1"" && [ -O ""$1"" ]", "sh", variables.folder ], 10 ).exitCode != 0 ) {
+			variables.lock.free();
+			return false;
+		}
+		fileWrite( variables.folder & "/about.json", jsonSerialize( { "owner": me, "what": arguments.what, "place": arguments.place, "first": arguments.isFirst, "started": isMine ? about.started : new bxos.util.Clock().nowEpoch() } ) );
+		return !isMine;
+	}
+
+	/**
+	 * Notes that the save is over. The notes of another program stay.
+	 *
+	 * @return Nothing.
+	 */
+	function end() {
+		if ( len( watched() ) )
+			variables.proc.exec( [ "rm", "-rf", "--", variables.folder ], 10 );
+		variables.lock.free();
+	}
+
+	/**
+	 * The folder restic writes into, when this program has begun a save.
+	 *
+	 * @return The path, or an empty string.
+	 */
+	function watched() {
+		return ( read().owner ?: "" ) == ownProcess() ? variables.folder : "";
+	}
+
+	/**
+	 * Tells whether you stopped this save.
+	 *
+	 * @return True when you did.
+	 */
+	function isStopped() {
+		return len( watched() ) > 0 && fileExists( variables.folder & "/stopped" );
+	}
+
+	/**
+	 * How far the save is, for `backup progress`.
+	 *
+	 * @return The result, with { running, what, place, first, phase (preparing, saving or finishing), percent, done, total, done_text, total_text, seconds_left,
+	 *   left_text, started }.
+	 */
+	function report() {
+		var about = read();
+		var facts = { "running": false, "what": "", "place": "", "first": false, "phase": "", "percent": 0, "done": 0, "total": 0, "done_text": "", "total_text": "", "seconds_left": 0, "left_text": "", "started": 0 };
+		if ( !isRunning( about ) )
+			return say( "ok", facts, [ "No save is running." ] );
+		facts.running = true;
+		for ( var key in [ "what", "place", "first", "started" ] )
+			facts[ key ] = about[ key ];
+		facts.phase = "preparing";
+		var run = variables.proc.exec( [ "tail", "-c", "20000", variables.folder & "/output" ], 5 );
+		for ( var line in run.exitCode == 0 ? listToArray( run.output, char( 10 ) ) : [] ) {
+			if ( find( """message_type"":""summary""", line ) )
+				facts.phase = "finishing";
+			if ( !find( """message_type"":""status""", line ) )
+				continue;
+			try {
+				var now = jsonDeserialize( line );
+				facts.phase = "saving";
+				facts.percent = int( val( now.percent_done ?: 0 ) * 100 );
+				facts.done = val( now.bytes_done ?: 0 );
+				facts.total = val( now.total_bytes ?: 0 );
+				facts.seconds_left = val( now.seconds_remaining ?: 0 );
+			} catch ( any e ) {
+				// the first line of the tail can be half a line
+				continue;
+			}
+		}
+		if ( facts.phase == "finishing" )
+			facts.percent = 100;
+		if ( facts.total > 0 ) {
+			facts.done_text = variables.formatter.bytes( facts.done );
+			facts.total_text = variables.formatter.bytes( facts.total );
+		}
+		if ( facts.seconds_left > 0 )
+			facts.left_text = aboutTime( facts.seconds_left );
+		var thing = facts.what == "files" ? "your files" : "this machine";
+		var words = "Saving " & thing & " to " & facts.place & ": ";
+		if ( facts.phase == "preparing" )
+			words &= "getting ready";
+		else if ( facts.phase == "finishing" )
+			words &= "almost done";
+		else
+			words &= facts.percent & "%, " & facts.done_text & " of " & facts.total_text & ( len( facts.left_text ) ? ", " & facts.left_text : "" );
+		return say( "ok", facts, [ words & "." ] );
+	}
+
+	/**
+	 * A length of time in round words.
+	 *
+	 * @param seconds The seconds.
+	 *
+	 * @return For example "about 2 hours left".
+	 */
+	function aboutTime( seconds ) {
+		if ( arguments.seconds < 60 )
+			return "less than a minute left";
+		var isHours = arguments.seconds >= 5400;
+		var count = round( arguments.seconds / ( isHours ? 3600 : 60 ) );
+		return "about " & count & ( isHours ? " hour" : " minute" ) & ( count == 1 ? "" : "s" ) & " left";
+	}
+
+	/**
+	 * Stops a running save, for `backup stop`. The backups that are there stay as they are.
+	 *
+	 * @return The result, with { stopped }.
+	 */
+	function stop() {
+		if ( !isRunning( read() ) )
+			return say( "ok", { "stopped": false }, [ "No save is running." ] );
+		fileWrite( variables.folder & "/stopped", "" );
+		var file = variables.folder & "/pid";
+		// restic gets the same signal as from Control and C, so it takes its lock away
+		if ( fileExists( file ) )
+			variables.proc.exec( [ "kill", "-INT", trim( fileRead( file ) ) ], 5 );
+		return say( "ok", { "stopped": true }, [ "The save is stopped. Your older backups are as they were, and the next save sends again only what is missing." ] );
+	}
+
+	/**
+	 * Starts a save that goes on when the screen that asked for it is closed.
+	 *
+	 * @param words The command, for example [ "backup", "machine", "now", "--notify" ].
+	 *
+	 * @return The result.
+	 */
+	function startInBackground( words ) {
+		if ( isRunning( read() ) )
+			return fail( "precondition", "another save is running (bxos backup progress)" );
+		var argv = [ variables.proc.selfPath() ];
+		for ( var word in arguments.words )
+			argv.append( word );
+		argv.append( "--yes" );
+		var run = variables.proc.detach( argv );
+		if ( run.exitCode != 0 )
+			return fail( "failed", "could not start the save: " & variables.proc.why( run ) );
+		return say( "ok", { "started": true }, [ "The save has started. See: bxos backup progress" ] );
+	}
+
+	/**
+	 * What begin() wrote.
+	 *
+	 * @return The struct, or an empty one.
+	 */
+	private function read() {
+		var about = new bxos.util.JsonStore().load( variables.folder & "/about.json", {} );
+		return isStruct( about ) ? about : {};
+	}
+
+	/**
+	 * Tells whether the program that began a save is still there.
+	 *
+	 * @param about The answer of read().
+	 *
+	 * @return True when it is. A process number that now belongs to another program does not count, because it started later.
+	 */
+	private function isRunning( about ) {
+		return len( arguments.about.owner ?: "" ) > 0 && identity( listFirst( arguments.about.owner, " " ) ) == arguments.about.owner;
+	}
+
+	/**
+	 * This program.
+	 *
+	 * @return Its process number and the time it started, as the system counts it.
+	 */
+	private function ownProcess() {
+		if ( !structKeyExists( variables, "me" ) )
+			variables.me = identity( "$PPID" );
+		return variables.me;
+	}
+
+	/**
+	 * A running program.
+	 *
+	 * @param process Its number, or $PPID for this one.
+	 *
+	 * @return The number and the start time, or an empty string when there is none.
+	 */
+	private function identity( process ) {
+		var script = "p=$1; [ ""$p"" = '$PPID' ] && p=$PPID; [ -r ""/proc/$p/stat"" ] && echo ""$p $(sed 's/.*) //' ""/proc/$p/stat"" | cut -d' ' -f20)""";
+		return trim( variables.proc.exec( [ "sh", "-c", script, "sh", arguments.process ], 5 ).output & "" );
+	}
+}

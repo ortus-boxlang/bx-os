@@ -145,6 +145,43 @@ class Proc {
 	}
 
 	/**
+	 * Tells whether two files have the same content. Uses cmp, and checksums on a system without it (cmp is in diffutils, which a small installation may not have).
+	 *
+	 * @param one The path of a file.
+	 * @param two The path of the other file.
+	 * @param timeout Seconds to wait (default 60).
+	 *
+	 * @return True when they are the same; false also when one cannot be read.
+	 */
+	function isSameFile( one, two, timeout = 60 ) {
+		var script = "command -v cmp > /dev/null && exec cmp -s -- ""$1"" ""$2""; a=$(sha256sum < ""$1"") && b=$(sha256sum < ""$2"") && [ ""$a"" = ""$b"" ]";
+		return exec( [ "sh", "-c", script, "sh", arguments.one, arguments.two ], arguments.timeout ).exitCode == 0;
+	}
+
+	/**
+	 * Which files have other content in a second folder. It starts one program for all of them, and uses checksums on a system without cmp, as isSameFile().
+	 *
+	 * @param one The first folder.
+	 * @param two The second folder.
+	 * @param names The paths of the files under both.
+	 * @param timeout Seconds to wait (default 300).
+	 *
+	 * @return An array of the names that differ; also those that cannot be read in one of the folders.
+	 */
+	function differentFiles( one, two, names, timeout = 300 ) {
+		var script = "if command -v cmp > /dev/null; then same() { cmp -s -- ""$1"" ""$2""; }; else same() { a=$(sha256sum < ""$1"") && b=$(sha256sum < ""$2"") && [ ""$a"" = ""$b"" ]; }; fi; one=$1; two=$2; shift 2; for file in ""$@""; do same ""$one/$file"" ""$two/$file"" 2> /dev/null && echo same || echo other; done";
+		var argv = [ "sh", "-c", script, "sh", arguments.one, arguments.two ];
+		for ( var name in arguments.names )
+			argv.append( name );
+		var answers = listToArray( exec( argv, arguments.timeout ).output & "", char( 10 ) );
+		var found = [];
+		for ( var i = 1; i <= arguments.names.len(); i++ )
+			if ( ( answers[ i ] ?: "" ) != "same" )
+				found.append( arguments.names[ i ] );
+		return found;
+	}
+
+	/**
 	 * Runs a program with arguments. Never throws.
 	 *
 	 * @param program The program.

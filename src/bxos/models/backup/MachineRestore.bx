@@ -119,7 +119,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Brings a saved machine back, for `backup machine restore`.
 	 *
-	 * @param options { id, from, only, files, models, existing, passphraseFile, isContinued, yes, dry }: only is a list of parts with commas, files is true to copy
+	 * @param options { id, from, only, files, models, existing, passphraseFile, isContinued, yes, dry }: only is a list of parts, or groups of settings (see MachineGroups), with commas, files is true to copy
 	 *   your files too, models is all or the ids of the AI models to download (empty for none), existing is both, replace or skip for a file that is here already.
 	 *
 	 * @return The result: the plan, or what came back and what did not.
@@ -133,13 +133,23 @@ class extends="bxos.core.BaseModel" {
 			return goOn( arguments.options );
 		if ( !arrayFind( [ "both", "replace", "skip" ], arguments.options.existing ) )
 			usageError( "--existing is both, replace or skip" );
-		var only = len( arguments.options.only ) ? variables.parts.read( arguments.options.only, "only" ) : [];
+		// one group of settings, such as the shortcuts, is a restore of the settings with fewer files
+		var groups = new bxos.models.backup.MachineGroups();
+		var asked = groups.split( arguments.options.only );
+		var only = len( asked.parts ) ? variables.parts.read( asked.parts, "only" ) : [];
+		var isGroup = asked.groups.len() > 0 && !arrayFind( only, "settings" );
+		if ( isGroup )
+			only.append( "settings" );
 		var machine = new bxos.models.backup.BackupMachine( variables.runner );
 		variables.opened = machine.open( arguments.options.from, arguments.options.passphraseFile );
 		try {
 			var row = variables.places.choose( variables.places.snapshots( variables.opened.environment ), arguments.options.id );
 			var about = variables.places.about( variables.opened.environment, row );
 			var saved = about.parts ?: [];
+			if ( isGroup )
+				about.folders = groups.paths( asked.groups ).map( function( path ) {
+					return about.home & "/" & path;
+				} );
 			var chosen = variables.parts.ids().filter( function( id ) {
 				return arrayFind( saved, id ) && ( !only.len() || arrayFind( only, id ) );
 			} );
@@ -157,7 +167,7 @@ class extends="bxos.core.BaseModel" {
 				return plan( "bring back " & row.computer & " as it was on " & replace( row.time, "T", " " ), facts, arguments.options.dry, planLines( facts, chosen, withFiles, arguments.options.existing ) );
 			if ( variables.proc.isRoot() )
 				return fail( "precondition", "run this as yourself, not as root" );
-			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "models": models, "row": row, "about": about, "isReady": false, "steps": [] };
+			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "models": models, "row": row, "about": about, "isGroup": isGroup, "isReady": false, "steps": [] };
 			for ( var id in chosen )
 				state.steps.append( { "id": id, "label": variables.parts.label( id ), "status": "waiting", "text": "", "left": [] } );
 			if ( arrayFind( chosen, "settings" ) || arrayFind( chosen, "themes" ) )
@@ -467,7 +477,7 @@ class extends="bxos.core.BaseModel" {
 				argv.append( "--include" );
 				argv.append( data.patternOf( path ) );
 			}
-			if ( structKeyExists( chosen, "settings" ) ) {
+			if ( structKeyExists( chosen, "settings" ) && !( arguments.state.isGroup ?: false ) ) {
 				argv.append( "--include" );
 				argv.append( data.patternOf( arguments.state.row.notes & "/desktop.dconf" ) );
 			}
@@ -680,7 +690,7 @@ class extends="bxos.core.BaseModel" {
 			return changed;
 		var run = variables.proc.exec( [ "find", arguments.folder, "-type", "f", "-printf", "%P" & char( 10 ) ], 120 );
 		for ( var file in listToArray( run.output & "", char( 10 ) ) )
-			if ( fileExists( variables.home & "/" & file ) && variables.proc.exec( [ "cmp", "-s", "--", arguments.folder & "/" & file, variables.home & "/" & file ], 60 ).exitCode != 0 )
+			if ( fileExists( variables.home & "/" & file ) && !variables.proc.isSameFile( arguments.folder & "/" & file, variables.home & "/" & file ) )
 				changed.append( file );
 		return changed;
 	}

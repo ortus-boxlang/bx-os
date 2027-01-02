@@ -1,0 +1,81 @@
+// The rules behind the cloud places and the comparison of two saves: no program runs and no file is read.
+// Run from src/: (cd src && matchbox ../tests/backup_cloud_test.bxs)
+testkit = new lib.Check( "backup cloud" );
+quote = char( 34 );
+
+// ---- why a place does not work ----
+reason = new bxos.models.backup.BackupReason();
+/**
+ * The cause BackupReason finds.
+ *
+ * @param text What a program printed.
+ *
+ * @return The cause.
+ */
+function cause( text ) {
+	return reason.explain( arguments.text, "Backblaze" ).cause;
+}
+testkit.check( "a wrong key", cause( "Stat: The request signature we calculated does not match the signature you provided." ) == "key" && cause( "B2 auth: b2_authorize_account: 401: unauthorized" ) == "key" && cause( "Failed to create file system: couldn't fetch token: invalid_grant" ) == "key" );
+testkit.check( "a missing bucket", cause( "client.BucketExists: The specified bucket does not exist" ) == "bucket" );
+testkit.check( "no connection", cause( "dial tcp: lookup s3.us-west.example.com: no such host" ) == "network" && cause( "connect: connection refused" ) == "network" );
+testkit.check( "a full place", cause( "write /data/x: no space left on device" ) == "space" && cause( "googleapi: Error 403: storageQuotaExceeded" ) == "space" );
+testkit.check( "rclone is missing", cause( "exec: " & quote & "rclone" & quote & ": executable file not found" ) == "tool" );
+testkit.check( "an empty place has no cause", cause( "The specified key does not exist." ) == "" && cause( "config: file does not exist" ) == "" );
+testkit.check( "the name of the service is in the text", find( "Backblaze", reason.explain( "connection refused", "Backblaze" ).text ) > 0 );
+
+// ---- the services ----
+services = new bxos.models.backup.CloudServices();
+groups = {};
+for ( service in services.all() ) {
+	groups[ service.group ] = ( groups[ service.group ] ?: 0 ) + 1;
+	for ( field in service.fields )
+		testkit.check( service.id & ": " & field.id & " has a name, and only keys are secret", len( field.label ) && ( !field.secret || services.isKey( field.id ) ) );
+}
+testkit.check( "three groups", groups.browser == 5 && groups.key == 6 && groups.server == 2 );
+options = services.options( services.byId( "digitalocean" ), { "bucket": "b", "region": "nyc3", "AWS_ACCESS_KEY_ID": "x" } );
+testkit.check( "DigitalOcean gets its address", options.endpoint == "https://nyc3.digitaloceanspaces.com" && options.path == "bxos-backup" && !structKeyExists( options, "AWS_ACCESS_KEY_ID" ) );
+testkit.check( "Wasabi too", services.options( services.byId( "wasabi" ), { "bucket": "b", "region": "eu-west-1" } ).endpoint == "https://s3.eu-west-1.wasabisys.com" );
+testkit.check( "an optional field may be empty", services.options( services.byId( "ssh" ), { "host": "h", "user": "me", "path": "backups" } ).path == "backups" );
+/**
+ * Tells whether the answers for a service are refused.
+ *
+ * @param id The service.
+ * @param given The answers.
+ *
+ * @return True when they are.
+ */
+function refused( id, given ) {
+	try {
+		services.options( services.byId( arguments.id ), arguments.given );
+		return false;
+	} catch ( any e ) {
+		return true;
+	}
+}
+testkit.check( "an empty field, a strange region and an unknown service are refused", refused( "backblaze", {} ) && refused( "wasabi", { "bucket": "b", "region": "evil.example.com/" } ) && refused( "nowhere", {} ) );
+
+// ---- groups of settings ----
+settings = new bxos.models.backup.MachineGroups();
+asked = settings.split( "Shortcuts, plugins,theme" );
+testkit.check( "groups and parts in one list", asked.groups.toList() == "shortcuts,theme" && asked.parts == "plugins" );
+testkit.check( "the paths of a group", arrayFind( settings.paths( [ "shortcuts" ] ), ".config/bxos/shortcuts.json" ) && !arrayFind( settings.paths( [ "shortcuts" ] ), ".config/hypr" ) );
+
+// ---- what changed ----
+changed = new bxos.models.backup.MachineCompare();
+before = { "apps": { "packager": "pacman", "packages": [ "git", "htop" ], "foreign": [], "flatpaks": [ "org.gimp.GIMP" ], "catalog": [] }, "keys": 3, "plugins": [ { "name": "todo", "title": "Todo", "version": "1.1.0", "commit": "a", "enabled": true }, { "name": "old", "title": "Old", "version": "1.0.0", "commit": "b", "enabled": true } ], "ai": { "models": [ { "id": "small", "label": "Small" } ], "agents": [], "folders": [ "agents/x" ] }, "system": { "zone": "Europe/Madrid", "connections": [ { "id": "Home" } ] } };
+after = { "apps": { "packager": "pacman", "packages": [ "git", "obsidian", "slack" ], "foreign": [], "flatpaks": [ "org.gimp.GIMP" ], "catalog": [] }, "keys": 5, "plugins": [ { "name": "todo", "title": "Todo", "version": "1.2.0", "commit": "c", "enabled": false }, { "name": "clock", "title": "Clock", "version": "1.0.0", "commit": "d", "enabled": true } ], "ai": { "models": [], "agents": [ { "name": "Boxy" } ], "folders": [ "agents/y" ] }, "system": { "zone": "America/Chicago", "connections": [] } };
+testkit.check( "apps", changed.lists( "apps", before, after ).toList( "; " ) == "2 added: obsidian, slack; 1 removed: htop" );
+testkit.check( "plugins", changed.lists( "plugins", before, after ).toList( "; " ) == "Todo went from 1.1.0 to 1.2.0; Todo was turned off; Clock was added; Old was removed" );
+testkit.check( "keys are only counted", changed.lists( "keys", before, after ).toList() == "2 more" && changed.amount( "keys", before ) == "3 saved" );
+testkit.check( "models and agents", changed.lists( "ai", before, after ).toList( "; " ) == "1 added: Boxy; 1 removed: Small" );
+testkit.check( "the time zone, and no word about connections that were not read", changed.lists( "system", before, after ).toList() == "Time zone went from Europe/Madrid to America/Chicago" );
+testkit.check( "nothing changed", !changed.lists( "apps", before, before ).len() && !changed.lists( "plugins", after, after ).len() );
+testkit.check( "how many there are", changed.amount( "apps", before ) == "3 apps" && changed.amount( "plugins", { "plugins": [ {} ] } ) == "1 plugin" );
+testkit.check( "a long list is cut", changed.short( [ "a", "b", "c", "d", "e", "f", "g" ] ) == "a, b, c, d, e and 2 more" && changed.short( [ "a", "b" ] ) == "a, b" );
+
+// ---- time ----
+clock = new bxos.util.Clock();
+testkit.check( "a time with an offset", clock.epoch( "2027-01-01T09:31:48.377-06:00" ) == clock.epoch( "2027-01-01T15:31:48Z" ) && clock.epoch( "2027-01-01T20:31:48+05:00" ) == clock.epoch( "2027-01-01T15:31:48" ) );
+progress = new bxos.models.backup.BackupProgress();
+testkit.check( "how long it still takes", progress.aboutTime( 20 ) == "less than a minute left" && progress.aboutTime( 70 ) == "about 1 minute left" && progress.aboutTime( 3000 ) == "about 50 minutes left" && progress.aboutTime( 7300 ) == "about 2 hours left" );
+testkit.done();

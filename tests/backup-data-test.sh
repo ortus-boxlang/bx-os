@@ -10,7 +10,7 @@ echo "ENV repo=$RESTIC_REPOSITORY pw=${RESTIC_PASSWORD:+set} aws=${AWS_ACCESS_KE
 case "$1" in
   snapshots) printf '[{"id":"aaaaaaaaaaaa1111","short_id":"aaaaaaaa","time":"2026-11-10T10:00:00Z","hostname":"box","paths":["/home/dev/Projects"],"tags":["bxos"]},{"id":"bbbbbbbbbbbb2222","short_id":"bbbbbbbb","time":"2026-11-12T10:00:00Z","hostname":"box","paths":["/home/dev/Projects"],"tags":["bxos"]}]\n' ;;
   ls) printf '{"struct_type":"snapshot","id":"aaaaaaaa"}\n{"name":"main.bx","type":"file","path":"/home/dev/Projects/app/main.bx","size":5,"struct_type":"node"}\n' ;;
-  backup) echo "snapshot cccccccc saved" ;;
+  backup) printf '{"message_type":"status","percent_done":0.5}\n{"message_type":"summary","total_files_processed":3,"total_bytes_processed":5,"data_added":5,"snapshot_id":"cccccccccccc3333"}\n' ;;
 esac
 exit 0
 F
@@ -56,7 +56,7 @@ run "$binary" backup data targets --json | jq -e '.data.targets | map(select(.na
 : > "$LOG"; [[ "$(code "$binary" backup data run --target=do)" == 2 ]] || fail 'run without --yes is a plan'
 ! has 'restic backup' || fail 'the plan ran restic'
 run "$binary" backup data run --target=do --yes >/dev/null
-grep -qE "restic backup --tag bxos,computer-[0-9a-f]{12} --exclude-caches --one-file-system --exclude node_modules" "$LOG" && has "$H/Projects" && has "$H/Documents" && has "$H/.ssh" || fail "run: $(cat "$LOG")"
+grep -qE "restic backup --json --tag bxos,computer-[0-9a-f]{12} --exclude-caches --one-file-system --exclude node_modules" "$LOG" && has "$H/Projects" && has "$H/Documents" && has "$H/.ssh" || fail "run: $(cat "$LOG")"
 ! has "$H/code" || fail 'a folder that does not exist was added'
 
 # ---- default and --all ----
@@ -84,7 +84,7 @@ run "$binary" backup cleanup custom --daily=14 --weekly=4 --monthly=12 --yes --j
 : > "$LOG"; run "$binary" backup data run --target=do --yes >/dev/null
 grep -qE 'restic forget --tag bxos,computer-[0-9a-f]{12} --tag bxos-machine,computer-[0-9a-f]{12} --group-by tags --keep-last 1 --keep-daily 14 --keep-weekly 4 --keep-monthly 12 --prune' "$LOG" || fail "cleanup after a save: $(grep '^restic' "$LOG")"
 : > "$LOG"; run "$binary" backup data run --target=do --yes >/dev/null; ! has 'restic forget' || fail 'only once a day'
-grep -qE 'restic backup --tag bxos,computer-' "$LOG" || fail 'the tag of this computer'
+grep -qE 'restic backup --json --tag bxos,computer-' "$LOG" || fail 'the tag of this computer'
 run "$binary" backup cleanup now --target=do --yes >/dev/null; has 'restic forget' || fail 'cleanup now'
 
 # ---- schedule ----
