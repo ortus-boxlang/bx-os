@@ -39,7 +39,9 @@ class extends="bxos.core.BaseCommand" {
 						"get",
 						"set",
 						"reset",
-						"restore"
+						"restore",
+						"page",
+						"do"
 					]
 				}
 			],
@@ -53,6 +55,26 @@ class extends="bxos.core.BaseCommand" {
 					name: "value",
 					type: "value",
 					desc: "For set: the new value (never a key or token)"
+				},
+				{
+					name: "changes",
+					type: "value",
+					desc: "For set: several settings at once, as a JSON object"
+				},
+				{
+					name: "restart",
+					type: "bool",
+					desc: "For set --changes: restart Boxy afterwards when it is running"
+				},
+				{
+					name: "extra",
+					type: "value",
+					desc: "For do: the other words the action needs, as a JSON object"
+				},
+				{
+					name: "secret-file",
+					type: "value",
+					desc: "For do: a private file holding a secret (deleted once read)"
 				},
 				{
 					name: "file",
@@ -80,7 +102,10 @@ class extends="bxos.core.BaseCommand" {
 				"bxos boxy settings model set --key=params.temperature --value=0.3 --yes --json",
 				"bxos boxy settings activity get --level=warn --tail=50 --json",
 				"bxos boxy settings advanced restore --file=Agent.yml.20270101-093015 --yes",
-				"bxos boxy settings advanced reset --yes"
+				"bxos boxy settings advanced reset --yes",
+				"bxos boxy settings look page --json",
+				"bxos boxy settings tools set --changes='{""cleanInput"":true}' --restart --yes",
+				"bxos boxy settings routines do --key=routine.pause --value=brief --yes"
 			]
 		};
 	}
@@ -107,9 +132,44 @@ class extends="bxos.core.BaseCommand" {
 				given[ key ] = value;
 		}
 		var action = len( input.argument( "action" ) ) ? input.argument( "action" ) : "get";
+		var area = input.argument( "area" );
+		if ( action == "page" )
+			return page(
+				area,
+				given,
+				input
+			);
+		if ( action == "do" || ( action == "set" && input.option( "changes", "" ) != "" ) ) {
+			var panelModel = new bxos.models.boxy.BoxyPanel();
+			if ( action == "do" ) {
+				var extra = jsonOption( input, "extra" );
+				if ( input.option( "secret-file", "" ) != "" )
+					extra.secretFile = input.option( "secret-file" );
+				return show(
+					panelModel.act(
+						given.key ?: "",
+						given.value ?: "",
+						extra,
+						input.isYes(),
+						input.isDryRun()
+					),
+					input
+				);
+			}
+			return show(
+				panelModel.change(
+					area,
+					jsonOption( input, "changes" ),
+					input.flag( "restart" ),
+					input.isYes(),
+					input.isDryRun()
+				),
+				input
+			);
+		}
 		return show(
 			new bxos.models.boxy.BoxySettings().run(
-				input.argument( "area" ),
+				area,
 				action,
 				given,
 				input.isYes(),
@@ -117,5 +177,57 @@ class extends="bxos.core.BaseCommand" {
 			),
 			input
 		);
+	}
+
+	/**
+	 * Prints the combined read of a page.
+	 *
+	 * @param area The page.
+	 * @param given The source, level and tail options that were typed.
+	 * @param input The checked CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	private function page(
+		required string area,
+		required struct given,
+		required any input
+	) {
+		var data = new bxos.models.boxy.BoxyPanel().page( arguments.area, arguments.given );
+		var lines = [ "Boxy settings page: " & arguments.area, "Add --json for the values." ];
+		return show(
+			new bxos.core.Outcome().say(
+				"ok",
+				data,
+				false,
+				lines
+			),
+			arguments.input
+		);
+	}
+
+	/**
+	 * Reads a JSON object given as an option.
+	 *
+	 * @param input The checked CommandInput.
+	 * @param name The option.
+	 *
+	 * @return The struct, empty when the option is not there. Stops with a usage error when it is not a JSON object.
+	 */
+	private struct function jsonOption( required any input, required string name ) {
+		var text = arguments.input.option( arguments.name, "" );
+		if ( !len( text ) )
+			return {};
+		try {
+			var parsed = jsonDeserialize( text );
+		} catch ( any e ) {
+			var parsed = "";
+		}
+		if ( !isStruct( parsed ) )
+			throw(
+				type = "BxOS.Usage",
+				message = "--" & arguments.name & " must be a JSON object"
+			);
+		return parsed;
 	}
 }

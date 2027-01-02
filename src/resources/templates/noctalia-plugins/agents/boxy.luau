@@ -190,6 +190,9 @@ local function links(a)
 		running and ui.button({ key = "web", text = "Web", glyph = "world", variant = "ghost", controlSize = "sm", tooltip = "bx-agents' web page: past chats, files, skills (Super+Shift+Period)", onClick = function()
 			bxos.run({ "ai", "agents", "open" }, function() end, 10000)
 		end }) or ui.spacer({}),
+		ui.button({ key = "settings", text = "Settings", glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "Boxy settings: look, voice, model, tools and more", onClick = function()
+			noctalia.togglePanel("bxos/boxy-settings:panel")
+		end }),
 		ui.button({ key = "logs", text = "Logs", glyph = "file-text", variant = "ghost", controlSize = "sm", tooltip = "bx-agents' log viewer", onClick = function()
 			noctalia.runInTerminal(shq(bxos.command()) .. " ai agents " .. shq(str(a.name)) .. " logs --ui")
 			panel.close()

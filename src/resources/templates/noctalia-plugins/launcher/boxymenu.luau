@@ -66,14 +66,7 @@ local function render()
 		end, haveAgent),
 		ui.separator({}),
 		row("settings", "settings", "Settings", function()
-			bxos.json({ "boxy", "config", "--json" }, function(d, err)
-				if type(d) == "table" and type(d.file) == "string" then
-					noctalia.openPath(d.file)
-				else
-					noctalia.notifyError(err or "could not open Boxy's settings")
-				end
-			end)
-			panel.close()
+			noctalia.togglePanel("bxos/boxy-settings:panel")
 		end),
 		row("hide", "eye-off", "Hide", function()
 			act({ "boxy", "icon", "hide" })
