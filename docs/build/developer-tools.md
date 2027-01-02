@@ -16,7 +16,7 @@ bxos git signing on --yes
 bxos pkg install bruno --yes
 ```
 
-<video src="../../assets/clips/devtools-cli.webm" poster="../../assets/screenshots/devtools-doctor.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/devtools-cli.webm" poster="/assets/screenshots/devtools-doctor.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Check your setup
 

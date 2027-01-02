@@ -158,7 +158,7 @@ BxOS has its own sound theme, made from KDE's Ocean and Ubuntu's Yaru (CC-BY-SA-
 
 The startup sound plays straight through ALSA, so it needs no login. A machine without a sound card (most VMs) stays silent.
 
-<video src="../../assets/clips/boot-splash.webm" poster="../../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/boot-splash.webm" poster="/assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
 ### The disk unlock screen
 
