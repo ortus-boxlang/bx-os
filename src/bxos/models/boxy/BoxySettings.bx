@@ -228,7 +228,10 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * Adding or replacing a secret is not done here: bxAgents reads the value from its standard input (`vault add NAME --stdin`), never from the command line.
 	 *
-	 * @return { available, secrets, status, audit } where secrets is an array of { name, ... } rows without any value, hash or key field.
+	 * `vault list` and `vault audit` answer a bare array: list rows are { name, scope, owner, description, hosts[], createdAt, updatedAt, lastUsedAt } and audit rows
+	 * { id, at, action, scope, owner, name, actor, via, host, ok }. `vault status` is { keySource none|file|env, keyId, secrets (a count), wrongKey (a count), database (a path) }.
+	 *
+	 * @return { available, secrets, status, audit } where secrets is an array of rows without any value, hash or key field, and dates are plain text (2027-01-02 02:28:56).
 	 */
 	struct function secrets() {
 		var listed = variables.client.call( [ "vault", "list" ] );
@@ -236,19 +239,22 @@ class extends="bxos.core.BaseModel" {
 			return unavailable( listed );
 		var status = variables.client.call( [ "vault", "status" ] );
 		var audit = variables.client.call( [ "vault", "audit" ] );
-		return { available: true, secrets: variables.map.withoutSecrets( variables.map.listOf( listed.data, "secrets" ) ), status: status.ok && isStruct( status.data ) ? statusWithoutKey( status.data ) : {}, audit: audit.ok ? variables.map.withoutSecrets( variables.map.listOf( audit.data, "events" ) ) : [] };
+		return { available: true, secrets: variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( listed.data, "" ) ) ), status: status.ok && isStruct( status.data ) ? statusWithoutKey( status.data ) : {}, audit: audit.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( audit.data, "" ) ) ) : [] };
 	}
 
 	/**
 	 * Reads the web app and its data, and checks how safe it is set up.
 	 *
-	 * The facts come from what bx-agents documents: `agentApi` (access, tokens, tokenEnvVar, allowedIPs, rateLimit { requests, perSeconds }) in the settings, the
-	 * accounts of `users list`, the access tokens of `token list`, the vault state, the `middleware` list and the gateways of `inspect`. The address the server
+	 * The facts come from what bx-agents prints: `agentApi` (access, tokens, tokenEnvVar, allowedIPs, rateLimit { requests, perSeconds }) in the settings, the
+	 * accounts of `users list` ({ username, displayName, admin, active }), the access tokens of `token list` ({ name, scope, status active|revoked, createdAt, expiresAt, lastUsedAt }),
+	 * the vault state (`keyBesideDatabase` is keySource == "file"), the `middleware` list and the gateways of `inspect`. The address the server
 	 * listens on is not an Agent.yml setting (`bxAgents serve --host`): BxOS's own service always binds 127.0.0.1, so that is the default here.
+	 * `users list` is an empty array unless the app is served with accounts declared, so an empty list is reported as `accounts.declared` false, never as "no accounts".
 	 *
 	 * @param listenHost The address the web app listens on. Default "127.0.0.1", what the BxOS service uses.
 	 *
-	 * @return { available, data, users, tokens, exposure, exposures, security, worst, vault } where vault is { available:false, error, hint } when the vault status could not be read (the check then says so and claims nothing about it), and security is from BoxyWebSecurity.check().
+	 * @return { available, data, accounts, users, tokens, activeTokens, exposure, exposures, security, worst, vault } where accounts is { declared, count, hint } (declared is false and hint says
+	 *         "No accounts are declared, or the app is not running" when the list is empty), activeTokens counts the tokens that are not revoked, and vault is { available:false, error, hint } when the vault status could not be read (the check then says so and claims nothing about it), and security is from BoxyWebSecurity.check().
 	 *         Accounts and tokens come without hashes or token values.
 	 */
 	struct function webApp( string listenHost = "127.0.0.1" ) {
@@ -261,12 +267,18 @@ class extends="bxos.core.BaseModel" {
 		var tokens = variables.client.call( [ "token", "list" ] );
 		var vault = variables.client.call( [ "vault", "status" ] );
 		var inspected = variables.client.call( [ "inspect" ] );
-		var userRows = users.ok ? variables.map.withoutSecrets( variables.map.listOf( users.data, "users" ) ) : [];
-		var tokenRows = tokens.ok ? variables.map.withoutSecrets( variables.map.listOf( tokens.data, "tokens" ) ) : [];
+		var userRows = users.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( users.data, "" ) ) ) : [];
+		var tokenRows = tokens.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( tokens.data, "" ) ) ) : [];
 		var adminCount = 0;
 		for ( var row in userRows )
-			if ( lCase( toString( row.role ?: "" ) ) == "admin" )
+			if ( isBoolean( row.admin ?: false ) && ( row.admin ?: false ) )
 				adminCount++;
+		// a revoked token stays in the list but no longer works
+		var activeTokens = tokenRows.filter( function( row ) {
+			return lCase( toString( row.status ?: "active" ) ) == "active";
+		} );
+		var vaultData = vault.ok && isStruct( vault.data ) ? vault.data : {};
+		var keySource = lCase( toString( vaultData.keySource ?: "" ) );
 		var gateways = [];
 		var inspectedGateways = inspected.ok && isStruct( inspected.data ) ? ( inspected.data.gateways ?: [] ) : [];
 		for ( var gateway in variables.map.gatewaysPanel( inspectedGateways ) )
@@ -283,33 +295,37 @@ class extends="bxos.core.BaseModel" {
 			userCount             : userRows.len(),
 			adminCount            : adminCount,
 			// only tokens that still work count; a token with no expires date never stops working
-			tokens                : tokenRows.filter( function( row ) {
-				return lCase( toString( row.status ?: "active" ) ) == "active";
-			} ).map( function( row ) {
-				return { name: row.name ?: "", expiresDays: len( toString( row.expires ?: "" ) ) ? 1 : 0 };
+			tokens                : activeTokens.map( function( row ) {
+				return { name: row.name ?: "", expiresDays: len( toString( row.expiresAt ?: "" ) ) ? 1 : 0 };
 			} ),
 			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIPs", [] ) ),
 			requestsPerMinute     : perSeconds > 0 ? val( variables.map.valueOf( values, "agentApi.rateLimit.requests", 0 ) ) * 60 / perSeconds : 0,
-			vaultVerified         : vault.ok && isStruct( vault.data ) && structKeyExists( vault.data, "sealed" ),
-			vaultKeyBesideDatabase: vault.ok && isStruct( vault.data ) ? ( vault.data.keyBesideDatabase ?: false ) : false,
-			secretsSealed         : vault.ok && isStruct( vault.data ) ? ( vault.data.sealed ?: true ) : true,
+			vaultVerified         : len( keySource ) > 0,
+			vaultKeyBesideDatabase: keySource == "file",
+			// with no key at all, stored secrets are not sealed; an empty vault has nothing to seal
+			secretsSealed         : keySource != "none" || val( vaultData.secrets ?: 0 ) == 0,
+			vaultWrongKeyCount    : val( vaultData.wrongKey ?: 0 ),
 			approvalsOn           : variables.map.middlewareEntry( values, "humanInTheLoop" ).present,
 			inputGuardOn          : variables.map.middlewareEntry( values, "inputSanitizer" ).present,
 			gatewaysOn            : gateways
 		};
 		var findings = variables.security.check( facts );
-		return { available: true, data: data.ok ? data.data : {}, users: userRows, tokens: tokenRows, exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ), vault: vault.ok ? {} : unavailable( vault ) };
+		var declared = userRows.len() > 0;
+		var accounts = { declared: declared, count: userRows.len(), hint: declared ? "" : "No accounts are declared, or the app is not running" };
+		return { available: true, data: data.ok ? data.data : {}, accounts: accounts, users: userRows, tokens: tokenRows, activeTokens: activeTokens.len(), exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ), vault: vault.ok ? {} : unavailable( vault ) };
 	}
 
 	/**
-	 * Reads the routines and their latest report. `bxAgents routines list --json` and `routines report --json`.
+	 * Reads the routines and their latest report. `bxAgents routines list --json` is a bare array, but plain text when `routines.enabled` is not true.
 	 *
-	 * @return { available, routines, report, limits } where limits is the `routines.*` settings.
+	 * @return { available, routines, report, limits } where limits is the `routines.*` settings; { available: false, hint: "Routines are not turned on" } when the list is not an array.
 	 */
 	struct function routines() {
 		var listed = variables.client.call( [ "routines", "list" ] );
 		if ( !listed.ok )
 			return unavailable( listed );
+		if ( !isArray( listed.data ) )
+			return { available: false, error: "", hint: "Routines are not turned on" };
 		var report = variables.client.call( [ "routines", "report" ] );
 		var settings = variables.client.call( [ "settings", "list" ] );
 		var limits = {};
@@ -319,48 +335,69 @@ class extends="bxos.core.BaseModel" {
 				if ( left( k, 9 ) == "routines." )
 					limits[ mid( k, 10, len( k ) ) ] = values[ k ];
 		}
-		return { available: true, routines: variables.map.listOf( listed.data, "routines" ), report: report.ok ? report.data : {}, limits: limits };
+		return { available: true, routines: variables.map.withCleanTimes( listed.data ), report: report.ok && isStruct( report.data ) ? report.data : {}, limits: limits };
 	}
 
 	/**
-	 * Reads token use by model and the recent conversations. `bxAgents stats --by=model --json` and `sessions list --json`.
+	 * Reads token use by model and the recent conversations. `bxAgents stats --by=model --json` is { enabled, report { by, days, calls, promptTokens, completionTokens,
+	 * totalTokens, first, last, groups[{ name, calls, promptTokens, completionTokens, totalTokens }] } } and `sessions list --json` is a bare array.
 	 *
-	 * @return { available, stats, sessions }.
+	 * @return { available, stats, sessions }: stats is the answer as it is (stats.enabled false means usage is not counted), sessions have plain dates.
 	 */
 	struct function usage() {
 		var stats = variables.client.call( [ "stats", "--by=model" ] );
 		if ( !stats.ok )
 			return unavailable( stats );
 		var sessions = variables.client.call( [ "sessions", "list" ] );
-		return { available: true, stats: stats.data, sessions: sessions.ok ? variables.map.listOf( sessions.data, "sessions" ) : [] };
+		return { available: true, stats: stats.data, sessions: sessions.ok ? variables.map.withCleanTimes( variables.map.listOf( sessions.data, "" ) ) : [] };
 	}
 
 	/**
-	 * Reads the logs. `bxAgents logs [AREA] --level=LEVEL --tail=N --json`.
+	 * Reads the logs. `bxAgents logs --json` is { logs[{ file, area, bytes, modified }] } (which logs exist) and `bxAgents logs AREA --level=LEVEL --tail=N --json`
+	 * is { area, lines[{ time, level, area, subject, message }] }.
 	 *
-	 * @param area agent, gateways, routines, api or all. Default "all".
+	 * @param area agent, gateways, routines, heartbeat, api or all. Default "all": the lines of every log that exists, oldest first.
 	 * @param level debug, info, warn or error: the lowest level to show. Default "warn".
-	 * @param tail How many of the newest lines, 1 to 1000. Default 100.
+	 * @param tail How many of the newest lines of each log, 1 to 1000. Default 100.
 	 *
-	 * @return { available, lines }. Throws BxOS.Usage for a word that is not in the lists.
+	 * @return { available, files, lines }: files is the list of logs, lines the log lines (for all, at most `tail` of the newest). Throws BxOS.Usage for a word that is not in the lists.
 	 */
 	struct function logs( string area = "all", string level = "warn", numeric tail = 100 ) {
-		if ( !arrayFind( [ "all", "agent", "gateways", "routines", "api" ], arguments.area ) )
-			usageError( arguments.area & " is not a log area (all, agent, gateways, routines, api)" );
+		var areas = [ "agent", "gateways", "routines", "heartbeat", "api" ];
+		if ( arguments.area != "all" && !arrayFind( areas, arguments.area ) )
+			usageError( arguments.area & " is not a log area (all, " & areas.toList( ", " ) & ")" );
 		if ( !arrayFind( [ "debug", "info", "warn", "error" ], arguments.level ) )
 			usageError( arguments.level & " is not a log level (debug, info, warn, error)" );
 		if ( arguments.tail < 1 || arguments.tail > 1000 || arguments.tail != int( arguments.tail ) )
 			usageError( "--tail is a whole number from 1 to 1000" );
-		// the area is a word after the verb, as in `bxAgents logs gateways --tail=50`
-		var words = [ "logs" ];
-		if ( arguments.area != "all" )
-			words.append( arguments.area );
-		words.append( "--level=" & arguments.level );
-		words.append( "--tail=" & arguments.tail );
-		var result = variables.client.call( words );
-		if ( !result.ok )
-			return unavailable( result );
-		return { available: true, lines: variables.map.listOf( result.data, "lines" ) };
+		var listed = variables.client.call( [ "logs" ] );
+		if ( !listed.ok )
+			return unavailable( listed );
+		var files = isStruct( listed.data ) ? variables.map.withCleanTimes( variables.map.listOf( listed.data, "logs" ) ) : [];
+		var wanted = [];
+		if ( arguments.area == "all" ) {
+			for ( var file in files )
+				if ( arrayFind( areas, file.area ?: "" ) && !arrayFind( wanted, file.area ) )
+					wanted.append( file.area );
+		} else
+			wanted = [ arguments.area ];
+		var lines = [];
+		for ( var name in wanted ) {
+			var result = variables.client.call( [ "logs", name, "--level=" & arguments.level, "--tail=" & arguments.tail ] );
+			if ( !result.ok )
+				return unavailable( result );
+			if ( isStruct( result.data ) )
+				for ( var line in variables.map.listOf( result.data, "lines" ) )
+					lines.append( line );
+		}
+		lines = variables.map.withCleanTimes( lines );
+		// the newest lines of all the logs together, in time order (the time is text that sorts)
+		lines.sort( function( a, b ) {
+			return compare( toString( a.time ?: "" ), toString( b.time ?: "" ) );
+		} );
+		if ( lines.len() > arguments.tail )
+			lines = lines.slice( lines.len() - arguments.tail + 1 );
+		return { available: true, files: files, lines: lines };
 	}
 
 	/**
