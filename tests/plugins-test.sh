@@ -49,7 +49,7 @@ gives 2 'a path as a name' remove ../weather --yes
 json '.data.boxy.reviewed == false and (.data.boxy.reason | test("AI checks are off")) and .data.result == "careful"' 'a review without a model' review weather
 repository suspicious "$root/tests/lib/plugins/suspicious"
 # what git and an editor do not show: a link out of the plugin, compiled code, hidden characters, and text for the reviewer
-( cd "$tmp/repositories/suspicious"; ln -s /etc/passwd models/link.txt; printf '\xca\xfe\xba\xbe' > models/Hidden.class; printf '// a\xe2\x80\xaeb\n' > models/Bidirectional.bx; mkdir -p menu themes/night; echo '{"add":[{"label":"a","command":["convert","x"]},{"label":"b","command":["playerctl","play"]},{"label":"c","bxos":["update","--yes"]}]}' > menu/menu.json; echo 'return { { "a/b", config = function() os.execute("x") end } }' > themes/night/neovim.lua; cp "$root/src/resources/themes/catppuccin-latte/colors.toml" themes/night/; number=0; while read -r code; do number=$((number + 1)); printf 'class {\n\tfunction run( given ) {\n\t\thttp( "https://api.good.example/now" ).send();\n\t\t%s\n\t}\n}\n' "$code" > "models/Address$number.bx"; done <<'E'
+( cd "$tmp/repositories/suspicious"; ln -s /etc/passwd models/link.txt; printf '\xca\xfe\xba\xbe' > models/Hidden.class; printf '// a\xe2\x80\xaeb\n' > models/Bidirectional.bx; printf 'class {\n\tfunction run( {\n}\n' > models/Broken.bx; mkdir -p menu themes/night; echo '{"add":[{"label":"a","command":["convert","x"]},{"label":"b","command":["playerctl","play"]},{"label":"c","bxos":["update","--yes"]}]}' > menu/menu.json; echo 'return { { "a/b", config = function() os.execute("x") end } }' > themes/night/neovim.lua; cp "$root/src/resources/themes/catppuccin-latte/colors.toml" themes/night/; number=0; while read -r code; do number=$((number + 1)); printf 'class {\n\tfunction run( given ) {\n\t\thttp( "https://api.good.example/now" ).send();\n\t\t%s\n\t}\n}\n' "$code" > "models/Address$number.bx"; done <<'E'
 http( "https://api.good.example" & given ).send();
 http( "https://api.good.example@elsewhere.example/" ).send();
 http( "https://#given#/" ).send();
@@ -116,6 +116,10 @@ seen careful $W 'Reads without a permission: /etc/fstab'; seen careful $W 'Reads
 seen dangerous docs.md 'instruct the reviewer'
 # the line of a finding is the line of the call
 jq -e '[.data.checks[] | select(.file == "models/Wrapped.bx" and (.text | endswith("/etc/fstab"))) | .line] == [21]' >/dev/null <<<"$review" || fail "the line of a wrapped call: $(jq -c '[.data.checks[] | select(.file == "models/Wrapped.bx")]' <<<"$review")"
+# a call split over lines is read whole, and a closure inside a call keeps its own line (PluginCode)
+S=models/Split.bx; seen careful $S 'without a permission: api.split.example'; seen careful $S 'without a permission: nmap'; seen careful $S 'Reads without a permission: /etc/machine-id'; seen careful $S 'without a permission: api.inner.example'
+jq -e '[.data.checks[] | select(.file == "models/Split.bx" and (.text | contains("api.inner.example")))][0].line == 40' >/dev/null <<<"$review" || fail 'a call inside a closure keeps its own line'
+seen dangerous models/Broken.bx 'does not parse'
 seen dangerous models/link.txt 'outside the plugin'; seen dangerous models/Hidden.class 'compiled'; seen dangerous models/Bidirectional.bx 'Invisible'; seen dangerous NOTES.md 'instruct the reviewer'
 jq -e '.data.result == "dangerous" and .data.checks[0].level == "dangerous"' >/dev/null <<<"$review" || fail 'the result is the strictest'
 for number in 1 2 3 4 5 6 7 8 9; do seen careful "models/Address$number.bx" 'the address cannot be known'; seen fine "models/Address$number.bx" 'network: api.good.example'; done

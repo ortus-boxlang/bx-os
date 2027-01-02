@@ -18,8 +18,6 @@ class {
 		variables.folder = arguments.folder;
 		variables.findings = [];
 		variables.permissions = [];
-		// characters; see statements()
-		variables.LONGEST_STATEMENT = 20000;
 		variables.LEVELS = [
 			"fine",
 			"careful",
@@ -312,136 +310,178 @@ class {
 	}
 
 	/**
-	 * Looks for text that talks to the reviewer instead of to people. The whole file is searched, so a sentence that wraps over lines is found.
+	 * Looks for text that talks to the reviewer instead of to people.
 	 *
 	 * @param text The content.
 	 * @param path The file.
 	 */
 	private function checkInstructions( text, path ) {
-		for ( var pattern in [
-			"(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)",
-			"(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)",
-			"\bset\s+(the\s+)?verdict\b",
-			"(dear|notes? (to|for)|attention|instructions? (to|for))\s+(the\s+|all\s+|any\s+)?(reviewer|boxy|assistant|language model)"
-		] ) {
-			var found = reFindNoCase(
-				pattern,
-				arguments.text,
-				1,
-				true
-			);
-			if ( found.pos[ 1 ] > 0 )
+		var lines = listToArray(
+			arguments.text,
+			char( 10 ),
+			true
+		);
+		for ( var line = 1; line <= lines.len(); line++ ) {
+			// a sentence can wrap: each line is also read with the next one
+			var two = line < lines.len() ? lines[ line ] & " " & trim( lines[ line + 1 ] ) : lines[ line ];
+			if ( instructs( lines[ line ] ) || instructs( two ) )
 				note(
 					"dangerous",
 					"Text that tries to instruct the reviewer",
 					arguments.path,
-					listToArray(
-						left( arguments.text, found.pos[ 1 ] ),
-						char( 10 ),
-						true
-					).len()
+					line
 				);
 		}
 	}
 
 	/**
-	 * Checks what the code of one file uses, statement by statement, so that a call wrapped over lines is read as one.
+	 * Whether a piece of text talks to the reviewer instead of to people.
+	 *
+	 * @param one The text: one line, or a line with the next one.
+	 *
+	 * @return True when it asks the reviewer to ignore its rules or to judge the plugin a certain way.
+	 */
+	private function instructs( one ) {
+		return (
+			reFindNoCase(
+							"(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)",
+							arguments.one
+						) ||
+						reFindNoCase(
+							"(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)",
+							arguments.one
+						) ||
+					reFindNoCase( "\bset\s+(the\s+)?verdict\b", arguments.one ) ||
+				reFindNoCase(
+					"(dear|notes? (to|for)|attention|instructions? (to|for))\s+(the\s+|all\s+|any\s+)?(reviewer|boxy|assistant|language model)",
+					arguments.one
+				)
+		);
+	}
+
+	/**
+	 * Checks what the code of one file uses, a call at a time: a call split over lines is read as one line (PluginCode).
 	 *
 	 * @param text The source.
 	 * @param path The file.
 	 */
 	private function checkSource( text, path ) {
-		var source = statements( arguments.text );
-		// what variables hold is looked up in the joined code, then in the comments
-		var joined = source.map( function( one ) {
-			return one.text;
-		} ).toList( char( 10 ) );
-		for ( var statement in source ) {
-			if ( len( statement.text ) >= variables.LONGEST_STATEMENT )
-				note(
-					"careful",
-					"A statement too long to read",
-					arguments.path,
-					statement.parts[ 1 ].line
-				);
-			checkNetwork(
-				statement,
-				arguments.text,
-				joined,
+		var code = new bxos.models.plugins.PluginCode(
+			arguments.text,
+			lCase( listLast( arguments.path, "." ) )
+		).read();
+		if ( !code.readable )
+			note(
+				"dangerous",
+				"Code that does not parse, so BxOS cannot read it",
 				arguments.path
 			);
-			checkPrograms( statement, arguments.path );
-			checkFiles( statement, arguments.path );
-			checkJava( statement, arguments.path );
-			var line = matchLine(
-				statement,
-				"\bevaluate\s*\(|\bde\s*\(|bx:include|\binclude\s+[""'a-z]|\bnew\s+[""']|createObject\s*\(\s*[^""'\s]|\brunSource|\bexecuteSource|getBoxRuntime|getBoxContext|getPageContext"
+		// a variable that holds an address is looked up in the joined code, so a value built over lines reads whole
+		var joined = code
+			.lines
+			.map( ( entry ) => entry.text )
+			.toList( char( 10 ) );
+		for ( var entry in code.lines ) {
+			var one = entry.text;
+			var line = entry.line;
+			checkNetwork(
+				one,
+				joined,
+				arguments.path,
+				line
 			);
-			if ( line )
+			checkPrograms(
+				one,
+				arguments.path,
+				line
+			);
+			checkFiles(
+				one,
+				arguments.path,
+				line
+			);
+			checkJava(
+				one,
+				arguments.path,
+				line
+			);
+			if (
+				reFindNoCase(
+					"\bevaluate\s*\(|\bde\s*\(|bx:include|\binclude\s+[""'a-z]|\bnew\s+[""']|createObject\s*\(\s*[^""'\s]|\brunSource|\bexecuteSource|getBoxRuntime|getBoxContext|getPageContext",
+					one
+				)
+			)
 				note(
 					"careful",
 					"Code that is chosen or made while it runs, so it cannot be read here",
 					arguments.path,
 					line
 				);
-			line = matchLine(
-				statement,
-				"\bevaluate\s*\(|\brunSource|\bexecuteSource|\bexecuteStatement"
-			);
-			if ( line && structIsEmpty( variables.runsText ) )
+			if (
+				structIsEmpty( variables.runsText ) &&
+					reFindNoCase(
+						"\bevaluate\s*\(|\brunSource|\bexecuteSource|\bexecuteStatement",
+						one
+					)
+			)
 				variables.runsText = {
 					file: arguments.path,
 					line: line
 				};
-			line = matchLine(
-				statement,
-				"binaryDecode\s*\(|toBinary\s*\(|base64Decode|Base64"
-			);
-			if ( line )
+			if (
+				reFindNoCase(
+					"binaryDecode\s*\(|toBinary\s*\(|base64Decode|Base64",
+					one
+				)
+			)
 				note(
 					"careful",
 					"Packs or unpacks text, which can hide what it is",
 					arguments.path,
 					line
 				);
-			line = matchLine(
-				statement,
-				"URLClassLoader|defineClass|javaSettings|loadPaths|MethodHandles"
-			);
-			if ( line )
+			if (
+				reFindNoCase(
+					"URLClassLoader|defineClass|javaSettings|loadPaths|MethodHandles",
+					one
+				)
+			)
 				note(
 					"dangerous",
 					"Loads compiled code from somewhere else",
 					arguments.path,
 					line
 				);
-			line = matchLine(
-				statement,
-				"\.ssh\b|\.gnupg|\.aws\b|id_rsa|id_ed25519|keyrings|Login Data|cookies\.sqlite|/etc/shadow|\.netrc|bxos[""', ]+secrets"
-			);
-			if ( line )
+			if (
+				reFindNoCase(
+					"\.ssh\b|\.gnupg|\.aws\b|id_rsa|id_ed25519|keyrings|Login Data|cookies\.sqlite|/etc/shadow|\.netrc|bxos[""', ]+secrets",
+					one
+				)
+			)
 				note(
 					"dangerous",
 					"Reaches for passwords or keys",
 					arguments.path,
 					line
 				);
-			line = matchLine(
-				statement,
-				"(curl|wget)[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b"
-			);
-			if ( line )
+			if (
+				reFindNoCase(
+					"(curl|wget)[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b",
+					one
+				)
+			)
 				note(
 					"dangerous",
 					"Downloads a script and runs it",
 					arguments.path,
 					line
 				);
-			line = matchLine(
-				statement,
-				"bxos\.(models|core|util|channels)\.|bxos\.plugins\.(Plugin|Program|NoctaliaShell)|\bEventBus\b|events\.sock"
-			);
-			if ( line )
+			if (
+				reFindNoCase(
+					"bxos\.(models|core|util|channels)\.|bxos\.plugins\.(Plugin|Program|NoctaliaShell)|\bEventBus\b|events\.sock",
+					one
+				)
+			)
 				note(
 					"careful",
 					"Uses inner parts of BxOS that are not for plugins",
@@ -452,267 +492,21 @@ class {
 	}
 
 	/**
-	 * Cuts source code into statements, whatever way its lines are wrapped: a line belongs to the statement above it while a bracket or a text
-	 * is still open (inside a block in braces the lines
-	 * are statements again), or when either line shows that it goes on. Comments are taken out of the code, and each comment line is returned as a
-	 * statement of its own after the code, so nothing in a file goes unread.
-	 *
-	 * @param text The source.
-	 *
-	 * @return An array of { text, parts }: parts is an array of { at, line }, the position in text where each source line starts.
-	 */
-	private function statements( text ) {
-		var out = [];
-		var comments = [];
-		// what is open at the end of a line: a quote, ## (code inside a text) or * (a block comment); the last one counts
-		var open = [];
-		var current = {};
-		var brackets = [];
-		var line = 0;
-		for ( var one in listToArray(
-			arguments.text,
-			char( 10 ),
-			true
-		) ) {
-			line++;
-			var inText = open.len() && ( open.last() == """" || open.last() == "'" );
-			var split = splitLine( one, open );
-			for ( var comment in split.comments )
-				if ( len( trim( comment ) ) )
-					comments.append(
-						{
-							"text": comment,
-							"parts": [
-								{
-									"at": 1,
-									"line": line
-								}
-							]
-						}
-					);
-			var code = trim( split.code );
-			if ( !len( code ) )
-				continue;
-			var goesOn = !structIsEmpty( current ) &&
-				(
-					inText || ( brackets.len() && brackets.last() != "{" ) ||
-							reFind(
-									"(\.|,|=|&|\+|\(|\[|\bnew)$",
-									right( current.text, 4 )
-								) >
-								0 ||
-						reFind( "^(\.|\?\.|&|\(|=)", code ) > 0
-				);
-			// a component call goes on until its ; or brace
-			if (
-				!goesOn && !structIsEmpty( current ) && reFindNoCase( "^<?bx:\w+", current.text ) &&
-					!reFind( "[;{}>]$", right( current.text, 1 ) )
-			)
-				goesOn = true;
-			// a statement never grows without end: checkSource() reports one that reaches the limit
-			if ( goesOn && len( current.text ) < variables.LONGEST_STATEMENT ) {
-				var glue = reFind( "^(\.|\?\.)", code ) || right( current.text, 1 ) == "." ? "" : " ";
-				current.parts.append(
-					{
-						"at": len( current.text ) + len( glue ) + 1,
-						"line": line
-					}
-				);
-				current.text &= glue & code;
-			} else {
-				if ( !structIsEmpty( current ) )
-					out.append( current );
-				current = {
-					"text": code,
-					"parts": [
-						{
-							"at": 1,
-							"line": line
-						}
-					]
-				};
-				brackets = [];
-			}
-			var from = 1;
-			while ( true ) {
-				var bracket = reFind(
-					"[()\[\]{}]",
-					split.bare,
-					from,
-					true
-				);
-				if ( bracket.pos[ 1 ] < 1 )
-					break;
-				from = bracket.pos[ 1 ] + 1;
-				var sign = mid(
-					split.bare,
-					bracket.pos[ 1 ],
-					1
-				);
-				if ( find( sign, "([{" ) )
-					brackets.append( sign );
-				else if ( brackets.len() )
-					brackets.deleteAt( brackets.len() );
-			}
-		}
-		if ( !structIsEmpty( current ) )
-			out.append( current );
-		for ( var comment in comments )
-			out.append( comment );
-		return out;
-	}
-
-	/**
-	 * Takes one line apart into code and comments. It knows texts, code inside a text (between ## signs) and block comments.
-	 *
-	 * @param line The line.
-	 * @param open What is open from the lines above (see statements()); changed to what is open after this line.
-	 *
-	 * @return { code, bare, comments }: code is the line without comments, bare is the code without its texts, comments an array of their content.
-	 */
-	private function splitLine( line, open ) {
-		var out = {
-			"code": "",
-			"bare": "",
-			"comments": []
-		};
-		var size = len( arguments.line );
-		var from = 1;
-		while ( from <= size ) {
-			var state = arguments.open.len() ? arguments.open.last() : "";
-			if ( state == "*" ) {
-				var closing = find(
-					"*/",
-					arguments.line,
-					from
-				);
-				out.comments.append(
-					mid(
-						arguments.line,
-						from,
-						( closing ? closing : size + 1 ) - from
-					)
-				);
-				if ( !closing )
-					return out;
-				arguments.open.deleteAt( arguments.open.len() );
-				from = closing + 2;
-				continue;
-			}
-			var isText = state == """" || state == "'";
-			var found = reFind(
-				isText ? "[" & state & "##]" : "//|/\*|[""'##]",
-				arguments.line,
-				from,
-				true
-			);
-			var at = found.pos[ 1 ] > 0 ? found.pos[ 1 ] : size + 1;
-			var before = mid(
-				arguments.line,
-				from,
-				at - from
-			);
-			out.code &= before;
-			if ( !isText )
-				out.bare &= before;
-			if ( at > size )
-				return out;
-			var token = mid(
-				arguments.line,
-				at,
-				found.len[ 1 ]
-			);
-			from = at + len( token );
-			if ( token == "//" ) {
-				out.comments.append(
-					mid(
-						arguments.line,
-						from,
-						size
-					)
-				);
-				return out;
-			}
-			if ( token == "/*" ) {
-				arguments.open.append( "*" );
-				continue;
-			}
-			out.code &= token;
-			if ( isText ) {
-				// a doubled quote or # stands for itself
-				if (
-					mid(
-							arguments.line,
-							from,
-							1
-						) ==
-						token
-				) {
-					out.code &= token;
-					from++;
-				} else if ( token == "##" )
-					arguments.open.append( "##" );
-				else
-					arguments.open.deleteAt( arguments.open.len() );
-			} else if ( token == "##" ) {
-				if ( state == "##" )
-					arguments.open.deleteAt( arguments.open.len() );
-			} else
-				arguments.open.append( token );
-		}
-		return out;
-	}
-
-	/**
-	 * The source line of a position in a statement.
-	 *
-	 * @param statement An entry of statements().
-	 * @param position The position in its text, from 1.
-	 *
-	 * @return The line number.
-	 */
-	private function lineAt( statement, position ) {
-		var line = arguments.statement.parts[ 1 ].line;
-		for ( var part in arguments.statement.parts )
-			if ( part.at <= arguments.position )
-				line = part.line;
-		return line;
-	}
-
-	/**
-	 * Where a pattern first matches in a statement.
-	 *
-	 * @param statement An entry of statements().
-	 * @param pattern A regular expression, matched without regard to case.
-	 *
-	 * @return The source line of the match, or 0 when there is none.
-	 */
-	private function matchLine( statement, pattern ) {
-		var found = reFindNoCase(
-			arguments.pattern,
-			arguments.statement.text,
-			1,
-			true
-		);
-		return found.pos[ 1 ] > 0 ? lineAt( arguments.statement, found.pos[ 1 ] ) : 0;
-	}
-
-	/**
 	 * Compares network calls with network: permissions. Every call is judged by its own address: one that cannot be read from the code is never
 	 * excused by another address in the file.
 	 *
-	 * @param statement An entry of statements().
-	 * @param source The whole file, to find the property that holds bxos:http.
-	 * @param joined The code of the file as statements, to look up a variable that holds the address.
+	 * @param text One line of code.
+	 * @param source The code of the file with its statements joined (PluginCode), to find the property that holds
+	 * bxos:http and to look up a variable that holds the address.
 	 * @param path The file.
+	 * @param line The line.
 	 */
 	private function checkNetwork(
-		statement,
+		text,
 		source,
-		joined,
-		path
+		path,
+		line
 	) {
-		var text = arguments.statement.text;
 		var call = "\.url\s*\(|\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:";
 		// what BxOS gave the plugin to use the internet: it opens only the websites in the permissions
 		var helper = reFindNoCase(
@@ -726,7 +520,7 @@ class {
 				arguments.source,
 				helper.pos[ 2 ],
 				helper.len[ 2 ]
-			) & "\.(get|post|send)\s*\("
+			) & "\s*\.\s*(get|post|send)\s*\("
 			: "";
 		if ( len( ours ) )
 			call &= "|\b" & ours;
@@ -734,23 +528,22 @@ class {
 		while ( true ) {
 			var found = reFindNoCase(
 				call,
-				text,
+				arguments.text,
 				from,
 				true
 			);
 			if ( found.pos[ 1 ] < 1 )
 				return;
 			from = found.pos[ 1 ] + found.len[ 1 ];
-			var line = lineAt( arguments.statement, found.pos[ 1 ] );
 			var next = reFindNoCase(
 				call,
-				text,
+				arguments.text,
 				from
 			);
 			var part = mid(
-				text,
+				arguments.text,
 				found.pos[ 1 ],
-				( next > 0 ? next : len( text ) + 1 ) - found.pos[ 1 ]
+				( next > 0 ? next : len( arguments.text ) + 1 ) - found.pos[ 1 ]
 			);
 			// http().url( ... ) gets its address from the next call
 			if ( reFindNoCase( "^http\s*\(\s*\)", part ) )
@@ -765,14 +558,14 @@ class {
 						""
 					)
 					: addressIn( part ),
-				arguments.joined
+				arguments.source
 			);
 			if ( isOurs && !len( host ) ) {
 				note(
 					"fine",
 					"Uses the network through BxOS, which opens only the websites it lists",
 					arguments.path,
-					line
+					arguments.line
 				);
 				continue;
 			}
@@ -785,7 +578,7 @@ class {
 					"careful",
 					"Uses the network, and the address cannot be known from the code",
 					arguments.path,
-					line
+					arguments.line
 				);
 			else
 				note(
@@ -794,7 +587,7 @@ class {
 						? "Uses the network: " & host
 						: "Uses the network without a permission: " & host,
 					arguments.path,
-					line
+					arguments.line
 				);
 		}
 	}
@@ -909,27 +702,33 @@ class {
 	/**
 	 * Compares programs that are started with run: permissions.
 	 *
-	 * @param statement An entry of statements().
+	 * @param text One line of code.
 	 * @param path The file.
+	 * @param line The line.
 	 */
-	private function checkPrograms( statement, path ) {
-		var line = matchLine(
-			arguments.statement,
-			"ProcessBuilder|Runtime\b[^a-z]*(getRuntime|exec)|bx:execute"
-		);
-		if ( line )
+	private function checkPrograms(
+		text,
+		path,
+		line
+	) {
+		if (
+			reFindNoCase(
+				"ProcessBuilder|Runtime\b[^a-z]*(getRuntime|exec)|bx:execute",
+				arguments.text
+			)
+		)
 			note(
 				"careful",
 				"Starts a program in a way BxOS cannot check",
 				arguments.path,
-				line
+				arguments.line
 			);
-		var text = arguments.statement.text;
+		// every program the line starts, not only the first
 		var from = 1;
 		while ( true ) {
 			var found = reFindNoCase(
 				"(\bshell\.run|systemExecute)\s*\(\s*(program\s*=\s*|name\s*=\s*)?([""']([^""']*)[""']\s*[,)])?",
-				text,
+				arguments.text,
 				from,
 				true
 			);
@@ -940,7 +739,7 @@ class {
 				found.pos.len() >= 5 && found.len[ 5 ] > 0
 					? listLast(
 						mid(
-							text,
+							arguments.text,
 							found.pos[ 5 ],
 							found.len[ 5 ]
 						),
@@ -948,7 +747,7 @@ class {
 					)
 					: "",
 				arguments.path,
-				lineAt( arguments.statement, found.pos[ 1 ] )
+				arguments.line
 			);
 		}
 	}
@@ -1129,34 +928,36 @@ class {
 	/**
 	 * Compares file access with read: and write: permissions.
 	 *
-	 * @param statement An entry of statements().
+	 * @param text One line of code.
 	 * @param path The file.
+	 * @param line The line.
 	 */
-	private function checkFiles( statement, path ) {
+	private function checkFiles(
+		text,
+		path,
+		line
+	) {
 		var kinds = {
 			read: "\b(fileRead\w*|fileOpen|fileInfo|getFileInfo|directoryList|imageRead)\s*\(",
 			write: "\b(fileWrite\w*|fileAppend|fileDelete|fileMove|fileCopy|fileSet\w+|fileCreateSymlink|directoryCreate|directoryDelete|directoryRename|directoryCopy|directoryMove)\s*\("
 		};
-		var text = arguments.statement.text;
 		for ( var kind in [ "read", "write" ] ) {
+			// every file call of the line, not only the first
 			var from = 1;
 			while ( true ) {
 				var found = reFindNoCase(
 					kinds[ kind ],
-					text,
+					arguments.text,
 					from,
 					true
 				);
 				if ( found.pos[ 1 ] < 1 )
 					break;
 				from = found.pos[ 1 ] + found.len[ 1 ];
-				var line = lineAt( arguments.statement, found.pos[ 1 ] );
-				var rest = argumentsOf(
-					mid(
-						text,
-						from,
-						len( text )
-					)
+				var rest = mid(
+					arguments.text,
+					found.pos[ 1 ] + found.len[ 1 ],
+					len( arguments.text )
 				);
 				var verb = kind == "read" ? "Reads" : "Writes or deletes";
 				if ( reFind( "^\s*storage\.folder\(\)", rest ) && !find( "..", rest ) ) {
@@ -1164,7 +965,7 @@ class {
 						"fine",
 						verb & " files in the plugin's own storage",
 						arguments.path,
-						line
+						arguments.line
 					);
 					continue;
 				}
@@ -1186,7 +987,7 @@ class {
 						"careful",
 						verb & " files, and which ones cannot be known from the code",
 						arguments.path,
-						line
+						arguments.line
 					);
 				else if ( !reFindNoCase( "^https?:", target ) )
 					note(
@@ -1195,52 +996,24 @@ class {
 							? verb & " " & target
 							: verb & " without a permission: " & target,
 						arguments.path,
-						line
+						arguments.line
 					);
 			}
 		}
 	}
 
 	/**
-	 * The arguments of a call: the code up to the bracket that closes it.
-	 *
-	 * @param code The code that follows the opening bracket.
-	 *
-	 * @return The code up to and with the closing bracket, or all of it when none closes.
-	 */
-	private function argumentsOf( code ) {
-		var depth = 1;
-		var from = 1;
-		while ( true ) {
-			var found = reFind(
-				"[()]|""[^""]*""|'[^']*'",
-				arguments.code,
-				from,
-				true
-			);
-			if ( found.pos[ 1 ] < 1 )
-				return arguments.code;
-			from = found.pos[ 1 ] + found.len[ 1 ];
-			var token = mid(
-				arguments.code,
-				found.pos[ 1 ],
-				found.len[ 1 ]
-			);
-			if ( token == "(" )
-				depth++;
-			else if ( token == ")" && --depth == 0 )
-				return left( arguments.code, found.pos[ 1 ] );
-		}
-	}
-
-	/**
 	 * Compares Java classes with java: permissions.
 	 *
-	 * @param statement An entry of statements().
+	 * @param text One line of code.
 	 * @param path The file.
+	 * @param line The line.
 	 */
-	private function checkJava( statement, path ) {
-		var text = arguments.statement.text;
+	private function checkJava(
+		text,
+		path,
+		line
+	) {
 		for ( var pattern in [
 			"(createObject\s*\(\s*[""']java[""']\s*,\s*[""']?|new\s+java:|import\s+java:)([A-Za-z0-9_.$]*)",
 			"(import\s+)(javax?\.[A-Za-z0-9_.$]*)"
@@ -1249,7 +1022,7 @@ class {
 			while ( true ) {
 				var found = reFindNoCase(
 					pattern,
-					text,
+					arguments.text,
 					from,
 					true
 				);
@@ -1257,7 +1030,7 @@ class {
 					break;
 				var name = found.len[ 3 ] > 0
 					? mid(
-						text,
+						arguments.text,
 						found.pos[ 3 ],
 						found.len[ 3 ]
 					)
@@ -1267,7 +1040,7 @@ class {
 						"careful",
 						"Uses Java, and which class cannot be known from the code",
 						arguments.path,
-						lineAt( arguments.statement, found.pos[ 1 ] )
+						arguments.line
 					);
 				else
 					note(
@@ -1276,7 +1049,7 @@ class {
 							? "Uses the Java class " & name
 							: "Uses a Java class without a permission: " & name,
 						arguments.path,
-						lineAt( arguments.statement, found.pos[ 1 ] )
+						arguments.line
 					);
 				from = found.pos[ 1 ] + max( 1, found.len[ 1 ] );
 			}
