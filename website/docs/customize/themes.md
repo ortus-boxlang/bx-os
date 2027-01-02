@@ -45,7 +45,7 @@ bxos theme status
 
 On Hyprland the Themes row of the bar's quick settings popover (the sliders button), or <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>, opens the theme switcher: type to filter, see the theme's wallpaper, <kbd>Enter</kbd> applies it everywhere at once.
 
-<video src="../../assets/clips/theme-switcher.webm" poster="../../assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/theme-switcher.webm" poster="/assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The theme switcher, filtered to Kanagawa](../../assets/screenshots/panel-theme-search.webp)
 
@@ -76,7 +76,7 @@ rest-weather = "full"
 
 A theme brings its own wallpaper, but you can pick another one any time. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> opens the wallpaper panel, and so does the **Backgrounds** button in the theme switcher footer and the **Backgrounds** row in quick settings. It is Noctalia's own panel: tabs for Built-In, Wallpaper, Community and Custom (the bundled WebP collections live under `~/.local/share/bxos/wallpapers`), a filter, favourites, and Dark, Light or Auto. Without Noctalia the key runs `bxos theme wallpaper next`, which, like `random`, steps through the five or six images picked for the current theme.
 
-<video src="../../assets/clips/wallpaper-backgrounds.webm" poster="../../assets/screenshots/wallpaper-panel.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/wallpaper-backgrounds.webm" poster="/assets/screenshots/wallpaper-panel.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Backgrounds button in the theme switcher](../../assets/screenshots/theme-switcher-backgrounds.webp)
 

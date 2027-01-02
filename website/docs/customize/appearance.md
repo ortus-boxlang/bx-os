@@ -93,7 +93,7 @@ Choose **floating** for a floating-first desktop: existing windows on the curren
 
 ## Change the fonts
 
-<video src="../../assets/clips/fonts-look.webm" poster="../../assets/screenshots/look-fonts.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/fonts-look.webm" poster="/assets/screenshots/look-fonts.webp" autoplay loop muted playsinline width="100%"></video>
 
 ```bash
 bxos appearance font list

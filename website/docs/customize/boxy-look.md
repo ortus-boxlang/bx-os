@@ -19,7 +19,7 @@ bxos boxy export                              # the four pictures
 
 ![Boxy's four states](../../assets/screenshots/boxy-states.webp)
 
-<video src="../../assets/clips/boxy-look-cli.webm" poster="../../assets/screenshots/boxy-look-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/boxy-look-cli.webm" poster="/assets/screenshots/boxy-look-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Look
 
