@@ -80,9 +80,9 @@ Files you touch:
 | File | What for |
 |---|---|
 | `src/resources/templates/agents/boxy/tools/BxOS.bx` | One function per tool, marked `@AITool`. |
-| `src/resources/templates/agents/boxy/Agent.bx` | `NEEDS_OK`: the tools that change something and need approval. |
-| `tests/mcp_test.bxs` | Counts the tools (36) and the changing ones (19). Update both numbers. |
-| `website/docs/ai/boxlang-agents.md` | The "36 tools" sentence. |
+| `src/resources/templates/agents/boxy/Agent.yml` | `humanInTheLoop` `tools`: the tools that change something and need approval. |
+| `tests/mcp_test.bxs` | Counts the tools (46) and the changing ones (25). Update both numbers. |
+| `website/docs/ai/boxlang-agents.md` | The sentence with the number of tools. |
 
 Steps:
 
@@ -98,7 +98,7 @@ Steps:
    function uptime_status() { return bxos( [ "system", "uptime" ] ); }
    ```
 
-2. If the tool changes something, add its name to `NEEDS_OK` in `Agent.bx`. Such a tool waits for a person's OK and passes `--yes`, because the plan was the approval. Read-only tools need nothing.
+2. If the tool changes something, add its name to the `humanInTheLoop` `tools` list in `Agent.yml` (keep it an inline `[ ... ]` list). Such a tool waits for a person's OK and passes `--yes`, because the plan was the approval. Read-only tools need nothing.
 
 3. Update the counts in `tests/mcp_test.bxs`.
 
@@ -112,11 +112,11 @@ dist/bxos mcp                             # who is linked
 
 `bxos mcp link [AGENT...]` writes the agent's own config (Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Zed, VS Code and more) and `unlink` takes it out. Without `--write` the changing tools are off. Test it: `(cd src && matchbox ../tests/mcp_test.bxs)` and `tests/mcp-test.sh dist/bxos`.
 
-Common mistakes: a tool that calls something other than a `bxos` command, a changing tool missing from `NEEDS_OK` (it would run without asking), and forgetting the counts.
+Common mistakes: a tool that calls something other than a `bxos` command, a changing tool missing from the `humanInTheLoop` list (it would run without asking), and forgetting the counts.
 
 ## C. Build a BoxLang agent
 
-[bx-agents](https://bxagents.ai) builds agents in BoxLang. BxOS installs it, keeps your agent projects in `~/Agents`, runs each as a user service and can point it at your local model. Boxy, BxOS's own assistant, is such an agent: its source is `src/resources/templates/agents/boxy/` (`Agent.bx`, `instructions.md`, `tools/BxOS.bx`).
+[bx-agents](https://bxagents.ai) builds agents in BoxLang. BxOS installs it, keeps your agent projects in `~/Agents`, runs each as a user service and can point it at your local model. Boxy, BxOS's own assistant, is such an agent: its source is `src/resources/templates/agents/boxy/` (`Agent.yml`, `instructions.md`, `tools/BxOS.bx`).
 
 Steps:
 
@@ -127,30 +127,16 @@ Steps:
    bxos ai agents new Helper --model=openai-compatible/qwen3.5-0.8b --no-wizard
    ```
 
-2. Edit the project in `~/Agents/Helper`: `instructions.md` for behavior, `tools/` for what it can do, `Agent.bx` for the model.
+2. Edit the project in `~/Agents/Helper`: `instructions.md` for behavior, `tools/` for what it can do, `Agent.yml` for the model and the settings.
 
-3. A tool is a BoxLang class with `@AITool` functions, like step B. For changes that need approval, use the same pattern as Boxy: a `NEEDS_OK` list and `HumanInTheLoopMiddleware` in `Agent.bx`.
+3. A tool is a BoxLang class with `@AITool` functions, like step B. For changes that need approval, use the same pattern as Boxy: the `humanInTheLoop` middleware in `Agent.yml`.
 
-   ```boxlang
-   /**
-    * Helper: a bx-agents agent that keeps its changing tools behind a person's OK.
-    */
-   class extends="bxModules.bxai.models.runnables.AiAgent" {
-   	variables.NEEDS_OK = [ "my_changing_tool" ];
-
-   	/**
-   	 * Builds the agent and puts the approval middleware in front of the changing tools.
-   	 *
-   	 * @return The agent.
-   	 */
-   	function init() {
-   		super.init( name : "Helper", description : "What it is for" )
-   		withCheckpointer( aiMemory( memory : "cache", config : {} ) )
-   		withMiddleware( new bxModules.bxai.models.middleware.core.HumanInTheLoopMiddleware(
-   			toolsRequiringApproval = variables.NEEDS_OK, mode : "web" ) )
-   		return this
-   	}
-   }
+   ```yaml
+   name: Helper
+   description: What it is for
+   profile: bxos
+   middleware:
+     - humanInTheLoop: { mode: web, tools: [ my_changing_tool ] }
    ```
 
 4. Run it.
@@ -163,11 +149,11 @@ Steps:
 
 See [BoxLang agents](../ai/boxlang-agents.md) for all the commands: stop, default, approve, skills review, and every `bxAgents` verb through `bxos ai agents NAME VERB`.
 
-> **Note:** The `bxos` profile in `~/.bxagents/Agent.yml` points agents at your local model. Change `configure()` in `Agent.bx` to use another provider.
+> **Note:** The `bxos` profile in `~/.bxagents/Agent.yml` points agents at your local model. Set `profile:` or `model:` in `Agent.yml` to use another provider.
 
 ## Advanced
 
-- The MCP server is written to `~/.local/share/bxos/mcp` from `src/resources/templates/mcp/serve.bxs` and runs on BoxLang with bx-ai (installed by bx-agents). `NEEDS_OK` is read from `Agent.bx` text, so keep its one-array-of-strings shape.
+- The MCP server is written to `~/.local/share/bxos/mcp` from `src/resources/templates/mcp/serve.bxs` and runs on BoxLang with bx-ai (installed by bx-agents). The approval list is read from the text of Boxy's `Agent.yml`, so keep its inline `[ ... ]` shape.
 - Tool output is cut at 6000 characters before it goes to the model.
 - Skills saved by an agent while it works are listed with `bxos ai agents skills` and wait for your review.
 - Next: [Add a command](add-a-command.md), [Tests](tests.md).

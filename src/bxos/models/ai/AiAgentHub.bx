@@ -552,7 +552,7 @@ class extends="bxos.core.BaseModel" {
 	string function keyWrap( required struct project ) {
 		if ( arguments.project.name != "Boxy" )
 			return "";
-		var keys = new bxos.models.boxy.BoxyModel().keyEnvs();
+		var keys = new bxos.models.boxy.BoxyModel( variables.proc.runner(), this ).keyEnvs();
 		return keys.len() ? bxosPath() & " secrets run " & keys.toList( " " ) & " -- " : "";
 	}
 
@@ -1641,6 +1641,118 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Says whether a project is a Boxy from before it was YAML.
+	 *
+	 * @param path The project folder.
+	 *
+	 * @return True when it has an Agent.bx.
+	 */
+	boolean function isOldBoxy( required string path ) {
+		return fileExists( arguments.path & "/Agent.bx" );
+	}
+
+	/**
+	 * What to tell the person who has an old Boxy.
+	 *
+	 * @param path The project folder.
+	 *
+	 * @return The message.
+	 */
+	string function oldBoxyMessage( required string path ) {
+		return "Boxy in " & arguments.path & " is an old Agent.bx project, which BxOS no longer uses. Remove that folder and run setup again: bxos ai agents setup --yes";
+	}
+
+	/**
+	 * Brings the shipped files of an existing Boxy up to date. A file that differs from the shipped one is copied to
+	 * backups/TIMESTAMP/ in the project before it is replaced; the person's settings in ~/.bxagents/Boxy/Agent.yml are not touched.
+	 *
+	 * @param path The Boxy project folder.
+	 * @param yes Whether the change was approved.
+	 * @param dry Whether to show the plan without changing anything.
+	 * @param noStart Whether to leave a running Boxy alone instead of restarting it.
+	 *
+	 * @return The exit code: 4 for an old Agent.bx Boxy or a folder that is not BxOS's Boxy, 2 for a plan.
+	 */
+	function refreshBoxy(
+		required string path,
+		yes,
+		dry,
+		noStart
+	) {
+		if ( isOldBoxy( arguments.path ) )
+			return variables.out.precondition( oldBoxyMessage( arguments.path ) );
+		if ( !fileExists( arguments.path & "/tools/BxOS.bx" ) )
+			return variables.out.precondition(
+				"an agent of yours called Boxy is at " & arguments.path & " and is not BxOS's; forget it or rename it first"
+			);
+		var res = new bxos.util.Res();
+		var changed = [];
+		for ( var f in boxyFiles() ) {
+			var target = arguments.path & "/" & f;
+			if ( !fileExists( target ) || fileRead( target ) != res.text( "templates/agents/boxy/" & f ) )
+				changed.append( f );
+		}
+		var data = {
+			path: arguments.path,
+			changed: changed,
+			backup: ""
+		};
+		if ( !changed.len() )
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "Boxy in " & arguments.path & " is up to date. Start it: bxos ai agents start Boxy" ]
+			);
+		var backup = arguments.path & "/backups/" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" );
+		var plan = [
+			"Update " & changed.toList( ", " ) & " in " & arguments.path,
+			"Keep a copy of each file that is there now in " & backup,
+			"Your settings in ~/.bxagents/Boxy/Agent.yml stay as they are"
+		];
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan(
+				"Update Boxy",
+				data,
+				false,
+				arguments.dry,
+				plan
+			);
+		for ( var f in changed ) {
+			var target = arguments.path & "/" & f;
+			if ( fileExists( target ) ) {
+				directoryCreate(
+					getDirectoryFromPath( backup & "/" & f ),
+					true,
+					true
+				);
+				fileWrite( backup & "/" & f, fileRead( target ) );
+				data.backup = backup;
+			}
+			directoryCreate(
+				getDirectoryFromPath( target ),
+				true,
+				true
+			);
+			fileWrite(
+				target,
+				res.text( "templates/agents/boxy/" & f )
+			);
+		}
+		var lines = [ "Updated Boxy: " & changed.toList( ", " ) & "." ];
+		if ( len( data.backup ) )
+			lines.append( "What was there is in " & data.backup );
+		if ( !arguments.noStart && restartIfRunning( "Boxy" ) )
+			lines.append( "Restarted it." );
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			lines
+		);
+	}
+
+	/**
 	 * Setup.
 	 *
 	 * @param yes The yes.
@@ -1661,8 +1773,11 @@ class extends="bxos.core.BaseModel" {
 		var dir = projectsDir( st ) & "/Boxy";
 		var have = byName( projects( st ), "Boxy" );
 		if ( !structIsEmpty( have ) )
-			return variables.out.precondition(
-				"Boxy is already at " & have.path & ". Start it: bxos ai agents start Boxy"
+			return refreshBoxy(
+				have.path,
+				arguments.yes,
+				arguments.dry,
+				arguments.noStart
 			);
 		if ( directoryExists( dir ) )
 			return variables.out.precondition(
@@ -1670,7 +1785,7 @@ class extends="bxos.core.BaseModel" {
 			);
 		var files = boxyFiles();
 		var plan = [
-			"Make " & dir & " from BxOS's Boxy template (" & files.len() & " files: Agent.bx, instructions.md, tools/BxOS.bx)",
+			"Make " & dir & " from BxOS's Boxy template (" & files.len() & " files: Agent.yml, instructions.md, tools/BxOS.bx)",
 			"Boxy uses your local model (the bxos profile); its tools run bxos, and the ones that change something wait for your OK",
 			"Make Boxy your default agent (Super+Period opens its chat)"
 		];

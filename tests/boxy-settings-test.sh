@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxos boxy settings AREA [get|set|restore]`: the JSON the Boxy panel reads and the writes it makes, with a fake bxAgents
+# `bxos boxy settings AREA [get|set|reset|restore]`: the JSON the Boxy panel reads and the writes it makes, with a fake bxAgents
 # (BXOS_BXAGENTS) that logs its calls and answers the settings, vault, users and token verbs. Nothing real is started or written.
 # The fake never sees a secret on its command line. Usage: boxy-settings-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
@@ -14,7 +14,9 @@ args=(); for a in "$@"; do [[ "$a" == --projectRoot=* ]] || args+=("$a"); done
 set -- "${args[@]}"
 echo "$*" >> "$LOG"
 case "$*" in
+*"settings list --changed"*) echo '{"values":{"profile":"boxy-cloud","profiles.boxy-cloud.model":"m","profiles.bxos.model":"gemma"},"sources":{"profile":"agent","profiles.boxy-cloud.model":"agent","profiles.bxos.model":"global"}}' ;;
 *"settings list"*) echo '{"file":"/x/Agent.yml","scope":"agent","layers":[{"layer":"project","path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware":[{"humanInTheLoop":{"tools":["theme_set"],"mode":"web"}}]},"sources":{},"hidden":[]}' ;;
+*"settings unset"*) echo '{"ok":true,"removed":["profile","profiles.boxy-cloud"],"unchanged":[],"file":"/x/Agent.yml"}' ;;
 *"settings set params.bad"*) echo '{"error":"flow-style block","hint":"edit by hand"}'; exit 2 ;;
 *"settings set"*) echo '{"ok":true,"key":"k","value":"v","file":"/x/Agent.yml","scope":"agent","action":"changed","backup":"/x/backups/Agent.yml.20270101-093015","applies":"the next time the agent starts"}' ;;
 *"settings restore"*) echo '{"ok":true,"file":"/x/Agent.yml","scope":"agent","restored":"Agent.yml.20270101-093015","backup":"/x/backups/Agent.yml.20270102-000000"}' ;;
@@ -74,5 +76,13 @@ env HOME="$N" LOG="$LOG" BXOS_BXAGENTS="$tmp/bxAgents" "$binary" boxy settings m
 # ---- restore ----
 [[ "$(code "$binary" boxy settings advanced restore --file=../../etc/passwd --yes)" == 2 ]] || fail 'restore takes a backup name only'
 bx advanced restore --file=Agent.yml.20270101-093015 --yes --json | jq -e '.ok and .data.backup == "Agent.yml.20270102-000000"' >/dev/null || fail 'restore'
+
+# ---- reset: only what the person set for Boxy is unset ----
+: > "$LOG"
+[[ "$(code "$binary" boxy settings advanced reset)" == 2 ]] || fail 'reset without --yes is a plan'
+grep -q 'settings unset' "$LOG" && fail 'a plan must not unset'
+bx advanced reset --yes --json | jq -e '.ok and (.data.removed | length) == 2' >/dev/null || fail "reset: $(bx advanced reset --yes --json)"
+grep -q 'settings unset profile profiles.boxy-cloud --agent=Boxy' "$LOG" || fail "reset unsets the person's keys only: $(cat "$LOG")"
+[[ "$(code "$binary" boxy settings model reset --yes)" == 2 ]] || fail 'reset belongs to the advanced area'
 bx advanced get --json | jq -e '.data.backups[0].file == "Agent.yml.20270101-093015"' >/dev/null || fail 'advanced get lists the backups'
 echo 'boxy settings passed'
