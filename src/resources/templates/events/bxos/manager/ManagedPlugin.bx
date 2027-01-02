@@ -439,26 +439,19 @@ class {
 	 * Listens for the plugin: the system, its own channel, and the channels it names with @Listen.
 	 */
 	private function listen() {
-		if ( !variables.about.listeners.len() ) return;
-		var wanted = [ "system", "plugin:" & variables.name ];
-		for ( var one in variables.about.listeners ) if ( left( one.channel, 7 ) == "plugin:" && !wanted.contains( one.channel ) ) wanted.append( one.channel );
-		for ( var channel in wanted ) variables.channels.listen( channel, ( message ) => tell( message ), variables.name, limits() );
+		var listeners = new bxos.manager.Listeners( variables.name, variables.about.listeners );
+		for ( var channel in listeners.channels() ) variables.channels.listen( channel, ( message ) => tell( listeners, message ), variables.name, limits() );
 	}
 
 	/**
-	 * Gives one message to the plugin: usb.added runs onUsbAdded( message ) in its interceptors and in its open views, and so does a fitting @Listen.
+	 * Gives one message to the plugin: to its interceptors, and to its open views in turn with their clicks.
 	 *
+	 * @param listeners The Listeners.
 	 * @param message The Message.
 	 */
-	private function tell( message ) {
-		var type = lCase( arguments.message.getType() );
-		var channel = arguments.message.getChannel();
-		var method = "on" & replace( reReplace( type, "[.\-_]", "", "all" ), " ", "", "all" );
-		var isOwn = channel == "system" || channel == "plugin:" & variables.name;
-		var said = { "type": arguments.message.getType(), "channel": channel, "source": arguments.message.getSource(), "time": arguments.message.getTime(), "data": arguments.message.getData() };
-		for ( var one in variables.about.listeners ) {
-			var fits = len( one.channel ) ? one.channel == channel && one.event == type : isOwn && lCase( one.name ) == method;
-			if ( !fits ) continue;
+	private function tell( listeners, message ) {
+		var said = arguments.listeners.asData( arguments.message );
+		for ( var one in arguments.listeners.of( said.channel, said.type ) ) {
 			if ( !len( one.view ) ) variables.process.ask( "hear", { "className": one.className, "name": one.name, "message": said }, variables.timeLimit / 1000 );
 			else if ( variables.opened.containsKey( one.view ) ) onQueue( one.view, { "step": "event", "name": one.name, "message": said } );
 		}

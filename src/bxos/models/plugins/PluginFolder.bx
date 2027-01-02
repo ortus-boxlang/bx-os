@@ -90,11 +90,11 @@ class {
 	/**
 	 * What the plugin has besides classes.
 	 *
-	 * @return { tasks, menu, themes, languages }: tasks is true with config/Scheduler.bx, menu an array of row labels, the others arrays of names.
+	 * @return { tasks, menu, themes, languages }: tasks is true when a function has the annotation Schedule, menu an array of row labels, the others arrays of names.
 	 */
 	function extras() {
 		var out = {
-			tasks: fileExists( variables.folder & "/config/Scheduler.bx" ),
+			tasks: hasTasks(),
 			menu: [],
 			themes: [],
 			languages: []
@@ -130,7 +130,53 @@ class {
 	}
 
 	/**
-	 * What is wrong with the commands, the timed tasks, the menu rows, the themes and the translations.
+	 * The source files with classes of the plugin.
+	 *
+	 * @param found The classes, see classes().
+	 *
+	 * @return An array of paths inside the folder.
+	 */
+	private function sources( found ) {
+		var out = [];
+		if ( fileExists( variables.folder & "/PluginConfig.bx" ) )
+			out.append( "PluginConfig.bx" );
+		for ( var kind in variables.KINDS )
+			for ( var name in arguments.found[ kind ] )
+				out.append( kind & "/" & name & ".bx" );
+		return out;
+	}
+
+	/**
+	 * Says whether the plugin has timed tasks.
+	 *
+	 * @return True when a function has the annotation Schedule.
+	 */
+	private function hasTasks() {
+		for ( var file in sources( classes() ) )
+			for ( var line in listToArray( fileRead( variables.folder & "/" & file ), char( 10 ) ) )
+				if ( reFindNoCase( "^\s*@Schedule\b", line ) )
+					return true;
+		return false;
+	}
+
+	/**
+	 * What is wrong with the annotations.
+	 *
+	 * @param found The classes, see classes().
+	 *
+	 * @return An array of lines.
+	 */
+	private function annotationProblems( found ) {
+		var out = [];
+		var reader = new bxos.models.plugins.PluginAnnotations();
+		for ( var file in sources( arguments.found ) )
+			for ( var problem in reader.problems( fileRead( variables.folder & "/" & file ) ) )
+				out.append( file & ", line " & problem.line & ": " & problem.text );
+		return out;
+	}
+
+	/**
+	 * What is wrong with the commands, the annotations, the timed tasks, the menu rows, the themes and the translations.
 	 *
 	 * @param found The classes, see classes().
 	 *
@@ -154,17 +200,8 @@ class {
 					"commands/" & name & ".bx has no function run()"
 				);
 		}
-		var scheduler = variables.folder & "/config/Scheduler.bx";
-		if (
-			fileExists( scheduler ) &&
-				!reFind(
-					"extends\s*=\s*[""']bxos\.plugins\.BaseScheduler[""']",
-					fileRead( scheduler )
-				)
-		)
-			out.append(
-				"config/Scheduler.bx must extend bxos.plugins.BaseScheduler"
-			);
+		for ( var problem in annotationProblems( arguments.found ) )
+			out.append( problem );
 		for ( var problem in new bxos.models.plugins.PluginMenu().read(
 			manifest().name ?: "",
 			variables.folder
@@ -300,12 +337,12 @@ class {
 				for ( var permission in about.permissions )
 					if (
 						!reFind(
-							"^(network|run|read|write|java):.+$",
+							"^(network|run|read|write):.+$",
 							toString( permission )
 						)
 					)
 						errors.append(
-							"the permission " & permission & " must start with network:, run:, read:, write: or java:"
+							"the permission " & permission & " must start with network:, run:, read: or write:"
 						);
 			if ( !len( about.description ?: "" ) )
 				warnings.append( "plugin.json has no description" );

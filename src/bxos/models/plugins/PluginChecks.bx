@@ -478,7 +478,7 @@ class {
 				);
 			if (
 				reFindNoCase(
-					"bxos\.(models|core|util|channels)\.|bxos\.plugins\.(Plugin|Program|NoctaliaShell)|\bEventBus\b|events\.sock",
+					"bxos\.(models|core|util|channels|manager)\.|bxos\.plugins\.Plugin|\bEventBus\b|events\.sock",
 					one
 				)
 			)
@@ -510,7 +510,7 @@ class {
 		var call = "\.url\s*\(|\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:";
 		// what BxOS gave the plugin to use the internet: it opens only the websites in the permissions
 		var helper = reFindNoCase(
-			"property\s[^;]*\bname\s*=\s*[""'](\w+)[""'][^;]*\binject\s*=\s*[""']bxos:http[""']",
+			"@inject\s*\(\s*[""']bxos:http[""']\s*\)\s*property\s[^;]*\bname\s*=\s*[""'](\w+)[""']",
 			arguments.source,
 			1,
 			true
@@ -573,7 +573,14 @@ class {
 				variables.hosts.append( host );
 			if ( !len( host ) )
 				variables.isUnknown = true;
-			if ( !len( host ) )
+			if ( !isOurs )
+				note(
+					"careful",
+					"Uses the network without bxos:http, which does not work in a plugin" & ( len( host ) ? ": " & host : "" ),
+					arguments.path,
+					arguments.line
+				);
+			else if ( !len( host ) )
 				note(
 					"careful",
 					"Uses the network, and the address cannot be known from the code",
@@ -1003,7 +1010,7 @@ class {
 	}
 
 	/**
-	 * Compares Java classes with java: permissions.
+	 * Looks for Java, which a plugin cannot use: it runs in a sandbox without it.
 	 *
 	 * @param text One line of code.
 	 * @param path The file.
@@ -1014,53 +1021,25 @@ class {
 		path,
 		line
 	) {
-		for ( var pattern in [
-			"(createObject\s*\(\s*[""']java[""']\s*,\s*[""']?|new\s+java:|import\s+java:)([A-Za-z0-9_.$]*)",
-			"(import\s+)(javax?\.[A-Za-z0-9_.$]*)"
-		] ) {
-			var from = 1;
-			while ( true ) {
-				var found = reFindNoCase(
-					pattern,
-					arguments.text,
-					from,
-					true
-				);
-				if ( found.pos[ 1 ] < 1 )
-					break;
-				var name = found.len[ 3 ] > 0
-					? mid(
-						arguments.text,
-						found.pos[ 3 ],
-						found.len[ 3 ]
-					)
-					: "";
-				if ( !find( ".", name ) )
-					note(
-						"careful",
-						"Uses Java, and which class cannot be known from the code",
-						arguments.path,
-						arguments.line
-					);
-				else
-					note(
-						isAllowed( "java", name ) ? "fine" : "careful",
-						isAllowed( "java", name )
-							? "Uses the Java class " & name
-							: "Uses a Java class without a permission: " & name,
-						arguments.path,
-						arguments.line
-					);
-				from = found.pos[ 1 ] + max( 1, found.len[ 1 ] );
-			}
-		}
+		if (
+			reFindNoCase(
+				"createObject\s*\(\s*[""']java[""']|\bnew\s+java:|\bimport\s+(java:|javax?\.)",
+				arguments.text
+			)
+		)
+			note(
+				"careful",
+				"Uses Java, which does not work in a plugin",
+				arguments.path,
+				arguments.line
+			);
 	}
 
 	/**
 	 * Says whether plugin.json lists something.
 	 *
-	 * @param kind network, run, read, write or java.
-	 * @param value The host, program, path or class. A folder or a Java package allows what is in it; network:*.example.com allows its parts.
+	 * @param kind network, run, read or write.
+	 * @param value The host, program or path. A folder allows what is in it; network:*.example.com allows its parts.
 	 *
 	 * @return True when a permission covers it.
 	 */
@@ -1086,9 +1065,6 @@ class {
 							len( allowed )
 						)
 			)
-				return true;
-			// a Java package allows the classes in it
-			if ( arguments.kind == "java" && left( arguments.value, len( allowed ) + 1 ) == allowed & "." )
 				return true;
 			if ( ( arguments.kind == "read" || arguments.kind == "write" ) && len( allowed ) > 1 ) {
 				var folder = right( allowed, 1 ) == "/" ? allowed : allowed & "/";

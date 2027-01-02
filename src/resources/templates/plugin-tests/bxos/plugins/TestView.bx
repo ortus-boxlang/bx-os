@@ -9,14 +9,14 @@ class {
 	 * Creates it and opens the view.
 	 *
 	 * @param host The TestHost.
-	 * @param shown { name, kind, view }.
+	 * @param shown { name, title, kind }.
 	 *
 	 * @return The view.
 	 */
 	function init( host, shown ) {
 		variables.host = arguments.host;
 		variables.shown = arguments.shown;
-		if ( !variables.shown.view.$isOpened() ) variables.shown.view.$open();
+		act( { "step": "read" } );
 		variables.host.settle();
 		return this;
 	}
@@ -72,11 +72,11 @@ class {
 		var about = one.properties;
 		if ( one.element == "tabs" ) return choose( arguments.label );
 		if ( one.element == "confirm" && arguments.label == "Cancel" ) {
-			if ( len( about.cancel ?: "" ) ) variables.shown.view.$action( about.cancel );
+			if ( len( about.cancel ?: "" ) ) act( { "step": "action", "name": about.cancel, "arguments": {} } );
 		} else if ( len( about.panel ?: "" ) ) {
 			variables.host.openPanel( "", about.panel );
 		} else if ( len( about.action ?: "" ) ) {
-			variables.shown.view.$action( about.action, about.arguments ?: {} );
+			act( { "step": "action", "name": about.action, "arguments": about.arguments ?: {} } );
 		}
 		variables.host.settle();
 		return this;
@@ -115,7 +115,7 @@ class {
 	 * @return This view.
 	 */
 	function refresh() {
-		variables.shown.view.$refresh();
+		act( { "step": "refresh" } );
 		variables.host.settle();
 		return this;
 	}
@@ -124,11 +124,22 @@ class {
 	 * Closes the view.
 	 */
 	function close() {
-		variables.shown.view.$close();
+		act( { "step": "close" } );
 		variables.host.settle();
 	}
 
 	// ---- inside ----
+
+	/**
+	 * Does one thing with the view.
+	 *
+	 * @param step step and what it needs, see bxos.plugins.Plugin.
+	 *
+	 * @return The drawing.
+	 */
+	private function act( step ) {
+		return variables.host.show( variables.shown.name, arguments.step );
+	}
 
 	/**
 	 * Gives a control a new value.
@@ -144,7 +155,7 @@ class {
 		if ( !arguments.kinds.contains( one.element ) ) throw( type = "bxos.test", message = """" & arguments.label & """ is a " & one.element & ", not a " & arguments.kinds.toList( " or " ) );
 		refuseDisabled( one, arguments.label );
 		if ( !len( one.properties.bind ?: "" ) ) throw( type = "bxos.test", message = "the " & one.element & " """ & arguments.label & """ keeps nothing: add .bind( ""name"" )" );
-		variables.shown.view.$change( one.properties.bind, arguments.value );
+		act( { "step": "change", "name": one.properties.bind, "value": arguments.value } );
 		variables.host.settle();
 		return this;
 	}
@@ -166,7 +177,8 @@ class {
 	 */
 	private function elements() {
 		var out = [];
-		collect( variables.shown.view.$draw(), [], out );
+		var drawing = act( { "step": "draw" } );
+		if ( !structIsEmpty( drawing ) ) collect( drawing, [], out );
 		return out;
 	}
 

@@ -1,10 +1,11 @@
 /**
  * Runs one plugin for one test, in an empty folder, without the service, the desktop or the internet.
  *
- * It is the real PluginHost with a pretend bus, so events, queues and settings do what they do for real, but one after the other.
- * Works with: BasePluginTest (creates it for each test), TestPlugin, TestBus, TestPrograms.
+ * The plugin, its permissions, its settings and its requests are the real ones; only the sandbox, the websites, the programs and the desktop are pretended.
+ * What the plugin says and gets goes through JSON, as it does for real, so a test also finds what cannot be sent.
+ * Works with: BasePluginTest (creates it for each test), TestPlugin, TestView, TestWebsites, TestPrograms, TestBus, bxos.manager.PluginRequests.
  */
-class extends="bxos.plugins.PluginHost" {
+class {
 
 	/**
 	 * Creates the host. The plugin starts at the first call of plugin().
@@ -15,14 +16,22 @@ class extends="bxos.plugins.PluginHost" {
 	 * @return The host.
 	 */
 	function init( folder, work ) {
-		super.init( new bxos.plugins.TestBus(), { config: arguments.work & "/config", state: arguments.work & "/state", bin: "bxos" } );
 		variables.folder = arguments.folder;
+		variables.work = arguments.work;
+		variables.manifest = jsonDeserialize( fileRead( arguments.folder & "/plugin.json" ) );
+		variables.name = variables.manifest.name;
+		variables.rights = new bxos.manager.Permissions( variables.manifest.permissions ?: [], variables.manifest.permissions ?: [] );
+		variables.bus = new bxos.plugins.TestBus();
 		variables.program = new bxos.plugins.TestPrograms();
+		variables.desk = new bxos.manager.PluginRequests( this, { bus: variables.bus, program: variables.program, adapter: this, websites: new bxos.plugins.TestWebsites( variables.rights, arguments.work & "/contacts.json", this ) } );
+		variables.waiting = [];
 		variables.websites = [];
 		variables.requests = [];
 		variables.notifications = [];
 		variables.opened = [];
 		variables.given = {};
+		variables.settings = "";
+		variables.about = {};
 		variables.running = "";
 		return this;
 	}
@@ -33,28 +42,224 @@ class extends="bxos.plugins.PluginHost" {
 	 * @return The Plugin.
 	 */
 	function plugin() {
-		if ( isSimpleValue( variables.running ) ) {
-			var name = variables.bus.readJson( variables.folder & "/plugin.json", {} ).name ?: "";
-			var manifest = readManifest( name, variables.folder );
-			var made = new bxos.plugins.TestPlugin( { name: name, folder: variables.folder, developed: true, manifest: manifest }, this );
-			var secrets = structKeyArray( variables.given );
-			directoryCreate( getDirectoryFromPath( settingsFile( name ) ), true, true );
-			fileWrite( settingsFile( name ), jsonSerialize( variables.given ) );
-			variables.name = name;
-			made.start();
-			variables.running = made;
-			// says so when the plugin does not have the setting, or does not take the value
-			for ( var key in secrets ) if ( !isSecret( key ) ) made.getSettings().set( key, variables.given[ key ] );
-			settle();
-		}
+		if ( !isSimpleValue( variables.running ) ) return variables.running;
+		var data = variables.work & "/storage";
+		directoryCreate( data, true, true );
+		variables.running = new bxos.plugins.TestPlugin( { name: variables.name, folder: variables.folder, data: data, language: "en", classes: classes() }, this );
+		variables.about = plain( variables.running.answer( "start" ) );
+		variables.listeners = new bxos.manager.Listeners( variables.name, variables.about.listeners );
+		// says what is wrong with a time, as the service does
+		for ( var task in variables.about.tasks ) new bxos.manager.ScheduledTask( task.job ).at( task.when );
+		settle();
 		return variables.running;
+	}
+
+	/**
+	 * The classes of the plugin.
+	 *
+	 * @return A struct of class path (panels.Tasks) to a function that makes one.
+	 */
+	private function classes() {
+		var out = {};
+		if ( fileExists( variables.folder & "/PluginConfig.bx" ) ) out[ "PluginConfig" ] = maker( "PluginConfig" );
+		for ( var kind in [ "widgets", "panels", "models", "interceptors", "handlers", "commands" ] ) {
+			if ( !directoryExists( variables.folder & "/" & kind ) ) continue;
+			for ( var file in directoryList( variables.folder & "/" & kind, false, "name" ) ) if ( right( file, 3 ) == ".bx" ) out[ kind & "." & left( file, len( file ) - 3 ) ] = maker( kind & "." & left( file, len( file ) - 3 ) );
+		}
+		return out;
+	}
+
+	/**
+	 * Gives a function that makes one class.
+	 *
+	 * @param path The class path in the plugin.
+	 *
+	 * @return The function.
+	 */
+	private function maker( path ) {
+		var wanted = "bxosplugins." & variables.name & "." & arguments.path;
+		return () => new "#wanted#"();
+	}
+
+	/**
+	 * Sends a value through JSON and back.
+	 *
+	 * @param value The value.
+	 *
+	 * @return The same as the other side gets it.
+	 */
+	private function plain( value ) {
+		return jsonDeserialize( jsonSerialize( arguments.value ) );
 	}
 
 	/**
 	 * Stops the plugin.
 	 */
 	function stop() {
-		if ( !isSimpleValue( variables.running ) ) variables.running.stop();
+		if ( !isSimpleValue( variables.running ) ) variables.running.answer( "stop" );
+	}
+
+	// ---- what the plugin asks ----
+
+	/**
+	 * Answers a question of the plugin, with the same checks as the service.
+	 *
+	 * @param what The question.
+	 * @param data What it needs.
+	 *
+	 * @return The answer.
+	 */
+	function ask( what, data = {} ) {
+		var answer = variables.desk.ask( arguments.what, plain( arguments.data ) );
+		return isNull( answer ) ? "" : plain( answer );
+	}
+
+	/**
+	 * Takes what the plugin tells.
+	 *
+	 * @param what What it is.
+	 * @param data What it says.
+	 */
+	function tell( what, data = {} ) {
+		variables.desk.tell( arguments.what, plain( arguments.data ) );
+	}
+
+	/**
+	 * Says what went wrong.
+	 *
+	 * @param problem The caught error.
+	 *
+	 * @return One line.
+	 */
+	function explain( problem ) {
+		return arguments.problem.message;
+	}
+
+	/**
+	 * What the plugin may do: in a test, everything in its plugin.json.
+	 *
+	 * @return The Permissions.
+	 */
+	function getPermissions() {
+		return variables.rights;
+	}
+
+	/**
+	 * The plugin's title.
+	 *
+	 * @return The title.
+	 */
+	function getTitle() {
+		return variables.manifest.title;
+	}
+
+	/**
+	 * The plugin's name.
+	 *
+	 * @return The name.
+	 */
+	function getName() {
+		return variables.name;
+	}
+
+	/**
+	 * Takes a line of the log and leaves it.
+	 *
+	 * @param text The line.
+	 * @param level Its level.
+	 */
+	function note( text, level ) {}
+
+	/**
+	 * Asks for a view to be drawn again. A test always reads the view as it is, so there is nothing to do.
+	 *
+	 * @param view The view's channel name.
+	 */
+	function update( view ) {}
+
+	/**
+	 * Keeps a message of the plugin until it is done with what it does.
+	 *
+	 * @param type The message type.
+	 * @param data What it says.
+	 */
+	function broadcast( type, data = {} ) {
+		variables.waiting.append( { message: new bxos.channels.Message( { channel: "plugin:" & variables.name, type: arguments.type, data: arguments.data, source: "plugin:" & variables.name } ) } );
+	}
+
+	/**
+	 * Keeps a job until the plugin is done with what it does.
+	 *
+	 * @param job A function without arguments.
+	 */
+	function later( job ) {
+		variables.waiting.append( { run: arguments.job } );
+	}
+
+	/**
+	 * Takes the settings the plugin declares and gives their values.
+	 *
+	 * @param declared An array of { name, type, label, default, choices }.
+	 *
+	 * @return The values by name, without secrets.
+	 */
+	function declareSettings( declared ) {
+		variables.settings = new bxos.manager.SavedSettings( variables.name, arguments.declared, variables.work & "/settings.json", ( secret ) => readSecret( secret ) );
+		// says so when the plugin does not have the setting, or does not take the value
+		for ( var key in structKeyArray( variables.given ) ) if ( !isSecret( key ) ) variables.settings.set( key, variables.given[ key ] );
+		return variables.settings.values();
+	}
+
+	/**
+	 * The settings.
+	 *
+	 * @return The SavedSettings.
+	 */
+	function getSettings() {
+		return variables.settings;
+	}
+
+	// ---- using the plugin ----
+
+	/**
+	 * Does one thing with a view.
+	 *
+	 * @param view The view's channel name.
+	 * @param step step and what it needs, see bxos.plugins.Plugin.
+	 *
+	 * @return The drawing, or an empty struct when the view is closed.
+	 */
+	function show( view, step ) {
+		var wanted = plain( arguments.step );
+		wanted[ "view" ] = arguments.view;
+		var answer = plain( plugin().answer( "view", wanted ) );
+		return answer.content ?: {};
+	}
+
+	/**
+	 * Finds a view.
+	 *
+	 * @param name Its class name.
+	 *
+	 * @return { name, title, kind, size }. Throws when there is none.
+	 */
+	function viewNamed( name ) {
+		plugin();
+		var wanted = lCase( arguments.name );
+		for ( var one in variables.about.views ) if ( one.name == wanted ) return one;
+		throw( type = "bxos.test", message = "the plugin has no panel or widget " & arguments.name );
+	}
+
+	/**
+	 * Says whether the plugin has a view.
+	 *
+	 * @param name The view's channel name.
+	 *
+	 * @return True when it does.
+	 */
+	function hasView( name ) {
+		viewNamed( arguments.name );
+		return true;
 	}
 
 	/**
@@ -62,50 +267,68 @@ class extends="bxos.plugins.PluginHost" {
 	 */
 	function settle() {
 		for ( var count = 1; count <= 1000; count++ ) {
-			var next = variables.bus.next();
-			if ( structIsEmpty( next ) ) return;
+			if ( !variables.waiting.len() ) return;
+			var next = variables.waiting[ 1 ];
+			variables.waiting.deleteAt( 1 );
 			if ( structKeyExists( next, "run" ) ) {
 				var run = next.run;
-				run( next.message );
+				run();
 			} else {
-				tell( variables.name, variables.running, next.message );
+				give( next.message );
 			}
 		}
 		throw( type = "bxos.test", message = "the plugin keeps sending messages to itself" );
 	}
 
 	/**
-	 * Gives the plugin an event of the system.
+	 * Gives one message to the functions that hear it.
+	 *
+	 * @param message The Message.
+	 */
+	private function give( message ) {
+		var said = plain( variables.listeners.asData( arguments.message ) );
+		for ( var one in variables.listeners.of( said.channel, said.type ) ) {
+			if ( len( one.view ) ) show( one.view, { "step": "event", "name": one.name, "message": said } );
+			else variables.running.answer( "hear", { "className": one.className, "name": one.name, "message": said } );
+		}
+	}
+
+	/**
+	 * Lets something happen that the plugin may hear.
 	 *
 	 * @param type The kind: usb.added.
 	 * @param data What it says.
+	 * @param channel system, or plugin:NAME for another plugin.
 	 */
-	function send( type, data ) {
-		var target = plugin();
-		variables.bus.remember( arguments.type, arguments.data );
-		tell( variables.name, target, new bxos.channels.Message( { channel: "system", type: arguments.type, data: arguments.data, source: "test" } ) );
+	function send( type, data, channel = "system" ) {
+		plugin();
+		if ( arguments.channel == "system" ) variables.bus.remember( arguments.type, arguments.data );
+		give( new bxos.channels.Message( { channel: arguments.channel, type: arguments.type, data: arguments.data, source: "test" } ) );
 		settle();
 	}
 
 	/**
-	 * Runs something with a view now. The real host puts it on the queue of the view.
+	 * Runs a timed task now. The plugin hears how it ended, as for real.
 	 *
-	 * @param name The plugin's name.
-	 * @param view The view's channel name.
-	 * @param job A function that gets { name, kind, view, refreshed }.
+	 * @param job The function with @Schedule: Reminder.show.
+	 *
+	 * @return What the function returned. Throws what it threw.
 	 */
-	private function onQueue( name, view, job ) {
-		var run = arguments.job;
-		run( variables.running.view( arguments.view ) );
+	function runTaskNow( job ) {
+		plugin();
+		var wanted = arguments.job;
+		if ( !variables.about.tasks.some( ( one ) => one.job == wanted ) ) throw( type = "bxos.test", message = "there is no timed task " & wanted & ". It has: " & variables.about.tasks.map( ( one ) => one.job ).toList( ", " ) );
+		try {
+			var result = plain( variables.running.answer( "task", { "job": wanted } ) );
+		} catch ( any e ) {
+			broadcast( "task.failed", { "task": wanted, "message": e.message } );
+			settle();
+			rethrow;
+		}
+		broadcast( "task.done", { "task": wanted, "result": result } );
+		settle();
+		return result;
 	}
-
-	/**
-	 * Draws a view again. A test always reads the view as it is, so there is nothing to do.
-	 *
-	 * @param name The plugin's name.
-	 * @param view The view's channel name.
-	 */
-	function update( name, view ) {}
 
 	// ---- what the test pretends ----
 
@@ -118,13 +341,19 @@ class extends="bxos.plugins.PluginHost" {
 	function change( key, value ) {
 		variables.given[ arguments.key ] = arguments.value;
 		if ( isSimpleValue( variables.running ) ) return;
-		if ( isSecret( arguments.key ) ) variables.running.settingsChanged();
-		else settingChanged( variables.name, variables.running, arguments.key, variables.running.getSettings().set( arguments.key, arguments.value ) );
+		var wasSecret = isSecret( arguments.key );
+		var now = wasSecret ? "" : variables.settings.set( arguments.key, arguments.value );
+		variables.running.answer( "settings", { "values": plain( variables.settings.values() ) } );
+		if ( !wasSecret ) {
+			broadcast( "setting.changed", { "name": arguments.key, "value": now } );
+			settle();
+			for ( var view in variables.about.views ) show( view.name, { "step": "refresh" } );
+		}
 		settle();
 	}
 
 	/**
-	 * Says whether a setting of the running plugin is a secret.
+	 * Says whether a setting is a secret.
 	 *
 	 * @param key The setting's name.
 	 *
@@ -132,7 +361,7 @@ class extends="bxos.plugins.PluginHost" {
 	 */
 	private function isSecret( key ) {
 		var wanted = arguments.key;
-		return variables.running.getSettings().describe().some( ( one ) => one.name == wanted && one.type == "secret" );
+		return variables.settings.describe().some( ( one ) => one.name == wanted && one.type == "secret" );
 	}
 
 	/**
@@ -142,7 +371,7 @@ class extends="bxos.plugins.PluginHost" {
 	 *
 	 * @return Its value, or an empty string.
 	 */
-	function readSecret( secret ) {
+	private function readSecret( secret ) {
 		for ( var key in variables.given ) if ( uCase( reReplace( "PLUGIN_" & variables.name & "_" & key, "[^A-Za-z0-9]", "_", "all" ) ) == arguments.secret ) return toString( variables.given[ key ] );
 		return "";
 	}
@@ -157,30 +386,6 @@ class extends="bxos.plugins.PluginHost" {
 	function pretendWebsite( address, answer, status ) {
 		// the newest wins, so a test can change an answer
 		variables.websites.prepend( { address: arguments.address, status: arguments.status, text: isSimpleValue( arguments.answer ) ? toString( arguments.answer ) : jsonSerialize( arguments.answer ) } );
-	}
-
-	/**
-	 * Runs a timed task now. The plugin hears how it ended, as for real.
-	 *
-	 * @param name The task's name.
-	 *
-	 * @return What its function returned. Throws what it threw.
-	 */
-	function runTaskNow( name ) {
-		for ( var task in plugin().getTasks() ) {
-			if ( task.getName() != arguments.name ) continue;
-			try {
-				var result = variables.running.runTask( task );
-			} catch ( any e ) {
-				broadcast( variables.name, "task.failed", { "task": arguments.name, "message": e.message } );
-				settle();
-				rethrow;
-			}
-			broadcast( variables.name, "task.done", { "task": arguments.name, "result": isNull( result ) || isObject( result ) ? "" : result } );
-			settle();
-			return isNull( result ) ? "" : result;
-		}
-		throw( type = "bxos.test", message = "config/Scheduler.bx has no task " & arguments.name );
 	}
 
 	/**
@@ -214,15 +419,6 @@ class extends="bxos.plugins.PluginHost" {
 	// ---- what the plugin did ----
 
 	/**
-	 * The adapter of the shell.
-	 *
-	 * @return This object: it writes down what the plugin asks.
-	 */
-	function shell() {
-		return this;
-	}
-
-	/**
 	 * Writes down a notification.
 	 *
 	 * @param from The plugin's title.
@@ -242,7 +438,7 @@ class extends="bxos.plugins.PluginHost" {
 	 */
 	function openPanel( plugin, view ) {
 		// says so when the plugin has no such panel
-		variables.opened.append( variables.running.view( lCase( arguments.view ) ).name );
+		variables.opened.append( viewNamed( arguments.view ).title );
 	}
 
 	/**
