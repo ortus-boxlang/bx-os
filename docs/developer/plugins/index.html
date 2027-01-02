@@ -239,7 +239,7 @@
 		
 		
 			
-			<p class="bxos-eyebrow">The BxOS Manual · 9 min read</p>
+			<p class="bxos-eyebrow">The BxOS Manual · 10 min read</p>
 		
 		
 		<h1 class="page-title" id="page-title">
@@ -287,7 +287,6 @@ bxos plugins develop my-counter --yes
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>interceptors/</code></td><td>Classes that answer events</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>handlers/</code></td><td>Actions that several views share</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>commands/</code></td><td>One class for each command in the terminal</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>config/Scheduler.bx</code></td><td>Work at certain times</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>menu/menu.json</code></td><td>Rows in <code>bxos menu</code>, under Plugins</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>themes/NAME/</code></td><td>Themes: <code>colors.toml</code> and what else <a href="/docs/customize/themes/index.html">a theme</a> has</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>translations/es.json</code></td><td>Texts for each language</td></tr>
@@ -297,7 +296,7 @@ bxos plugins develop my-counter --yes
 <h2 id="a-widget"><a href="#a-widget" id="a-widget" name="a-widget" class="anchor"></a>A widget</h2>
 <pre><code class="language-java">class extends=&quot;bxos.plugins.BaseWidget&quot; {
 
-	property name=&quot;counter&quot; inject=&quot;Counter&quot;;
+	@Inject( &quot;Counter&quot; ) property name=&quot;counter&quot;;
 
 	function load() {
 		return { count : counter.current() };
@@ -318,13 +317,14 @@ bxos plugins develop my-counter --yes
 <ul>
 <li><code>load()</code> returns the first <code>state</code>. <code>view()</code> returns what to show, and runs again after every click and every event.</li>
 <li><code>onCountChanged</code> hears the event <code>count.changed</code>. System events work the same way: <code>usb.added</code> is <code>onUsbAdded</code>. <code>bxos events</code> lists them.</li>
+<li>To hear another plugin, write <code>@Listen( { channel : &quot;plugin:calendar&quot;, event : &quot;event.added&quot; } )</code> above a function.</li>
 <li>A widget that must look again by itself sets <code>variables.refreshSeconds = 60</code>. Then <code>load()</code> runs that often.</li>
 </ul>
 <h2 id="a-panel"><a href="#a-panel" id="a-panel" name="a-panel" class="anchor"></a>A panel</h2>
-<pre><code class="language-java">class extends=&quot;bxos.plugins.BasePanel&quot; {
+<pre><code class="language-java">@Size( &quot;small&quot; )
+class extends=&quot;bxos.plugins.BasePanel&quot; {
 
-	property name=&quot;counter&quot; inject=&quot;Counter&quot;;
-	variables.size = &quot;small&quot;;
+	@Inject( &quot;Counter&quot; ) property name=&quot;counter&quot;;
 
 	function load() {
 		return { name : &quot;&quot;, count : counter.current() };
@@ -349,7 +349,7 @@ bxos plugins develop my-counter --yes
 <li><code>.onClick( &quot;increase&quot; )</code> runs that public function. Give it values with <code>.onClick( &quot;remove&quot;, { id : task.id } )</code>. On an input it runs when Enter is pressed.</li>
 <li><code>.bind( &quot;name&quot; )</code> keeps the field and <code>state.name</code> equal.</li>
 <li><code>broadcast()</code> tells the other views of your plugin. A model injects <code>bxos:events</code> and calls <code>events.broadcast()</code>.</li>
-<li><code>variables.size</code> is <code>small</code>, <code>medium</code> or <code>large</code>. <code>variables.placement</code> is <code>center</code> or <code>bar</code>.</li>
+<li><code>@Size</code> is <code>small</code>, <code>medium</code> or <code>large</code>. <code>variables.placement</code> is <code>center</code> or <code>bar</code>.</li>
 </ul>
 <h2 id="elements"><a href="#elements" id="elements" name="elements" class="anchor"></a>Elements</h2>
 <div class="bxsites-table-wrap"><table class="table">
@@ -384,10 +384,12 @@ bxos plugins develop my-counter --yes
 </table></div>
 <h2 id="the-internet"><a href="#the-internet" id="the-internet" name="the-internet" class="anchor"></a>The internet</h2>
 <p>List each website in <code>plugin.json</code>, then ask for <code>bxos:http</code>:</p>
-<pre><code class="language-json">&quot;permissions&quot;: [ &quot;network:api.open-meteo.com&quot; ]
+<pre><code class="language-json">&quot;permissions&quot;: {
+	&quot;network:api.open-meteo.com&quot;: &quot;Gets the forecast. Sends the name of your city.&quot;
+}
 </code></pre>
 <pre><code class="language-java">class {
-	property name=&quot;web&quot; inject=&quot;bxos:http&quot;;
+	@Inject( &quot;bxos:http&quot; ) property name=&quot;web&quot;;
 
 	function now() {
 		var answer = web.get( &quot;https://api.open-meteo.com/v1/forecast?latitude=25&amp;longitude=-80&quot; );
@@ -405,31 +407,34 @@ bxos plugins develop my-counter --yes
 <li>The user gets one notice for each new website, and <code>bxos privacy</code> shows when you contacted it last.</li>
 </ul>
 <h2 id="settings"><a href="#settings" id="settings" name="settings" class="anchor"></a>Settings</h2>
-<pre><code class="language-java">function configure() {
-	variables.settings = {
-		city  : &quot;Miami&quot;,
-		style : { type : &quot;choice&quot;, label : &quot;Style&quot;, choices : [ &quot;small&quot;, &quot;large&quot; ], default : &quot;small&quot; },
-		key   : { type : &quot;secret&quot;, label : &quot;Access key&quot; }
-	};
-}
+<p>Each one is a property of <code>PluginConfig.bx</code>:</p>
+<pre><code class="language-java">@Setting( { label : &quot;City&quot; } )
+property name=&quot;city&quot; type=&quot;string&quot; default=&quot;Miami&quot;;
+
+@Setting( { label : &quot;Style&quot;, options : [ &quot;small&quot;, &quot;large&quot; ] } )
+property name=&quot;style&quot; type=&quot;string&quot; default=&quot;small&quot;;
+
+@Setting( { label : &quot;Access key&quot;, kind : &quot;secret&quot; } )
+property name=&quot;key&quot; type=&quot;string&quot;;
 </code></pre>
-<p>Types are <code>text</code>, <code>number</code>, <code>boolean</code>, <code>choice</code>, <code>color</code>, <code>file</code>, <code>folder</code> and <code>secret</code>. People change them with <code>bxos plugins settings NAME KEY VALUE --yes</code>. A secret is stored with <code>bxos secrets set PLUGIN_NAME_KEY</code>. After a change, open views load again and the plugin hears <code>onSettingChanged</code>.</p>
+<p>The type is <code>string</code>, <code>numeric</code> or <code>boolean</code>. <code>options</code> makes it a list to choose from. <code>kind</code> is <code>color</code>, <code>file</code>, <code>folder</code> or <code>secret</code>. People change them with <code>bxos plugins settings NAME KEY VALUE --yes</code>. A secret is stored with <code>bxos secrets set PLUGIN_NAME_KEY</code>. After a change, open views load again and the plugin hears <code>onSettingChanged</code>.</p>
 <h2 id="slow-work"><a href="#slow-work" id="slow-work" name="slow-work" class="anchor"></a>Slow work</h2>
 <p>A click has 5 seconds. Put slow work on a queue, so the panel stays quick:</p>
-<pre><code class="language-java">variables.queues = { downloads : { workers : 4 } };          // PluginConfig.bx
+<pre><code class="language-java">variables.queues = { downloads : { workers : 3 } };          // in configure() of PluginConfig.bx
 
 enqueue( &quot;downloads&quot;, &quot;WeatherService.download&quot;, { city : &quot;Miami&quot; } );   // a view
 
 function onDownloadsDone( message ) { state.finished++; }
 function onDownloadsFailed( message ) { state.problem = message.getData().message; }
 </code></pre>
-<p>One worker keeps the order. Jobs live in memory, so a restart loses them.</p>
+<p>A queue has 3 workers, or 1 to 4 when you say so. One worker keeps the order. At most 1,000 jobs wait. Jobs live in memory, so a restart loses them.</p>
 <h2 id="a-command"><a href="#a-command" id="a-command" name="a-command" class="anchor"></a>A command</h2>
 <p><code>commands/Add.bx</code> is <code>bxos plugins run todo add Buy milk</code>:</p>
 <pre><code class="language-java">class extends=&quot;bxos.plugins.BaseCommand&quot; {
-	property name=&quot;tasks&quot; inject=&quot;TaskService&quot;;
+	@Inject( &quot;TaskService&quot; ) property name=&quot;tasks&quot;;
 
-	/** Adds a task. */
+	@Description( &quot;Adds a task&quot; )
+	@words.description( &quot;What to do&quot; )
 	function run( required array words ) {
 		tasks.add( words.toList( &quot; &quot; ) );
 		return &quot;Open tasks: &quot; &amp; tasks.open();
@@ -439,20 +444,20 @@ function onDownloadsFailed( message ) { state.problem = message.getData().messag
 </code></pre>
 <ul>
 <li>Words fill the arguments in order, <code>--name=value</code> fills one by name. A last <code>array</code> argument takes the rest.</li>
+<li>The help comes from <code>@Description</code> and <code>@ARGUMENT.description</code>. <code>@priority.options( [ 1, 2, 3 ] )</code> and <code>@priority.range( { min : 1, max : 3 } )</code> are checked before <code>run()</code> starts.</li>
+<li>Give every argument a type: BoxLang reads annotations of arguments only then.</li>
 <li>Return a text, a list or a struct. <code>--json</code> gives it as data.</li>
 <li><code>bxos todo add Buy milk</code> works too, when BxOS has no command with the plugin's name.</li>
 </ul>
 <h2 id="timed-tasks"><a href="#timed-tasks" id="timed-tasks" name="timed-tasks" class="anchor"></a>Timed tasks</h2>
-<pre><code class="language-java">class extends=&quot;bxos.plugins.BaseScheduler&quot; {                // config/Scheduler.bx
+<p>Put <code>@Schedule</code> above a function of a model, a handler or <code>PluginConfig.bx</code>:</p>
+<pre><code class="language-java">@Schedule( { everyMinutes : 30, startNow : true } )
+function refresh() { ... }
 
-	function configure() {
-		task( &quot;refresh&quot; ).call( &quot;Forecast.refresh&quot; ).everyMinutes( 30 ).startNow();
-		task( &quot;report&quot; ).call( &quot;Forecast.report&quot; ).everyDayAt( &quot;08:30&quot; ).onWeekdays();
-	}
-
-}
+@Schedule( { everyDayAt : &quot;08:30&quot;, on : [ &quot;weekdays&quot; ] } )
+function report() { ... }
 </code></pre>
-<p>Also <code>everySeconds</code>, <code>everyHours</code>, <code>everyWeekOn( 1, &quot;08:30&quot; )</code> (Monday) and <code>onWeekends</code>. The plugin hears <code>onTaskDone</code> and <code>onTaskFailed</code>. <code>bxos plugins show NAME</code> lists the tasks and the last problem of each.</p>
+<p>Use one of <code>everySeconds</code> (5 or more), <code>everyMinutes</code>, <code>everyHours</code> and <code>everyDayAt</code>. <code>on</code> names days: <code>monday</code> to <code>sunday</code>, <code>weekdays</code> or <code>weekends</code>. A function with a schedule has no required arguments. The plugin hears <code>onTaskDone</code> and <code>onTaskFailed</code>. <code>bxos plugins show NAME</code> lists the tasks and the last problem of each.</p>
 <h2 id="menu-rows"><a href="#menu-rows" id="menu-rows" name="menu-rows" class="anchor"></a>Menu rows</h2>
 <pre><code class="language-json">{
 	&quot;add&quot;: [
@@ -466,11 +471,27 @@ function onDownloadsFailed( message ) { state.problem = message.getData().messag
 <p><code>translations/en.json</code> and <code>translations/es.json</code> hold texts by name:</p>
 <pre><code class="language-json">{ &quot;open&quot;: &quot;Tareas abiertas: {count}&quot; }
 </code></pre>
-<p><code>translate( &quot;open&quot;, { count : 3 } )</code> works in widgets, panels, commands and <code>PluginConfig.bx</code>. A model asks for <code>bxos:translations</code>. A missing text falls back to English.</p>
+<p><code>translate( &quot;open&quot;, { count : 3 } )</code> works in widgets, panels, commands and <code>PluginConfig.bx</code>. A model asks for <code>bxos:translations</code>. A missing text falls back to English. Texts in <code>@Description</code> and in the <code>label</code> of a setting are looked up here too.</p>
 <h2 id="permissions"><a href="#permissions" id="permissions" name="permissions" class="anchor"></a>Permissions</h2>
-<p>List what the plugin does outside its own storage. The review compares the list with the code.</p>
-<pre><code class="language-json">&quot;permissions&quot;: [ &quot;network:api.open-meteo.com&quot;, &quot;run:playerctl&quot;, &quot;read:~/Downloads&quot;, &quot;java:java.nio.file&quot; ]
+<p>Your plugin runs in a sandbox of its own. It sees its own code, its own folder and nothing else. List what it needs from outside, each with the reason:</p>
+<pre><code class="language-json">&quot;permissions&quot;: {
+	&quot;network:api.open-meteo.com&quot;: &quot;Gets the forecast. Sends the name of your city.&quot;,
+	&quot;run:playerctl&quot;: &quot;Pauses the music&quot;,
+	&quot;read:~/Downloads&quot;: &quot;Finds new tickets&quot;,
+	&quot;write:~/Pictures&quot;: &quot;Saves the weather map&quot;
+}
 </code></pre>
+<p><img src="/assets/screenshots/plugins-review.webp"  alt="What people see before your plugin runs: each permission with your reason and a switch" /></p>
+<ul>
+<li>People read the reason next to the switch, before they turn your plugin on. Say what it does for them and what it sends. Without a reason the switch starts off.</li>
+<li>The user decides about each one, and can take it back at any time. What is not allowed does not work: a website or program throws <code>bxos.blocked</code>, a folder is not there. Write your plugin so that the rest still works.</li>
+<li>The first time BxOS blocks a website or program that the user turned off, it asks the user by itself. Do not ask in your plugin.</li>
+<li>A permission that is new in an update is blocked until the user allows it.</li>
+<li><code>network:*.example.com</code> stands for every website under <code>example.com</code>.</li>
+<li>Programs start only through <code>bxos:shell</code>, websites only through <code>bxos:http</code>. Java and <code>http()</code> do not work in a plugin.</li>
+<li>A plugin may use 128 megabytes of memory, 32 programs and threads, and one processor.</li>
+<li>One that fails or hangs starts again by itself. After 5 failures in a minute it is turned off.</li>
+</ul>
 <p>Write addresses, program names and paths as plain text in the code. The review marks one that is put together while running as &quot;Be careful&quot;, because nobody can read it there.</p>
 <h2 id="check-and-publish"><a href="#check-and-publish" id="check-and-publish" name="check-and-publish" class="anchor"></a>Check and publish</h2>
 <pre><code class="language-bash">bxos plugins validate my-counter     # mistakes, and what the review would say
@@ -506,6 +527,7 @@ git push origin v1.4.3
 </ul>
 <h2 id="rules-worth-knowing"><a href="#rules-worth-knowing" id="rules-worth-knowing" name="rules-worth-knowing" class="anchor"></a>Rules worth knowing</h2>
 <ul>
+<li><code>validate</code> finds annotations with a wrong name or in a wrong place. BoxLang itself says nothing about them.</li>
 <li>Do not give a function the name of a BoxLang function, such as <code>find</code> or <code>log</code>. Inside a closure the BoxLang one wins. <code>validate</code> warns about it.</li>
 <li>Clicks and events of one view run one after another, so a view needs no lock. Models are shared by all views and queues.</li>
 <li>The same panel on two screens shows the same state.</li>
@@ -522,7 +544,7 @@ git push origin v1.4.3
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/website/docs/developer/plugins.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/docs/developer/plugins.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Jan 2, 2027, 9&#x3a;36&#x3a;29 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Write%20a%20plugin&amp;body=Found%20on%3A%20https%3A%2F%2Fwww.bxos.ai%2Fdocs%2Fdeveloper%2Fplugins%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/website/docs/developer/plugins.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/docs/developer/plugins.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Jan 2, 2027, 2&#x3a;18&#x3a;30 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Write%20a%20plugin&amp;body=Found%20on%3A%20https%3A%2F%2Fwww.bxos.ai%2Fdocs%2Fdeveloper%2Fplugins%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 

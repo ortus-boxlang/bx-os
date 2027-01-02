@@ -267,12 +267,14 @@
 <p>Start with <a href="/docs/developer/plugins/index.html">Write a plugin</a>. Each recipe is complete: copy the files into a plugin from <code>bxos plugins new</code>.</p>
 <h2 id="show-something-from-a-website"><a href="#show-something-from-a-website" id="show-something-from-a-website" name="show-something-from-a-website" class="anchor"></a>Show something from a website</h2>
 <p><code>plugin.json</code> lists the website:</p>
-<pre><code class="language-json">&quot;permissions&quot;: [ &quot;network:api.open-meteo.com&quot; ]
+<pre><code class="language-json">&quot;permissions&quot;: {
+	&quot;network:api.open-meteo.com&quot;: &quot;Gets the forecast. Sends the name of your city.&quot;
+}
 </code></pre>
 <p><code>models/Forecast.bx</code> asks for it, and keeps the last answer for when there is no internet:</p>
 <pre><code class="language-java">class {
-	property name=&quot;web&quot; inject=&quot;bxos:http&quot;;
-	property name=&quot;storage&quot; inject=&quot;bxos:storage&quot;;
+	@Inject( &quot;bxos:http&quot; ) property name=&quot;web&quot;;
+	@Inject( &quot;bxos:storage&quot; ) property name=&quot;storage&quot;;
 
 	function latest() {
 		return storage.get( &quot;temperature&quot;, &quot;&quot; );
@@ -287,9 +289,9 @@
 }
 </code></pre>
 <p><code>panels/Weather.bx</code> opens at once and asks on a queue, so nobody waits:</p>
-<pre><code class="language-java">class extends=&quot;bxos.plugins.BasePanel&quot; {
-	property name=&quot;forecast&quot; inject=&quot;Forecast&quot;;
-	variables.size = &quot;small&quot;;
+<pre><code class="language-java">@Size( &quot;small&quot; )
+class extends=&quot;bxos.plugins.BasePanel&quot; {
+	@Inject( &quot;Forecast&quot; ) property name=&quot;forecast&quot;;
 
 	function load() {
 		enqueue( &quot;downloads&quot;, &quot;Forecast.refresh&quot; );
@@ -314,22 +316,16 @@
 }
 </code></pre>
 <p>The queue has a name in <code>PluginConfig.bx</code>:</p>
-<pre><code class="language-java">variables.queues = { downloads : { workers : 1 } };
-</code></pre>
-<h2 id="do-something-at-a-time"><a href="#do-something-at-a-time" id="do-something-at-a-time" name="do-something-at-a-time" class="anchor"></a>Do something at a time</h2>
-<p><code>config/Scheduler.bx</code>:</p>
-<pre><code class="language-java">class extends=&quot;bxos.plugins.BaseScheduler&quot; {
-
-	function configure() {
-		task( &quot;water&quot; ).call( &quot;Drink.remind&quot; ).everyHours( 2 );
-	}
-
+<pre><code class="language-java">function configure() {
+	variables.queues = { downloads : { workers : 1 } };
 }
 </code></pre>
+<h2 id="do-something-at-a-time"><a href="#do-something-at-a-time" id="do-something-at-a-time" name="do-something-at-a-time" class="anchor"></a>Do something at a time</h2>
 <p><code>models/Drink.bx</code>:</p>
 <pre><code class="language-java">class {
-	property name=&quot;shell&quot; inject=&quot;bxos:shell&quot;;
+	@Inject( &quot;bxos:shell&quot; ) property name=&quot;shell&quot;;
 
+	@Schedule( { everyHours : 2 } )
 	function remind() {
 		shell.notify( &quot;Drink some water&quot;, &quot;The last glass was two hours ago.&quot; );
 	}
@@ -338,24 +334,23 @@
 </code></pre>
 <p>Do not wait for two hours to see it:</p>
 <pre><code class="language-java">it( &quot;reminds you&quot;, () =&gt; {
-	runTask( &quot;water&quot; );
+	runTask( &quot;Drink.remind&quot; );
 	expect( getNotifications()[ 1 ].title ).toBe( &quot;Drink some water&quot; );
 } );
 </code></pre>
 <h2 id="keep-an-access-key"><a href="#keep-an-access-key" id="keep-an-access-key" name="keep-an-access-key" class="anchor"></a>Keep an access key</h2>
-<p>A setting of the type <code>secret</code> is kept in the keyring of the desktop, never in a file. In <code>PluginConfig.bx</code>:</p>
-<pre><code class="language-java">function configure() {
-	variables.settings = {
-		city : &quot;Miami&quot;,
-		key  : { type : &quot;secret&quot;, label : &quot;Access key&quot; }
-	};
-}
+<p>A setting of the kind <code>secret</code> is kept in the keyring of the desktop, never in a file. In <code>PluginConfig.bx</code>:</p>
+<pre><code class="language-java">@Setting( { label : &quot;City&quot; } )
+property name=&quot;city&quot; type=&quot;string&quot; default=&quot;Miami&quot;;
+
+@Setting( { label : &quot;Access key&quot;, kind : &quot;secret&quot; } )
+property name=&quot;key&quot; type=&quot;string&quot;;
 </code></pre>
 <p>A model asks for it by name:</p>
 <pre><code class="language-java">class {
-	property name=&quot;web&quot; inject=&quot;bxos:http&quot;;
-	property name=&quot;city&quot; inject=&quot;bxos:setting:city&quot;;
-	property name=&quot;key&quot; inject=&quot;bxos:setting:key&quot;;
+	@Inject( &quot;bxos:http&quot; ) property name=&quot;web&quot;;
+	@Inject( &quot;bxos:setting:city&quot; ) property name=&quot;city&quot;;
+	@Inject( &quot;bxos:setting:key&quot; ) property name=&quot;key&quot;;
 
 	function rain() {
 		if ( !len( key ) ) return &quot;Add your access key first&quot;;
@@ -373,7 +368,7 @@
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/website/docs/developer/plugin-recipes.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/docs/developer/plugin-recipes.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Jan 2, 2027, 9&#x3a;36&#x3a;29 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Plugin%20recipes&amp;body=Found%20on%3A%20https%3A%2F%2Fwww.bxos.ai%2Fdocs%2Fdeveloper%2Fplugin-recipes%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/website/docs/developer/plugin-recipes.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/docs/developer/plugin-recipes.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Jan 2, 2027, 2&#x3a;18&#x3a;30 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Plugin%20recipes&amp;body=Found%20on%3A%20https%3A%2F%2Fwww.bxos.ai%2Fdocs%2Fdeveloper%2Fplugin-recipes%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 

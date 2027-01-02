@@ -34,7 +34,6 @@ The widget is on the bar now. `develop` shows the log, and loads the plugin agai
 | `interceptors/` | Classes that answer events |
 | `handlers/` | Actions that several views share |
 | `commands/` | One class for each command in the terminal |
-| `config/Scheduler.bx` | Work at certain times |
 | `menu/menu.json` | Rows in `bxos menu`, under Plugins |
 | `themes/NAME/` | Themes: `colors.toml` and what else [a theme](../customize/themes.md) has |
 | `translations/es.json` | Texts for each language |
@@ -45,7 +44,7 @@ The widget is on the bar now. `develop` shows the log, and loads the plugin agai
 ```java
 class extends="bxos.plugins.BaseWidget" {
 
-	property name="counter" inject="Counter";
+	@Inject( "Counter" ) property name="counter";
 
 	function load() {
 		return { count : counter.current() };
@@ -66,15 +65,16 @@ class extends="bxos.plugins.BaseWidget" {
 
 - `load()` returns the first `state`. `view()` returns what to show, and runs again after every click and every event.
 - `onCountChanged` hears the event `count.changed`. System events work the same way: `usb.added` is `onUsbAdded`. `bxos events` lists them.
+- To hear another plugin, write `@Listen( { channel : "plugin:calendar", event : "event.added" } )` above a function.
 - A widget that must look again by itself sets `variables.refreshSeconds = 60`. Then `load()` runs that often.
 
 ## A panel
 
 ```java
+@Size( "small" )
 class extends="bxos.plugins.BasePanel" {
 
-	property name="counter" inject="Counter";
-	variables.size = "small";
+	@Inject( "Counter" ) property name="counter";
 
 	function load() {
 		return { name : "", count : counter.current() };
@@ -99,7 +99,7 @@ class extends="bxos.plugins.BasePanel" {
 - `.onClick( "increase" )` runs that public function. Give it values with `.onClick( "remove", { id : task.id } )`. On an input it runs when Enter is pressed.
 - `.bind( "name" )` keeps the field and `state.name` equal.
 - `broadcast()` tells the other views of your plugin. A model injects `bxos:events` and calls `events.broadcast()`.
-- `variables.size` is `small`, `medium` or `large`. `variables.placement` is `center` or `bar`.
+- `@Size` is `small`, `medium` or `large`. `variables.placement` is `center` or `bar`.
 
 ## Elements
 
@@ -133,12 +133,14 @@ An element of your own is a class in `models/` that returns elements.
 List each website in `plugin.json`, then ask for `bxos:http`:
 
 ```json
-"permissions": [ "network:api.open-meteo.com" ]
+"permissions": {
+	"network:api.open-meteo.com": "Gets the forecast. Sends the name of your city."
+}
 ```
 
 ```java
 class {
-	property name="web" inject="bxos:http";
+	@Inject( "bxos:http" ) property name="web";
 
 	function now() {
 		var answer = web.get( "https://api.open-meteo.com/v1/forecast?latitude=25&longitude=-80" );
@@ -157,24 +159,27 @@ class {
 
 ## Settings
 
+Each one is a property of `PluginConfig.bx`:
+
 ```java
-function configure() {
-	variables.settings = {
-		city  : "Miami",
-		style : { type : "choice", label : "Style", choices : [ "small", "large" ], default : "small" },
-		key   : { type : "secret", label : "Access key" }
-	};
-}
+@Setting( { label : "City" } )
+property name="city" type="string" default="Miami";
+
+@Setting( { label : "Style", options : [ "small", "large" ] } )
+property name="style" type="string" default="small";
+
+@Setting( { label : "Access key", kind : "secret" } )
+property name="key" type="string";
 ```
 
-Types are `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder` and `secret`. People change them with `bxos plugins settings NAME KEY VALUE --yes`. A secret is stored with `bxos secrets set PLUGIN_NAME_KEY`. After a change, open views load again and the plugin hears `onSettingChanged`.
+The type is `string`, `numeric` or `boolean`. `options` makes it a list to choose from. `kind` is `color`, `file`, `folder` or `secret`. People change them with `bxos plugins settings NAME KEY VALUE --yes`. A secret is stored with `bxos secrets set PLUGIN_NAME_KEY`. After a change, open views load again and the plugin hears `onSettingChanged`.
 
 ## Slow work
 
 A click has 5 seconds. Put slow work on a queue, so the panel stays quick:
 
 ```java
-variables.queues = { downloads : { workers : 4 } };          // PluginConfig.bx
+variables.queues = { downloads : { workers : 3 } };          // in configure() of PluginConfig.bx
 
 enqueue( "downloads", "WeatherService.download", { city : "Miami" } );   // a view
 
@@ -182,7 +187,7 @@ function onDownloadsDone( message ) { state.finished++; }
 function onDownloadsFailed( message ) { state.problem = message.getData().message; }
 ```
 
-One worker keeps the order. Jobs live in memory, so a restart loses them.
+A queue has 3 workers, or 1 to 4 when you say so. One worker keeps the order. At most 1,000 jobs wait. Jobs live in memory, so a restart loses them.
 
 ## A command
 
@@ -190,9 +195,10 @@ One worker keeps the order. Jobs live in memory, so a restart loses them.
 
 ```java
 class extends="bxos.plugins.BaseCommand" {
-	property name="tasks" inject="TaskService";
+	@Inject( "TaskService" ) property name="tasks";
 
-	/** Adds a task. */
+	@Description( "Adds a task" )
+	@words.description( "What to do" )
 	function run( required array words ) {
 		tasks.add( words.toList( " " ) );
 		return "Open tasks: " & tasks.open();
@@ -202,23 +208,24 @@ class extends="bxos.plugins.BaseCommand" {
 ```
 
 - Words fill the arguments in order, `--name=value` fills one by name. A last `array` argument takes the rest.
+- The help comes from `@Description` and `@ARGUMENT.description`. `@priority.options( [ 1, 2, 3 ] )` and `@priority.range( { min : 1, max : 3 } )` are checked before `run()` starts.
+- Give every argument a type: BoxLang reads annotations of arguments only then.
 - Return a text, a list or a struct. `--json` gives it as data.
 - `bxos todo add Buy milk` works too, when BxOS has no command with the plugin's name.
 
 ## Timed tasks
 
+Put `@Schedule` above a function of a model, a handler or `PluginConfig.bx`:
+
 ```java
-class extends="bxos.plugins.BaseScheduler" {                // config/Scheduler.bx
+@Schedule( { everyMinutes : 30, startNow : true } )
+function refresh() { ... }
 
-	function configure() {
-		task( "refresh" ).call( "Forecast.refresh" ).everyMinutes( 30 ).startNow();
-		task( "report" ).call( "Forecast.report" ).everyDayAt( "08:30" ).onWeekdays();
-	}
-
-}
+@Schedule( { everyDayAt : "08:30", on : [ "weekdays" ] } )
+function report() { ... }
 ```
 
-Also `everySeconds`, `everyHours`, `everyWeekOn( 1, "08:30" )` (Monday) and `onWeekends`. The plugin hears `onTaskDone` and `onTaskFailed`. `bxos plugins show NAME` lists the tasks and the last problem of each.
+Use one of `everySeconds` (5 or more), `everyMinutes`, `everyHours` and `everyDayAt`. `on` names days: `monday` to `sunday`, `weekdays` or `weekends`. A function with a schedule has no required arguments. The plugin hears `onTaskDone` and `onTaskFailed`. `bxos plugins show NAME` lists the tasks and the last problem of each.
 
 ## Menu rows
 
@@ -241,15 +248,31 @@ A row opens a `panel`, runs a command of the plugin (`run`), a program (`command
 { "open": "Tareas abiertas: {count}" }
 ```
 
-`translate( "open", { count : 3 } )` works in widgets, panels, commands and `PluginConfig.bx`. A model asks for `bxos:translations`. A missing text falls back to English.
+`translate( "open", { count : 3 } )` works in widgets, panels, commands and `PluginConfig.bx`. A model asks for `bxos:translations`. A missing text falls back to English. Texts in `@Description` and in the `label` of a setting are looked up here too.
 
 ## Permissions
 
-List what the plugin does outside its own storage. The review compares the list with the code.
+Your plugin runs in a sandbox of its own. It sees its own code, its own folder and nothing else. List what it needs from outside, each with the reason:
 
 ```json
-"permissions": [ "network:api.open-meteo.com", "run:playerctl", "read:~/Downloads", "java:java.nio.file" ]
+"permissions": {
+	"network:api.open-meteo.com": "Gets the forecast. Sends the name of your city.",
+	"run:playerctl": "Pauses the music",
+	"read:~/Downloads": "Finds new tickets",
+	"write:~/Pictures": "Saves the weather map"
+}
 ```
+
+![What people see before your plugin runs: each permission with your reason and a switch](../../assets/screenshots/plugins-review.webp)
+
+- People read the reason next to the switch, before they turn your plugin on. Say what it does for them and what it sends. Without a reason the switch starts off.
+- The user decides about each one, and can take it back at any time. What is not allowed does not work: a website or program throws `bxos.blocked`, a folder is not there. Write your plugin so that the rest still works.
+- The first time BxOS blocks a website or program that the user turned off, it asks the user by itself. Do not ask in your plugin.
+- A permission that is new in an update is blocked until the user allows it.
+- `network:*.example.com` stands for every website under `example.com`.
+- Programs start only through `bxos:shell`, websites only through `bxos:http`. Java and `http()` do not work in a plugin.
+- A plugin may use 128 megabytes of memory, 32 programs and threads, and one processor.
+- One that fails or hangs starts again by itself. After 5 failures in a minute it is turned off.
 
 Write addresses, program names and paths as plain text in the code. The review marks one that is put together while running as "Be careful", because nobody can read it there.
 
@@ -291,6 +314,7 @@ git push origin v1.4.3
 
 ## Rules worth knowing
 
+- `validate` finds annotations with a wrong name or in a wrong place. BoxLang itself says nothing about them.
 - Do not give a function the name of a BoxLang function, such as `find` or `log`. Inside a closure the BoxLang one wins. `validate` warns about it.
 - Clicks and events of one view run one after another, so a view needs no lock. Models are shared by all views and queues.
 - The same panel on two screens shows the same state.

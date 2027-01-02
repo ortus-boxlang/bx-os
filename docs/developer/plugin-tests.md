@@ -56,7 +56,7 @@ Each test starts the plugin again with nothing in it. It never touches your sett
 | Function | What it does |
 |---|---|
 | `runCommand( "add", [ "Buy", "milk" ] )` | Runs a command and gives its result |
-| `runTask( "remind" )` | Runs a timed task now. In a test they never start by themselves |
+| `runTask( "Reminder.show" )` | Runs a function with `@Schedule` now. In a test they never start by themselves |
 | `sendEvent( "usb.added", { name : "Keyboard" } )` | Lets something happen on the computer |
 | `getModel( "TaskService" )` | One of your models |
 | `setSetting( "city", "Madrid" )` | Changes a setting, also a secret |
