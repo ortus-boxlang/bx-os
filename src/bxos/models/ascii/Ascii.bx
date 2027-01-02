@@ -33,22 +33,57 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return A say result with data { text, font, width, height, lines } and the painted lines, or a usage failure.
 	 */
-	function text( line, options, terminal ) {
+	function text(
+		line,
+		options,
+		terminal
+	) {
 		var t = arguments.line;
 		if ( !len( trim( t ) ) )
-			return fail( "usage", "no text to draw (bxos ascii TEXT, or pipe it in)" );
+			return fail(
+				"usage",
+				"no text to draw (bxos ascii TEXT, or pipe it in)"
+			);
 		var o = arguments.options;
 		var font = len( o.font ?: "" ) ? o.font : variables.figlet.defaultFont();
 		if ( !variables.figlet.known( font ) )
-			return fail( "usage", "unknown font " & font & " (" & variables.figlet.names().toList( ", " ) & ")" );
+			return fail(
+				"usage",
+				"unknown font " & font & " (" & variables
+					.figlet
+					.names()
+					.toList( ", " ) & ")"
+			);
 		var direction = len( o.direction ?: "" ) ? o.direction : "horizontal";
 		if ( !arrayFind( variables.color.directions(), direction ) )
-			return fail( "usage", "unknown direction " & direction & " (" & variables.color.directions().toList( ", " ) & ")" );
+			return fail(
+				"usage",
+				"unknown direction " & direction & " (" & variables
+					.color
+					.directions()
+					.toList( ", " ) & ")"
+			);
 		var paint = choose( o, arguments.terminal );
 		if ( len( paint.error ) )
 			return fail( "usage", paint.error );
 		var lines = variables.figlet.render( t, font );
-		return say( "ok", { text: t, font: font, width: variables.figlet.width( lines ), height: lines.len(), lines: lines }, paint.stops.len() ? variables.color.paint( lines, paint.stops, direction ) : lines );
+		return say(
+			"ok",
+			{
+				text: t,
+				font: font,
+				width: variables.figlet.width( lines ),
+				height: lines.len(),
+				lines: lines
+			},
+			paint.stops.len()
+				? variables.color.paint(
+					lines,
+					paint.stops,
+					direction
+				)
+				: lines
+		);
 	}
 
 	/**
@@ -65,15 +100,34 @@ class extends="bxos.core.BaseModel" {
 		var o = arguments.opts;
 		var explicit = len( o.color ?: "" ) || len( o.gradient ?: "" );
 		if ( len( o.color ?: "" ) && len( o.gradient ?: "" ) )
-			return { stops: [], error: "use --color or --gradient, not both" };
+			return {
+				stops: [],
+				error: "use --color or --gradient, not both"
+			};
 		if ( ( o.plain ?: false ) || variables.color.disabled() || ( !explicit && !arguments.terminal ) )
-			return { stops: [], error: "" };
+			return {
+				stops: [],
+				error: ""
+			};
 		if ( len( o.color ?: "" ) ) {
 			var c = variables.color.parseColor( o.color );
-			return len( c ) ? { stops: [ c ], error: "" } : { stops: [], error: "not a colour: " & o.color & " (##rrggbb, ##rgb, theme or a name: " & structKeyArray( variables.color.names() ).sort( "text" ).toList( ", " ) & ")" };
+			return len( c )
+				? {
+					stops: [ c ],
+					error: ""
+				}
+				: {
+					stops: [],
+					error: "not a colour: " & o.color & " (##rrggbb, ##rgb, theme or a name: " & structKeyArray(
+						variables.color.names()
+					).sort( "text" ).toList( ", " ) & ")"
+				};
 		}
 		var g = variables.color.stops( len( o.gradient ?: "" ) ? o.gradient : "brand" );
-		return { stops: g.stops, error: g.error };
+		return {
+			stops: g.stops,
+			error: g.error
+		};
 	}
 
 	/**
@@ -97,28 +151,57 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return A say result with data { path, style, width, height, lines } and the art, a usage failure (no path, a bad width or style) or a precondition failure (the picture cannot be read or this build has no image support).
 	 */
-	function image( path, options, terminal ) {
+	function image(
+		path,
+		options,
+		terminal
+	) {
 		var o = arguments.options;
 		if ( !len( trim( arguments.path ) ) )
-			return fail( "usage", "no picture to draw (bxos ascii image PATH)" );
+			return fail(
+				"usage",
+				"no picture to draw (bxos ascii image PATH)"
+			);
 		var w = len( o.width ?: "" ) ? o.width : 48;
 		if ( !isNumeric( w ) || int( w ) != w || w < 4 || w > 300 )
-			return fail( "usage", "the width is a whole number from 4 to 300: " & w );
+			return fail(
+				"usage",
+				"the width is a whole number from 4 to 300: " & w
+			);
 		var style = len( o.style ?: "" ) ? lCase( o.style ) : "blocks";
 		if ( !arrayFind( styles(), style ) )
-			return fail( "usage", "unknown style " & style & " (" & styles().toList( ", " ) & ")" );
+			return fail(
+				"usage",
+				"unknown style " & style & " (" & styles().toList( ", " ) & ")"
+			);
 		if ( !fileExists( arguments.path ) )
-			return fail( "precondition", "no such picture: " & arguments.path );
+			return fail(
+				"precondition",
+				"no such picture: " & arguments.path
+			);
 		var px = [];
 		try {
 			px = imageGetPixels( imageRead( arguments.path, int( w ) ), "rgba" );
 		} catch ( any e ) {
-			var why = find( "Can only call functions", e.message ) || findNoCase( "not found", e.message ) && !findNoCase( "Unable to load", e.message ) ? "this bxos was built without image support (the bx-image module)" : e.message;
+			var why = find( "Can only call functions", e.message ) ||
+					findNoCase( "not found", e.message ) && !findNoCase( "Unable to load", e.message )
+				? "this bxos was built without image support (the bx-image module)"
+				: e.message;
 			return fail( "precondition", why );
 		}
 		var color = !( o.plain ?: false ) && arguments.terminal && !variables.color.disabled();
 		var lines = style == "ascii" ? asciiArt( px, color ) : blocksArt( px, color );
-		return say( "ok", { path: arguments.path, style: style, width: int( w ), height: lines.len(), lines: style == "ascii" ? asciiArt( px, false ) : blocksArt( px, false ) }, lines );
+		return say(
+			"ok",
+			{
+				path: arguments.path,
+				style: style,
+				width: int( w ),
+				height: lines.len(),
+				lines: style == "ascii" ? asciiArt( px, false ) : blocksArt( px, false )
+			},
+			lines
+		);
 	}
 
 	/**
@@ -172,7 +255,14 @@ class extends="bxos.core.BaseModel" {
 			var last = "";
 			for ( var x = 1; x <= top.len(); x++ ) {
 				var t = top[ x ];
-				var b = bot.len() ? bot[ x ] : [ 0, 0, 0, 0 ];
+				var b = bot.len()
+					? bot[ x ]
+					: [
+						0,
+						0,
+						0,
+						0
+					];
 				var tOn = opaque( t );
 				var bOn = opaque( b );
 				var glyph = tOn && bOn ? ( arguments.color ? "▀" : "█" ) : ( tOn ? "▀" : ( bOn ? "▄" : " " ) );
@@ -185,7 +275,15 @@ class extends="bxos.core.BaseModel" {
 				}
 				s &= glyph;
 			}
-			out.append( arguments.color ? s & char( 27 ) & "[0m" : reReplace( s, "[ ]+$", "" ) );
+			out.append(
+				arguments.color
+					? s & char( 27 ) & "[0m"
+					: reReplace(
+						s,
+						"[ ]+$",
+						""
+					)
+			);
 		}
 		return trimRows( out );
 	}
@@ -211,10 +309,18 @@ class extends="bxos.core.BaseModel" {
 				var a = top[ x ];
 				var b = bot[ x ];
 				var alpha = ( a[ 4 ] + b[ 4 ] ) / 510;
-				var rgb = [ round( ( a[ 1 ] + b[ 1 ] ) / 2 ), round( ( a[ 2 ] + b[ 2 ] ) / 2 ), round( ( a[ 3 ] + b[ 3 ] ) / 2 ) ];
+				var rgb = [
+					round( ( a[ 1 ] + b[ 1 ] ) / 2 ),
+					round( ( a[ 2 ] + b[ 2 ] ) / 2 ),
+					round( ( a[ 3 ] + b[ 3 ] ) / 2 )
+				];
 				var luma = ( 0.299 * rgb[ 1 ] + 0.587 * rgb[ 2 ] + 0.114 * rgb[ 3 ] ) / 255;
 				var level = alpha < 0.5 ? 0 : max( 1, round( luma * ( len( ramp ) - 1 ) ) );
-				var ch = mid( ramp, level + 1, 1 );
+				var ch = mid(
+					ramp,
+					level + 1,
+					1
+				);
 				if ( arguments.color && ch != " " ) {
 					var code = fgOf( rgb );
 					if ( code != last ) {
@@ -224,7 +330,15 @@ class extends="bxos.core.BaseModel" {
 				}
 				s &= ch;
 			}
-			out.append( arguments.color && len( last ) ? s & char( 27 ) & "[0m" : reReplace( s, "[ ]+$", "" ) );
+			out.append(
+				arguments.color && len( last )
+					? s & char( 27 ) & "[0m"
+					: reReplace(
+						s,
+						"[ ]+$",
+						""
+					)
+			);
 		}
 		return trimRows( out );
 	}
@@ -239,7 +353,16 @@ class extends="bxos.core.BaseModel" {
 	function trimRows( lines ) {
 		var out = arguments.lines;
 		var blank = function( l ) {
-			return !len( trim( reReplace( arguments.l, char( 27 ) & "\[[0-9;]*m", "", "all" ) ) );
+			return !len(
+				trim(
+					reReplace(
+						arguments.l,
+						char( 27 ) & "\[[0-9;]*m",
+						"",
+						"all"
+					)
+				)
+			);
 		};
 		while ( out.len() && blank( out[ 1 ] ) )
 			out.deleteAt( 1 );
@@ -261,12 +384,21 @@ class extends="bxos.core.BaseModel" {
 		var brand = variables.color.presets().brand;
 		var out = [];
 		for ( var n in names ) {
-			out.append( n & ( n == variables.figlet.defaultFont() ? " (default)" : "" ) );
+			out.append(
+				n & ( n == variables.figlet.defaultFont() ? " (default)" : "" )
+			);
 			var lines = variables.figlet.render( n, n );
 			for ( var l in ( paint ? variables.color.paint( lines, brand ) : lines ) )
 				out.append( l );
 			out.append( "" );
 		}
-		return say( "ok", { fonts: names, default: variables.figlet.defaultFont() }, out );
+		return say(
+			"ok",
+			{
+				fonts: names,
+				default: variables.figlet.defaultFont()
+			},
+			out
+		);
 	}
 }

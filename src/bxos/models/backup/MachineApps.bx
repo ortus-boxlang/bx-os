@@ -29,12 +29,23 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function here() {
 		var foreign = variables.native.foreign();
-		var packages = variables.native.explicit().filter( function( name ) {
-			return !arrayFind( foreign, name );
-		} );
+		var packages = variables
+			.native
+			.explicit()
+			.filter(
+				function( name ) {
+					return !arrayFind( foreign, name );
+				}
+			);
 		var flatpaks = variables.flatpak.available() ? structKeyArray( variables.flatpak.installed() ) : [];
 		arraySort( flatpaks, "text" );
-		return { "packager": new bxos.util.Distro().packager(), "packages": packages, "foreign": foreign, "flatpaks": flatpaks, "catalog": catalogHere() };
+		return {
+			"packager": new bxos.util.Distro().packager(),
+			"packages": packages,
+			"foreign": foreign,
+			"flatpaks": flatpaks,
+			"catalog": catalogHere()
+		};
 	}
 
 	/**
@@ -47,7 +58,17 @@ class extends="bxos.core.BaseModel" {
 		var installer = new bxos.models.install.Packages();
 		var names = installer.installedNames();
 		for ( var app in new bxos.models.catalog.Catalog().load().apps )
-			if ( arrayFind( [ "pkgbuild", "script", "web" ], app.source ?: "" ) && installer.isInstalled( app, names ) )
+			if (
+				arrayFind(
+						[
+							"pkgbuild",
+							"script",
+							"web"
+						],
+						app.source ?: ""
+					) &&
+					installer.isInstalled( app, names )
+			)
 				found.append( app.id );
 		return found;
 	}
@@ -61,7 +82,14 @@ class extends="bxos.core.BaseModel" {
 	 *   the other computer; other are packages of another kind of distribution, which cannot be installed by name.
 	 */
 	function missing( saved ) {
-		var found = { "packages": [], "foreign": [], "flatpaks": [], "catalog": [], "hardware": [], "other": [] };
+		var found = {
+			"packages": [],
+			"foreign": [],
+			"flatpaks": [],
+			"catalog": [],
+			"hardware": [],
+			"other": []
+		};
 		var installed = variables.native.installed();
 		var isSame = ( arguments.saved.packager ?: "" ) == new bxos.util.Distro().packager();
 		for ( var kind in [ "packages", "foreign" ] )
@@ -94,7 +122,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it is a plain name.
 	 */
 	private function isName( name ) {
-		return isSimpleValue( arguments.name ) && reFind( "^[A-Za-z0-9@_][A-Za-z0-9@._+:-]{0,200}$", arguments.name ) > 0;
+		return isSimpleValue( arguments.name ) &&
+			reFind(
+					"^[A-Za-z0-9@_][A-Za-z0-9@._+:-]{0,200}$",
+					arguments.name
+				) >
+				0;
 	}
 
 	/**
@@ -108,16 +141,30 @@ class extends="bxos.core.BaseModel" {
 	function install( wanted, tell ) {
 		var left = [];
 		var count = 0;
-		if ( arguments.wanted.packages.len() ) {
+		if (
+			arguments
+				.wanted
+				.packages
+				.len()
+		) {
 			var known = variables.native.knownOf( arguments.wanted.packages );
 			for ( var name in arguments.wanted.packages )
 				if ( !arrayFind( known, name ) )
-					left.append( { "name": name, "why": "it is not in the repositories any more" } );
+					left.append(
+						{
+							"name": name,
+							"why": "it is not in the repositories any more"
+						}
+					);
 			if ( known.len() ) {
 				arguments.tell( "Installing " & known.len() & " packages" );
 				var run = variables.proc.exec( variables.native.installArgv( known ), 10800 );
 				if ( run.exitCode == 0 )
-					count += settle( known, run, left );
+					count += settle(
+						known,
+						run,
+						left
+					);
 				else {
 					// one package that conflicts stops all of them, so each gets a try of its own
 					var now = variables.native.installed();
@@ -125,43 +172,113 @@ class extends="bxos.core.BaseModel" {
 						if ( structKeyExists( now, single ) )
 							count++;
 						else
-							count += settle( [ single ], variables.proc.exec( variables.native.installArgv( single ), 3600 ), left );
+							count += settle(
+								[ single ],
+								variables.proc.exec( variables.native.installArgv( single ), 3600 ),
+								left
+							);
 				}
 			}
 		}
-		if ( arguments.wanted.foreign.len() ) {
+		if (
+			arguments
+				.wanted
+				.foreign
+				.len()
+		) {
 			if ( !variables.aur.available() )
 				for ( var built in arguments.wanted.foreign )
-					left.append( { "name": built, "why": "it comes from the AUR, and yay is not installed" } );
+					left.append(
+						{
+							"name": built,
+							"why": "it comes from the AUR, and yay is not installed"
+						}
+					);
 			else
 				for ( var one in arguments.wanted.foreign ) {
 					// one at a time: a package that does not build must not stop the others
 					arguments.tell( "Building " & one );
-					count += settle( [ one ], variables.proc.exec( variables.aur.installArgv( one ), 7200 ), left );
+					count += settle(
+						[ one ],
+						variables.proc.exec( variables.aur.installArgv( one ), 7200 ),
+						left
+					);
 				}
 		}
-		if ( arguments.wanted.flatpaks.len() ) {
+		if (
+			arguments
+				.wanted
+				.flatpaks
+				.len()
+		) {
 			if ( !variables.flatpak.available() )
 				for ( var id in arguments.wanted.flatpaks )
-					left.append( { "name": id, "why": "flatpak is not installed (bxos install flatpak)" } );
+					left.append(
+						{
+							"name": id,
+							"why": "flatpak is not installed (bxos install flatpak)"
+						}
+					);
 			else {
-				arguments.tell( "Installing " & arguments.wanted.flatpaks.len() & " Flatpak apps" );
+				arguments.tell(
+					"Installing " & arguments
+						.wanted
+						.flatpaks
+						.len() & " Flatpak apps"
+				);
 				variables.proc.exec( variables.flatpak.remoteArgv(), 120 );
 				for ( var application in arguments.wanted.flatpaks )
-					count += settle( [ application ], variables.proc.exec( variables.flatpak.installArgv( application ), 7200 ), left, variables.flatpak );
+					count += settle(
+						[ application ],
+						variables.proc.exec(
+							variables.flatpak.installArgv( application ),
+							7200
+						),
+						left,
+						variables.flatpak
+					);
 			}
 		}
 		for ( var app in arguments.wanted.catalog ) {
 			arguments.tell( "Installing " & app );
-			var answer = variables.proc.self( [ "install", app, "--yes" ], 3600 );
+			var answer = variables.proc.self(
+				[
+					"install",
+					app,
+					"--yes"
+				],
+				3600
+			);
 			if ( answer.exitCode == 0 )
 				count++;
 			else
-				left.append( { "name": app, "why": variables.proc.why( answer ) } );
+				left.append( {
+					"name": app,
+					"why": variables.proc.why( answer )
+				} );
 		}
-		if ( arguments.wanted.other.len() )
-			left.append( { "name": arguments.wanted.other.len() & " packages of the other distribution", "why": "names differ here: " & arguments.wanted.other.toList( " " ) } );
-		return { "installed": count, "left": left };
+		if (
+			arguments
+				.wanted
+				.other
+				.len()
+		)
+			left.append(
+				{
+					"name": arguments
+						.wanted
+						.other
+						.len() & " packages of the other distribution",
+					"why": "names differ here: " & arguments
+						.wanted
+						.other
+						.toList( " " )
+				}
+			);
+		return {
+			"installed": count,
+			"left": left
+		};
 	}
 
 	/**
@@ -174,14 +291,26 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return How many are here.
 	 */
-	private function settle( names, run, left, reader = "" ) {
+	private function settle(
+		names,
+		run,
+		left,
+		reader = ""
+	) {
 		var now = isSimpleValue( arguments.reader ) ? variables.native.installed() : arguments.reader.installed();
 		var count = 0;
 		for ( var name in arguments.names )
 			if ( structKeyExists( now, name ) )
 				count++;
 			else
-				arguments.left.append( { "name": name, "why": arguments.run.exitCode == 0 ? "it did not install" : variables.proc.why( arguments.run ) } );
+				arguments.left.append(
+					{
+						"name": name,
+						"why": arguments.run.exitCode == 0
+							? "it did not install"
+							: variables.proc.why( arguments.run )
+					}
+				);
 		return count;
 	}
 }

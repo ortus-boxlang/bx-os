@@ -34,7 +34,17 @@ class AiHub {
 	 * @return An array of quant names.
 	 */
 	array function quantOrder() {
-		return [ "Q4_K_M", "Q4_K_S", "IQ4_XS", "IQ4_NL", "Q4_0", "Q5_K_M", "Q5_K_S", "Q6_K", "Q8_0" ];
+		return [
+			"Q4_K_M",
+			"Q4_K_S",
+			"IQ4_XS",
+			"IQ4_NL",
+			"Q4_0",
+			"Q5_K_M",
+			"Q5_K_S",
+			"Q6_K",
+			"Q8_0"
+		];
 	}
 
 	/**
@@ -45,7 +55,11 @@ class AiHub {
 	 * @return True when it is valid.
 	 */
 	boolean function validRepo( required string repo ) {
-		return reFind( "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$", arguments.repo ) > 0;
+		return reFind(
+				"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$",
+				arguments.repo
+			) >
+			0;
 	}
 
 	/**
@@ -58,7 +72,11 @@ class AiHub {
 	struct function parseSpec( required string spec ) {
 		if ( lCase( left( arguments.spec, 3 ) ) != "hf:" )
 			return {};
-		var rest = mid( arguments.spec, 4, len( arguments.spec ) );
+		var rest = mid(
+			arguments.spec,
+			4,
+			len( arguments.spec )
+		);
 		var parts = listToArray( rest, "/" );
 		if ( parts.len() < 2 )
 			return {};
@@ -74,7 +92,10 @@ class AiHub {
 			if ( find( "..", file ) || !reFindNoCase( "\.gguf$", file ) )
 				return {};
 		}
-		return { repo: repo, file: file };
+		return {
+			repo: repo,
+			file: file
+		};
 	}
 
 	/**
@@ -101,12 +122,43 @@ class AiHub {
 			var licence = "";
 			for ( var t in tags )
 				if ( left( t, 8 ) == "license:" )
-					licence = mid( t, 9, 60 );
+					licence = mid(
+						t,
+						9,
+						60
+					);
 			var pipe = r.pipeline_tag ?: "";
 			// language models only: text, text with images, embeddings (not speech, music or image generation)
-			if ( len( pipe ) && !arrayFind( [ "text-generation", "image-text-to-text", "feature-extraction", "sentence-similarity", "text2text-generation" ], pipe ) )
+			if (
+				len( pipe ) &&
+					!arrayFind(
+						[
+							"text-generation",
+							"image-text-to-text",
+							"feature-extraction",
+							"sentence-similarity",
+							"text2text-generation"
+						],
+						pipe
+					)
+			)
 				continue;
-			out.append( { repo: r.id, downloads: r.downloads ?: 0, likes: r.likes ?: 0, license: licence, pipeline: pipe, vision: pipe == "image-text-to-text" || arrayFindNoCase( tags, "image-text-to-text" ) > 0, embeddings: arrayFind( [ "feature-extraction", "sentence-similarity" ], pipe ) > 0, gated: ( r.gated ?: false ) != false } );
+			out.append(
+				{
+					repo: r.id,
+					downloads: r.downloads ?: 0,
+					likes: r.likes ?: 0,
+					license: licence,
+					pipeline: pipe,
+					vision: pipe == "image-text-to-text" || arrayFindNoCase( tags, "image-text-to-text" ) > 0,
+					embeddings: arrayFind(
+							[ "feature-extraction", "sentence-similarity" ],
+							pipe
+						) >
+						0,
+					gated: ( r.gated ?: false ) != false
+				}
+			);
 		}
 		return out;
 	}
@@ -133,9 +185,18 @@ class AiHub {
 				continue;
 			var p = r.path ?: "";
 			var name = listLast( p, "/" );
-			if ( !reFindNoCase( "\.gguf$", name ) || reFindNoCase( "mmproj", name ) || reFind( "-[0-9]{5}-of-[0-9]{5}\.gguf$", name ) )
+			if (
+				!reFindNoCase( "\.gguf$", name ) || reFindNoCase( "mmproj", name ) ||
+					reFind( "-[0-9]{5}-of-[0-9]{5}\.gguf$", name )
+			)
 				continue;
-			out.append( { path: p, size: r.size ?: 0, sha256: lCase( ( r.lfs ?: {} ).oid ?: "" ) } );
+			out.append(
+				{
+					path: p,
+					size: r.size ?: 0,
+					sha256: lCase( ( r.lfs ?: {} ).oid ?: "" )
+				}
+			);
 		}
 		return out;
 	}
@@ -189,8 +250,17 @@ class AiHub {
 		for ( var m in arguments.catalog.models() )
 			if ( compareNoCase( m.repo, arguments.repo ) == 0 )
 				return m.id;
-		var name = reReplaceNoCase( lCase( listLast( arguments.repo, "/" ) ), "[-_.]gguf$", "" );
-		name = reReplace( name, "[^a-z0-9._-]", "-", "all" );
+		var name = reReplaceNoCase(
+			lCase( listLast( arguments.repo, "/" ) ),
+			"[-_.]gguf$",
+			""
+		);
+		name = reReplace(
+			name,
+			"[^a-z0-9._-]",
+			"-",
+			"all"
+		);
 		if ( !structIsEmpty( arguments.catalog.find( name ) ) )
 			name = lCase( listFirst( arguments.repo, "/" ) ) & "-" & name;
 		return name;
@@ -205,12 +275,35 @@ class AiHub {
 	 *
 	 * @return A struct with id, label, repo, file, remote_file, sha256, size_mb, mem_mb (1.2 times the size), license, kind ("embeddings" or "chat"), vision, verified (false), source ("hf") and quant.
 	 */
-	struct function entry( required string id, required struct hit, required struct file ) {
+	struct function entry(
+		required string id,
+		required struct hit,
+		required struct file
+	) {
 		var name = listLast( arguments.file.path, "/" );
-		var label = reReplaceNoCase( listLast( arguments.hit.repo, "/" ), "[-_.]gguf$", "" );
+		var label = reReplaceNoCase(
+			listLast( arguments.hit.repo, "/" ),
+			"[-_.]gguf$",
+			""
+		);
 		var q = quantOf( name );
 		var size = int( arguments.file.size / 1000000 );
-		return { id: arguments.id, label: label & ( len( q ) ? " " & q : "" ), repo: arguments.hit.repo, file: name, remote_file: arguments.file.path, sha256: arguments.file.sha256, size_mb: size, mem_mb: int( size * 1.2 ), license: arguments.hit.license ?: "", kind: ( arguments.hit.embeddings ?: false ) ? "embeddings" : "chat", vision: arguments.hit.vision ?: false, verified: false, source: "hf", quant: q };
+		return {
+			id: arguments.id,
+			label: label & ( len( q ) ? " " & q : "" ),
+			repo: arguments.hit.repo,
+			file: name,
+			remote_file: arguments.file.path,
+			sha256: arguments.file.sha256,
+			size_mb: size,
+			mem_mb: int( size * 1.2 ),
+			license: arguments.hit.license ?: "",
+			kind: ( arguments.hit.embeddings ?: false ) ? "embeddings" : "chat",
+			vision: arguments.hit.vision ?: false,
+			verified: false,
+			source: "hf",
+			quant: q
+		};
 	}
 
 	// ---- the network ----
@@ -250,7 +343,11 @@ class AiHub {
 	 * @return The rows of parseTree(), empty on a failure.
 	 */
 	array function files( required string repo ) {
-		return parseTree( getJson( "/api/models/" & arguments.repo & "/tree/main?recursive=true" ) );
+		return parseTree(
+			getJson(
+				"/api/models/" & arguments.repo & "/tree/main?recursive=true"
+			)
+		);
 	}
 
 	/**
@@ -270,13 +367,28 @@ class AiHub {
 			return { error: "no GGUF files in huggingface.co/" & s.repo & " (or it could not be reached)" };
 		var f = pickFile( found, s.file );
 		if ( structIsEmpty( f ) )
-			return { error: len( s.file ) ? s.file & " is not in huggingface.co/" & s.repo : "no 4, 5, 6 or 8-bit quant in huggingface.co/" & s.repo & "; name the file: hf:" & s.repo & "/FILE.gguf" };
+			return {
+				error: len( s.file )
+					? s.file & " is not in huggingface.co/" & s.repo
+					: "no 4, 5, 6 or 8-bit quant in huggingface.co/" & s.repo & "; name the file: hf:" & s.repo & "/FILE.gguf"
+			};
 		if ( len( f.sha256 ) != 64 )
-			return { error: "huggingface.co/" & s.repo & " gives no SHA-256 for " & f.path & ", so it cannot be checked" };
-		var hit = { repo: s.repo, license: "", vision: false, embeddings: false };
+			return {
+				error: "huggingface.co/" & s.repo & " gives no SHA-256 for " & f.path & ", so it cannot be checked"
+			};
+		var hit = {
+			repo: s.repo,
+			license: "",
+			vision: false,
+			embeddings: false
+		};
 		var meta = parseSearch( "[" & getJson( "/api/models/" & s.repo ) & "]" );
 		if ( meta.len() )
 			hit = meta[ 1 ];
-		return entry( idFor( s.repo, arguments.catalog ), hit, f );
+		return entry(
+			idFor( s.repo, arguments.catalog ),
+			hit,
+			f
+		);
 	}
 }

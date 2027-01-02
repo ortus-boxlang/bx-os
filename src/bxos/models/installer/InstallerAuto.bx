@@ -28,7 +28,11 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return This object.
 	 */
-	function init( runner = "", root = "", env = "" ) {
+	function init(
+		runner = "",
+		root = "",
+		env = ""
+	) {
 		variables.out = outcome();
 		variables.runner = arguments.runner;
 		variables.root = arguments.root;
@@ -105,9 +109,20 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { found, answers, password, passphrase, policy }: found is true when the answers file has text; policy is the
 	 *   text of policy.json, or "".
 	 */
-	struct function readFolder( required string folder, string answers = "answers.json", string password = "password", string passphrase = "passphrase" ) {
+	struct function readFolder(
+		required string folder,
+		string answers = "answers.json",
+		string password = "password",
+		string passphrase = "passphrase"
+	) {
 		var text = readText( arguments.folder & "/" & arguments.answers );
-		return { found: len( trim( text ) ) > 0, answers: text, password: readText( arguments.folder & "/" & arguments.password ), passphrase: readText( arguments.folder & "/" & arguments.passphrase ), policy: readText( arguments.folder & "/policy.json" ) };
+		return {
+			found: len( trim( text ) ) > 0,
+			answers: text,
+			password: readText( arguments.folder & "/" & arguments.password ),
+			passphrase: readText( arguments.folder & "/" & arguments.passphrase ),
+			policy: readText( arguments.folder & "/policy.json" )
+		};
 	}
 
 	/**
@@ -119,7 +134,11 @@ class extends="bxos.core.BaseModel" {
 	 */
 	array function removeSourceSecrets( required string folder ) {
 		var gone = [];
-		for ( var name in [ "password", "passphrase", "policy.json" ] ) {
+		for ( var name in [
+			"password",
+			"passphrase",
+			"policy.json"
+		] ) {
 			var path = arguments.folder & "/" & name;
 			try {
 				if ( fileExists( path ) ) {
@@ -161,7 +180,13 @@ class extends="bxos.core.BaseModel" {
 	struct function fromFwCfg() {
 		variables.proc.exec( [ "modprobe", "qemu_fw_cfg" ], 20 );
 		var base = at( fwCfgDir() );
-		var r = { found: false, answers: readText( base & "/answers/raw" ), password: readText( base & "/password/raw" ), passphrase: readText( base & "/passphrase/raw" ), where: "fw_cfg" };
+		var r = {
+			found: false,
+			answers: readText( base & "/answers/raw" ),
+			password: readText( base & "/password/raw" ),
+			passphrase: readText( base & "/passphrase/raw" ),
+			where: "fw_cfg"
+		};
 		r.found = len( trim( r.answers ) ) > 0;
 		return r;
 	}
@@ -172,12 +197,35 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { found, answers, password, passphrase, where }; where names the device.
 	 */
 	struct function fromDisk() {
-		var none = { found: false, answers: "", password: "", passphrase: "", where: "" };
-		var look = variables.proc.exec( [ "blkid", "-L", variables.LABEL ], 20 );
+		var none = {
+			found: false,
+			answers: "",
+			password: "",
+			passphrase: "",
+			where: ""
+		};
+		var look = variables.proc.exec(
+			[
+				"blkid",
+				"-L",
+				variables.LABEL
+			],
+			20
+		);
 		var device = trim( listFirst( look.output ?: "", char( 10 ) ) );
 		if ( look.exitCode != 0 || !len( device ) || left( device, 5 ) != "/dev/" )
 			return none;
-		var mount = variables.proc.exec( [ "mount", "--mkdir", "-o", "ro,nodev,nosuid,noexec", device, at( mediaDir() ) ], 30 );
+		var mount = variables.proc.exec(
+			[
+				"mount",
+				"--mkdir",
+				"-o",
+				"ro,nodev,nosuid,noexec",
+				device,
+				at( mediaDir() )
+			],
+			30
+		);
 		if ( mount.exitCode != 0 )
 			return none;
 		var r = readFolder( at( mediaDir() ) );
@@ -216,11 +264,24 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it was written.
 	 */
 	boolean function writeSecret( required string path, required string text ) {
-		var r = variables.proc.exec( [ "sh", "-c", "mkdir -p -m 700 ""$(dirname ""$1"")"" && rm -f -- ""$1"" && umask 077 && : > ""$1"" && chmod 600 ""$1""", "_", at( arguments.path ) ], 10 );
+		var r = variables.proc.exec(
+			[
+				"sh",
+				"-c",
+				"mkdir -p -m 700 ""$(dirname ""$1"")"" && rm -f -- ""$1"" && umask 077 && : > ""$1"" && chmod 600 ""$1""",
+				"_",
+				at( arguments.path )
+			],
+			10
+		);
 		if ( r.exitCode != 0 || ( r.timeout ?: false ) )
 			return false;
 		try {
-			directoryCreate( getDirectoryFromPath( at( arguments.path ) ), true, true );
+			directoryCreate(
+				getDirectoryFromPath( at( arguments.path ) ),
+				true,
+				true
+			);
 			fileWrite( at( arguments.path ), arguments.text );
 			return true;
 		} catch ( any e ) {
@@ -240,33 +301,67 @@ class extends="bxos.core.BaseModel" {
 		try {
 			data = deserializeJSON( arguments.found.answers );
 		} catch ( any e ) {
-			return { ok: false, message: "the answers from " & arguments.found.where & " are not JSON", answers_file: "" };
+			return {
+				ok: false,
+				message: "the answers from " & arguments.found.where & " are not JSON",
+				answers_file: ""
+			};
 		}
 		if ( !isStruct( data ) )
-			return { ok: false, message: "the answers from " & arguments.found.where & " are not a JSON object", answers_file: "" };
+			return {
+				ok: false,
+				message: "the answers from " & arguments.found.where & " are not a JSON object",
+				answers_file: ""
+			};
 		if ( !isStruct( data.account ?: "" ) )
-			return { ok: false, message: "the answers from " & arguments.found.where & " have no account", answers_file: "" };
-		var password = listFirst( arguments.found.password, char( 10 ) & char( 13 ) );
+			return {
+				ok: false,
+				message: "the answers from " & arguments.found.where & " have no account",
+				answers_file: ""
+			};
+		var password = listFirst(
+			arguments.found.password,
+			char( 10 ) & char( 13 )
+		);
 		if ( !len( password ) )
-			return { ok: false, message: "no password came with the answers from " & arguments.found.where, answers_file: "" };
+			return {
+				ok: false,
+				message: "no password came with the answers from " & arguments.found.where,
+				answers_file: ""
+			};
 		// the same default as InstallerAnswers.check(): no encryption settings, or no enabled, means encrypted
 		if ( !isStruct( data.encryption ?: "" ) )
 			data.encryption = {};
 		var encrypted = !structKeyExists( data.encryption, "enabled" ) || data.encryption.enabled == true;
 		// the paths in the given answers are never used (apply deletes the secret files it is given when it ends)
 		structDelete( data.encryption, "passphrase_file" );
-		var passphrase = listFirst( arguments.found.passphrase, char( 10 ) & char( 13 ) );
+		var passphrase = listFirst(
+			arguments.found.passphrase,
+			char( 10 ) & char( 13 )
+		);
 		if ( encrypted && !len( passphrase ) )
-			return { ok: false, message: "the answers ask for an encrypted disk but no passphrase came with them from " & arguments.found.where, answers_file: "" };
+			return {
+				ok: false,
+				message: "the answers ask for an encrypted disk but no passphrase came with them from " & arguments.found.where,
+				answers_file: ""
+			};
 
 		var passwordFile = secretDir() & "/auto-password";
 		if ( !writeSecret( passwordFile, password & char( 10 ) ) )
-			return { ok: false, message: "could not write " & passwordFile, answers_file: "" };
+			return {
+				ok: false,
+				message: "could not write " & passwordFile,
+				answers_file: ""
+			};
 		data.account.password_file = passwordFile;
 		if ( encrypted ) {
 			var passphraseFile = secretDir() & "/auto-passphrase";
 			if ( !writeSecret( passphraseFile, passphrase & char( 10 ) ) )
-				return { ok: false, message: "could not write " & passphraseFile, answers_file: "" };
+				return {
+					ok: false,
+					message: "could not write " & passphraseFile,
+					answers_file: ""
+				};
 			data.encryption.passphrase_file = passphraseFile;
 		}
 		if ( len( trim( arguments.found.policy ?: "" ) ) ) {
@@ -274,7 +369,11 @@ class extends="bxos.core.BaseModel" {
 				data.extras = {};
 			var policyFile = secretDir() & "/auto-policy.json";
 			if ( !writeSecret( policyFile, arguments.found.policy ) )
-				return { ok: false, message: "could not write " & policyFile, answers_file: "" };
+				return {
+					ok: false,
+					message: "could not write " & policyFile,
+					answers_file: ""
+				};
 			data.extras.policy_file = policyFile;
 		} else if ( isStruct( data.extras ?: "" ) ) {
 			// a policy path in the given answers is never used: the policy comes with them as policy.json, or there is none
@@ -282,8 +381,16 @@ class extends="bxos.core.BaseModel" {
 		}
 		var answersFile = secretDir() & "/auto-answers.json";
 		if ( !writeSecret( answersFile, jsonSerialize( data ) ) )
-			return { ok: false, message: "could not write " & answersFile, answers_file: "" };
-		return { ok: true, message: "", answers_file: answersFile };
+			return {
+				ok: false,
+				message: "could not write " & answersFile,
+				answers_file: ""
+			};
+		return {
+			ok: true,
+			message: "",
+			answers_file: answersFile
+		};
 	}
 
 	// ---- running
@@ -314,11 +421,32 @@ class extends="bxos.core.BaseModel" {
 	string function resultLine( required struct result ) {
 		if ( arguments.result.call == "fail" )
 			return "bxos-auto: failed " & arguments.result.code;
-		if ( !( arguments.result.data.found ?: true ) )
+		if (
+			!(
+				arguments
+						.result
+						.data
+						.found ?:
+					true
+			)
+		)
 			return "";
 		if ( arguments.result.code == "ok" )
 			return "bxos-auto: ok";
-		return "bxos-auto: failed " & ( len( arguments.result.data.failed ?: "" ) ? arguments.result.data.failed : arguments.result.code );
+		return "bxos-auto: failed " & (
+			len(
+					arguments
+							.result
+							.data
+							.failed ?:
+						""
+				)
+				? arguments
+					.result
+					.data
+					.failed
+				: arguments.result.code
+		);
 	}
 
 	/**
@@ -330,13 +458,32 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The lines with a header naming the file, or "" when there is no log.
 	 */
-	string function failureTail( numeric lines = 60, string dir = "/var/log/bxos-installer" ) {
+	string function failureTail(
+		numeric lines = 60,
+		string dir = "/var/log/bxos-installer"
+	) {
 		if ( !directoryExists( arguments.dir ) )
 			return "";
-		var newest = trim( variables.proc.exec( [ "sh", "-c", "ls -1t -- ""$1""/*.log 2>/dev/null | head -n 1", "_", arguments.dir ], 10 ).output ?: "" );
+		var newest = trim(
+			variables.proc.exec(
+					[
+						"sh",
+						"-c",
+						"ls -1t -- ""$1""/*.log 2>/dev/null | head -n 1",
+						"_",
+						arguments.dir
+					],
+					10
+				).output ?:
+				""
+		);
 		if ( !len( newest ) || !fileExists( newest ) )
 			return "";
-		var body = new bxos.util.Text().tail( fileRead( newest ), arguments.lines, 12000 );
+		var body = new bxos.util.Text().tail(
+			fileRead( newest ),
+			arguments.lines,
+			12000
+		);
 		return len( body ) ? "--- the end of " & newest & char( 10 ) & body & char( 10 ) & "---" : "";
 	}
 
@@ -352,21 +499,40 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The parts that had something, each with a header, joined by new lines; "" when none had.
 	 */
-	string function failureReport( numeric lines = 60, string dir = "/var/log/bxos-installer", string applyLog = "/var/log/bxos-installer.log", numeric kernelLines = 40 ) {
+	string function failureReport(
+		numeric lines = 60,
+		string dir = "/var/log/bxos-installer",
+		string applyLog = "/var/log/bxos-installer.log",
+		numeric kernelLines = 40
+	) {
 		var text = new bxos.util.Text();
 		var parts = [];
 		if ( fileExists( arguments.applyLog ) ) {
-			var body = text.tail( fileRead( arguments.applyLog ), arguments.lines, 12000 );
+			var body = text.tail(
+				fileRead( arguments.applyLog ),
+				arguments.lines,
+				12000
+			);
 			if ( len( body ) )
-				parts.append( "--- the end of " & arguments.applyLog & char( 10 ) & body & char( 10 ) & "---" );
+				parts.append(
+					"--- the end of " & arguments.applyLog & char( 10 ) & body & char( 10 ) & "---"
+				);
 		}
 		var factory = failureTail( arguments.lines, arguments.dir );
 		if ( len( factory ) )
 			parts.append( factory );
 		var kernel = variables.proc.exec( [ "dmesg" ], 10 );
-		var messages = kernel.exitCode == 0 ? text.tail( kernel.output ?: "", arguments.kernelLines, 8000 ) : "";
+		var messages = kernel.exitCode == 0
+			? text.tail(
+				kernel.output ?: "",
+				arguments.kernelLines,
+				8000
+			)
+			: "";
 		if ( len( messages ) )
-			parts.append( "--- the last kernel messages" & char( 10 ) & messages & char( 10 ) & "---" );
+			parts.append(
+				"--- the last kernel messages" & char( 10 ) & messages & char( 10 ) & "---"
+			);
 		return parts.toList( char( 10 ) );
 	}
 
@@ -386,7 +552,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	array function removeStaged() {
 		var gone = [];
-		for ( var name in [ "auto-password", "auto-passphrase", "auto-policy.json", "auto-answers.json" ] ) {
+		for ( var name in [
+			"auto-password",
+			"auto-passphrase",
+			"auto-policy.json",
+			"auto-answers.json"
+		] ) {
 			var path = secretDir() & "/" & name;
 			try {
 				if ( fileExists( at( path ) ) ) {
@@ -406,7 +577,10 @@ class extends="bxos.core.BaseModel" {
 	 * @return The exec result { exitCode, output, timeout }.
 	 */
 	struct function powerOff() {
-		return variables.proc.exec( new bxos.util.Systemd( variables.proc ).powerArgv( "poweroff" ), 30 );
+		return variables.proc.exec(
+			new bxos.util.Systemd( variables.proc ).powerArgv( "poweroff" ),
+			30
+		);
 	}
 
 	/**
@@ -421,17 +595,43 @@ class extends="bxos.core.BaseModel" {
 	 *         usage (exit 2) for bad answers; the plan when dry; otherwise what InstallerApply returned, with data.found, data.source and,
 	 *         after a good install, data.boot_entries.
 	 */
-	function auto( string source = "", listener = "", boolean dry = false, boolean removeSecrets = false ) {
+	function auto(
+		string source = "",
+		listener = "",
+		boolean dry = false,
+		boolean removeSecrets = false
+	) {
 		if ( !len( arguments.source ) ) {
 			var demo = demoRequest();
 			if ( len( demo ) ) {
 				try {
-					fileWrite( at( demoFile() ), jsonSerialize( { demo: demo } ) & char( 10 ) );
-					variables.proc.exec( [ "chmod", "644", at( demoFile() ) ], 10 );
+					fileWrite(
+						at( demoFile() ),
+						jsonSerialize( { demo: demo } ) & char( 10 )
+					);
+					variables.proc.exec(
+						[
+							"chmod",
+							"644",
+							at( demoFile() )
+						],
+						10
+					);
 				} catch ( any e ) {
-					return variables.out.failed( "could not write " & demoFile() & ": " & e.message );
+					return variables.out.failed(
+						"could not write " & demoFile() & ": " & e.message
+					);
 				}
-				return variables.out.say( "ok", { found: false, source: "", demo: demo }, false, [ "A demo of the installer pages was asked for: nothing is installed." ] );
+				return variables.out.say(
+					"ok",
+					{
+						found: false,
+						source: "",
+						demo: demo
+					},
+					false,
+					[ "A demo of the installer pages was asked for: nothing is installed." ]
+				);
 			}
 		}
 		var found = locate( arguments.source );
@@ -440,7 +640,15 @@ class extends="bxos.core.BaseModel" {
 		if ( !found.found ) {
 			if ( len( arguments.source ) )
 				return variables.out.usage( "no answers.json in " & arguments.source );
-			return variables.out.say( "ok", { found: false, source: "" }, false, [ "No install answers (fw_cfg or a " & variables.LABEL & " disk): nothing to do." ] );
+			return variables.out.say(
+				"ok",
+				{
+					found: false,
+					source: ""
+				},
+				false,
+				[ "No install answers (fw_cfg or a " & variables.LABEL & " disk): nothing to do." ]
+			);
 		}
 		var result = {};
 		try {
@@ -453,7 +661,16 @@ class extends="bxos.core.BaseModel" {
 			}
 			if ( !staged.ok )
 				return variables.out.usage( staged.message );
-			result = new bxos.models.installer.InstallerApply( variables.runner, variables.root, variables.env ).apply( at( staged.answers_file ), !arguments.dry, arguments.listener, arguments.dry );
+			result = new bxos.models.installer.InstallerApply(
+				variables.runner,
+				variables.root,
+				variables.env
+			).apply(
+				at( staged.answers_file ),
+				!arguments.dry,
+				arguments.listener,
+				arguments.dry
+			);
 		} finally {
 			removeStaged();
 		}
@@ -468,7 +685,10 @@ class extends="bxos.core.BaseModel" {
 			for ( var line in result.data.boot_entries )
 				result.lines.append( "  " & line );
 		}
-		arrayPrepend( result.lines, "Install answers from " & found.where & "." );
+		arrayPrepend(
+			result.lines,
+			"Install answers from " & found.where & "."
+		);
 		return result;
 	}
 }

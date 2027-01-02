@@ -2,7 +2,13 @@
 // The homes and the fakes are in tests/lib/MachineHomes.bx.
 // Run from src/: (cd src && matchbox ../tests/backup_checks_test.bxs). BXOS_BINARY names the program (default ../dist/bxos).
 testkit = new lib.Check( "backup checks" );
-homes = new lib.MachineHomes( testkit, expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) ), expandPath( "../tests/lib/backup-machine" ) );
+homes = new lib.MachineHomes(
+	testkit,
+	expandPath(
+		getSystemSetting( "BXOS_BINARY", "../dist/bxos" )
+	),
+	expandPath( "../tests/lib/backup-machine" )
+);
 work = homes.work();
 newline = char( 10 );
 ana = work & "/home/ana";
@@ -29,10 +35,19 @@ function bxos( text ) {
  * @return { exitCode, output }.
  */
 function restic( words ) {
-	var argv = [ "sh", "-c", "exec ""$REAL_RESTIC"" ""$@""", "sh" ];
+	var argv = [
+		"sh",
+		"-c",
+		"exec ""$REAL_RESTIC"" ""$@""",
+		"sh"
+	];
 	for ( var word in arguments.words )
 		argv.append( word );
-	return homes.runAs( ana, argv, [ "RESTIC_REPOSITORY=" & place, "RESTIC_PASSWORD=correct horse battery" ] );
+	return homes.runAs(
+		ana,
+		argv,
+		[ "RESTIC_REPOSITORY=" & place, "RESTIC_PASSWORD=correct horse battery" ]
+	);
 }
 
 /**
@@ -64,7 +79,10 @@ function pretend( facts ) {
 	var all = settings();
 	for ( var key in arguments.facts )
 		all.data.checks[ name ][ key ] = arguments.facts[ key ];
-	testkit.text( ana & "/.config/bxos/backup.json", jsonSerialize( all ) );
+	testkit.text(
+		ana & "/.config/bxos/backup.json",
+		jsonSerialize( all )
+	);
 }
 
 /**
@@ -75,70 +93,279 @@ function pretend( facts ) {
  * @return The number.
  */
 function countOf( tag ) {
-	return jsonDeserialize( restic( [ "snapshots", "--json", "--tag", arguments.tag ] ).output ).len();
+	return jsonDeserialize(
+		restic( [
+			"snapshots",
+			"--json",
+			"--tag",
+			arguments.tag
+		] ).output
+	).len();
 }
 
 // ---- two computers, one disk ----
-testkit.text( work & "/pass", "correct horse battery" & newline );
+testkit.text(
+	work & "/pass",
+	"correct horse battery" & newline
+);
 for ( person in [ "ana", "luis" ] ) {
 	testkit.text( work & "/packages-" & person, "git" & newline );
-	testkit.text( work & "/home/" & person & "/.config/hypr/hyprland.conf", "bind = " & person );
-	testkit.sh( "mkdir -p '#work#/home/#person#/Documents/letters' && cd '#work#/home/#person#/Documents' && head -c 400000 /dev/urandom > photo.bin && head -c 200000 /dev/urandom > letters/old.bin && head -c 200000 /dev/urandom > letters/kept.bin" );
+	testkit.text(
+		work & "/home/" & person & "/.config/hypr/hyprland.conf",
+		"bind = " & person
+	);
+	testkit.sh(
+		"mkdir -p '#work#/home/#person#/Documents/letters' && cd '#work#/home/#person#/Documents' && head -c 400000 /dev/urandom > photo.bin && head -c 200000 /dev/urandom > letters/old.bin && head -c 200000 /dev/urandom > letters/kept.bin"
+	);
 }
-homes.checkAnswer( "status without a place", bxos( "backup check" ).exitCode == 0 );
-homes.checkAnswer( "set up", bxos( "backup machine setup --place=%D --passphrase-file=%P --yes" ).exitCode == 0 );
+homes.checkAnswer(
+	"status without a place",
+	bxos( "backup check" ).exitCode == 0
+);
+homes.checkAnswer(
+	"set up",
+	bxos(
+			"backup machine setup --place=%D --passphrase-file=%P --yes"
+		).exitCode ==
+		0
+);
 name = settings().machine.place;
-homes.checkAnswer( "save", bxos( "backup machine now --yes" ).exitCode == 0 );
-homes.checkAnswer( "the new backup was looked at", val( known().contents ?: 0 ) > 0 && structIsEmpty( known().problem ?: {} ) );
-homes.checkAnswer( "and old ones were cleaned up", val( known().cleaned ?: 0 ) > 0 );
+homes.checkAnswer(
+	"save",
+	bxos( "backup machine now --yes" ).exitCode == 0
+);
+homes.checkAnswer(
+	"the new backup was looked at",
+	val( known().contents ?: 0 ) > 0 && structIsEmpty( known().problem ?: {} )
+);
+homes.checkAnswer(
+	"and old ones were cleaned up",
+	val( known().cleaned ?: 0 ) > 0
+);
 tags = jsonDeserialize( restic( [ "snapshots", "--json" ] ).output );
 mine = tags[ 1 ].tags.filter( ( tag ) => left( tag, 9 ) == "computer-" )[ 1 ];
-testkit.check( "every save has the tag of the computer", tags.len() == 2 && tags.every( ( one ) => arrayFind( one.tags, mine ) > 0 ) && len( mine ) == 21 );
-homes.checkAnswer( "the second computer saves to the same disk", homes.bxos( luis, "backup machine setup --place=%D --passphrase-file=%P --yes" ).exitCode == 0 && homes.bxos( luis, "backup machine now --yes" ).exitCode == 0 );
-testkit.check( "with a tag of its own", countOf( mine ) == 2 && countOf( "bxos" ) == 2 );
+testkit.check(
+	"every save has the tag of the computer",
+	tags.len() == 2 && tags.every( ( one ) => arrayFind( one.tags, mine ) > 0 ) && len( mine ) == 21
+);
+homes.checkAnswer(
+	"the second computer saves to the same disk",
+	homes.bxos(
+				luis,
+				"backup machine setup --place=%D --passphrase-file=%P --yes"
+			).exitCode ==
+			0 &&
+		homes.bxos( luis, "backup machine now --yes" ).exitCode == 0
+);
+testkit.check(
+	"with a tag of its own",
+	countOf( mine ) == 2 && countOf( "bxos" ) == 2
+);
 
 // ---- checks ----
 first = homes.facts( ana, "backup check --scheduled" );
-testkit.check( "the first hour reads a part and tries a restore", first.ran.len() == 2 && first.ran.every( ( one ) => right( one, 4 ) == ": ok" ) );
-testkit.check( "the next hour does nothing", homes.facts( ana, "backup check --scheduled" ).ran.len() == 0 );
+testkit.check(
+	"the first hour reads a part and tries a restore",
+	first.ran.len() == 2 && first.ran.every( ( one ) => right( one, 4 ) == ": ok" )
+);
+testkit.check(
+	"the next hour does nothing",
+	homes
+			.facts( ana, "backup check --scheduled" )
+			.ran
+			.len() ==
+		0
+);
 row = homes.facts( ana, "backup check" ).places[ 1 ];
-testkit.check( "the answer in words", row.ok && row.text == "Checked just now, all good" && row.reading.part == 1 && row.reading.parts == 12 && row.reading.size > 0 );
+testkit.check(
+	"the answer in words",
+	row.ok && row.text == "Checked just now, all good" && row.reading.part == 1 && row.reading.parts == 12 &&
+		row.reading.size > 0
+);
 pretend( { "structure": 1 } );
-testkit.check( "a week later only the structure", homes.facts( ana, "backup check --scheduled" ).ran.toList() == name & " structure: ok" );
-pretend( { "data": 1, "practice": 1 } );
-testkit.check( "a month later the next part and a restore", homes.facts( ana, "backup check --scheduled" ).ran.len() == 2 && known().part == 2 );
-homes.checkAnswer( "a practice restore by hand", bxos( "backup check practice" ).exitCode == 0 && find( "came back", bxos( "backup check practice" ).output ) );
-testkit.check( "nothing of it stays", !directoryExists( ana & "/.local/state/bxos/backup-practice" ) );
-homes.checkAnswer( "an unknown check", bxos( "backup check everything" ).exitCode == 2 );
-homes.checkAnswer( "the monthly reading has a switch", bxos( "backup check --monthly-reading=off" ).exitCode == 0 && settings().data.reading == "off" && bxos( "backup check --monthly-reading=maybe" ).exitCode == 2 );
-health = homes.facts( ana, "backup status" ).rows.filter( ( one ) => one.id == "machine" )[ 1 ];
-testkit.check( "the status has the answer too", health.health == "ok" && find( "all good", health.check ) && health.repair.len() == 0 );
+testkit.check(
+	"a week later only the structure",
+	homes
+			.facts( ana, "backup check --scheduled" )
+			.ran
+			.toList() ==
+		name & " structure: ok"
+);
+pretend( {
+	"data": 1,
+	"practice": 1
+} );
+testkit.check(
+	"a month later the next part and a restore",
+	homes
+				.facts( ana, "backup check --scheduled" )
+				.ran
+				.len() ==
+			2 &&
+		known().part == 2
+);
+homes.checkAnswer(
+	"a practice restore by hand",
+	bxos( "backup check practice" ).exitCode == 0 &&
+		find(
+			"came back",
+			bxos( "backup check practice" ).output
+		)
+);
+testkit.check(
+	"nothing of it stays",
+	!directoryExists( ana & "/.local/state/bxos/backup-practice" )
+);
+homes.checkAnswer(
+	"an unknown check",
+	bxos( "backup check everything" ).exitCode == 2
+);
+homes.checkAnswer(
+	"the monthly reading has a switch",
+	bxos( "backup check --monthly-reading=off" ).exitCode == 0 && settings().data.reading == "off" &&
+		bxos( "backup check --monthly-reading=maybe" ).exitCode == 2
+);
+health = homes
+	.facts( ana, "backup status" )
+	.rows
+	.filter( ( one ) => one.id == "machine" )[ 1 ];
+testkit.check(
+	"the status has the answer too",
+	health.health == "ok" && find( "all good", health.check ) && health.repair.len() == 0
+);
 
 // a disk that is not connected
-pretend( { "structure": 1, "data": 1, "practice": 1 } );
+pretend( {
+	"structure": 1,
+	"data": 1,
+	"practice": 1
+} );
 testkit.sh( "mv '#place#' '#place#.away'" );
-testkit.check( "a disk that is away is no problem", homes.facts( ana, "backup check --scheduled" ).ran.toList() == name & " place: unreached" && structIsEmpty( known().problem ?: {} ) && known().data == 1 );
-homes.checkAnswer( "but by hand you are told", bxos( "backup check all" ).exitCode == 6 );
+testkit.check(
+	"a disk that is away is no problem",
+	homes
+					.facts( ana, "backup check --scheduled" )
+					.ran
+					.toList() ==
+				name & " place: unreached" &&
+			structIsEmpty( known().problem ?: {} ) &&
+		known().data == 1
+);
+homes.checkAnswer(
+	"but by hand you are told",
+	bxos( "backup check all" ).exitCode == 6
+);
 testkit.sh( "mv '#place#.away' '#place#'" );
 
 // ---- cleanup ----
-homes.checkAnswer( "the choice", find( "Normal (7 daily, 4 weekly, 6 monthly)", bxos( "backup cleanup" ).output ) );
-homes.checkAnswer( "a change is a plan first", bxos( "backup cleanup less" ).exitCode == 2 && settings().data.retention.choice == "normal" );
-homes.checkAnswer( "custom needs good numbers", bxos( "backup cleanup custom --daily=many --yes" ).exitCode == 2 && bxos( "backup cleanup custom --daily=0 --weekly=0 --monthly=0 --yes" ).exitCode == 2 && bxos( "backup cleanup less --daily=3 --yes" ).exitCode == 2 );
+homes.checkAnswer(
+	"the choice",
+	find(
+		"Normal (7 daily, 4 weekly, 6 monthly)",
+		bxos( "backup cleanup" ).output
+	)
+);
+homes.checkAnswer(
+	"a change is a plan first",
+	bxos( "backup cleanup less" ).exitCode == 2 &&
+		settings()
+				.data
+				.retention
+				.choice ==
+			"normal"
+);
+homes.checkAnswer(
+	"custom needs good numbers",
+	bxos( "backup cleanup custom --daily=many --yes" ).exitCode == 2 &&
+			bxos(
+					"backup cleanup custom --daily=0 --weekly=0 --monthly=0 --yes"
+				).exitCode ==
+				2 &&
+		bxos( "backup cleanup less --daily=3 --yes" ).exitCode == 2
+);
 // seven old days of ana, of luis, and of a program from before the tags
-for ( one in jsonDeserialize( restic( [ "snapshots", "--json", "--tag", "bxos" ] ).output ) )
+for ( one in jsonDeserialize(
+	restic( [
+		"snapshots",
+		"--json",
+		"--tag",
+		"bxos"
+	] ).output
+) )
 	for ( tag in one.tags )
 		if ( left( tag, 9 ) == "computer-" && tag != mine )
 			other = tag;
 argv = "for tag in 'bxos,#mine#' 'bxos,#other#' bxos; do (for day in 01 02 03 04 05 06 07; do ""$REAL_RESTIC"" backup -q --tag ""$tag"" --time ""2026-03-$day 10:00:00"" '#ana#/.config/hypr' || echo failed; done) & done; wait";
-homes.checkAnswer( "old backups", !find( "failed", homes.runAs( ana, [ "sh", "-c", argv ], [ "RESTIC_REPOSITORY=" & place, "RESTIC_PASSWORD=correct horse battery" ] ).output ) );
-before = { mine: countOf( mine ), other: countOf( other ), all: countOf( "bxos" ) };
-homes.checkAnswer( "keep everything deletes nothing", bxos( "backup cleanup everything --yes" ).exitCode == 0 && bxos( "backup cleanup now --yes" ).exitCode == 0 && countOf( mine ) == before.mine );
-homes.checkAnswer( "custom", bxos( "backup cleanup custom --daily=3 --weekly=0 --monthly=0 --yes" ).exitCode == 0 && settings().data.retention.daily == 3 );
-homes.checkAnswer( "cleaning up is a plan first", bxos( "backup cleanup now" ).exitCode == 2 && countOf( mine ) == before.mine );
-homes.checkAnswer( "the next save cleans up", bxos( "backup machine now --yes" ).exitCode == 0 && countOf( "bxos," & mine ) == 3 );
-testkit.check( "the other computer keeps all of its own", countOf( other ) == before.other );
-testkit.check( "and nothing without a tag goes", countOf( "bxos" ) == before.all - 8 + 3 );
-homes.checkAnswer( "numbers of a file changed by hand that keep nothing delete nothing", testkit.sh( "sed -i 's/""daily"": *3/""daily"":0/' '#ana#/.config/bxos/backup.json'" ).exitCode == 0 && find( "Keep everything", bxos( "backup cleanup" ).output ) );
-testkit.check( "the scheduler has the task", new bxos.models.scheduler.Scheduler().checkTask().run.toList( " " ) == "backup check --scheduled" );
+homes.checkAnswer(
+	"old backups",
+	!find(
+		"failed",
+		homes.runAs(
+			ana,
+			[
+				"sh",
+				"-c",
+				argv
+			],
+			[ "RESTIC_REPOSITORY=" & place, "RESTIC_PASSWORD=correct horse battery" ]
+		).output
+	)
+);
+before = {
+	mine: countOf( mine ),
+	other: countOf( other ),
+	all: countOf( "bxos" )
+};
+homes.checkAnswer(
+	"keep everything deletes nothing",
+	bxos( "backup cleanup everything --yes" ).exitCode == 0 && bxos( "backup cleanup now --yes" ).exitCode == 0 &&
+		countOf( mine ) == before.mine
+);
+homes.checkAnswer(
+	"custom",
+	bxos(
+				"backup cleanup custom --daily=3 --weekly=0 --monthly=0 --yes"
+			).exitCode ==
+			0 &&
+		settings()
+				.data
+				.retention
+				.daily ==
+			3
+);
+homes.checkAnswer(
+	"cleaning up is a plan first",
+	bxos( "backup cleanup now" ).exitCode == 2 && countOf( mine ) == before.mine
+);
+homes.checkAnswer(
+	"the next save cleans up",
+	bxos( "backup machine now --yes" ).exitCode == 0 && countOf( "bxos," & mine ) == 3
+);
+testkit.check(
+	"the other computer keeps all of its own",
+	countOf( other ) == before.other
+);
+testkit.check(
+	"and nothing without a tag goes",
+	countOf( "bxos" ) == before.all - 8 + 3
+);
+homes.checkAnswer(
+	"numbers of a file changed by hand that keep nothing delete nothing",
+	testkit.sh(
+				"sed -i 's/""daily"": *3/""daily"":0/' '#ana#/.config/bxos/backup.json'"
+			).exitCode ==
+			0 &&
+		find(
+			"Keep everything",
+			bxos( "backup cleanup" ).output
+		)
+);
+testkit.check(
+	"the scheduler has the task",
+	new bxos.models.scheduler.Scheduler()
+			.checkTask()
+			.run
+			.toList( " " ) ==
+		"backup check --scheduled"
+);
 testkit.done();

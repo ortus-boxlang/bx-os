@@ -43,13 +43,21 @@ class extends="bxos.core.BaseModel" {
 		var dir = variables.config.cfgHome() & "/hypr";
 		if ( !directoryExists( dir ) )
 			return out;
-		for ( var f in directoryList( dir, false, "name" ) ) {
+		for ( var f in directoryList(
+			dir,
+			false,
+			"name"
+		) ) {
 			if ( right( f, 4 ) != ".lua" || f == "bxos.lua" )
 				continue;
 			for ( var b in new bxos.util.Lua().binds( fileRead( dir & "/" & f ) ) ) {
 				var norm = b.tokens.len() > 0 ? variables.sc.normalize( b.tokens.toList( "+" ) ) : "";
 				if ( len( norm ) )
-					out.append( { combo: norm, file: f, line: b.line } );
+					out.append( {
+						combo: norm,
+						file: f,
+						line: b.line
+					} );
 			}
 		}
 		return out;
@@ -73,14 +81,31 @@ class extends="bxos.core.BaseModel" {
 		var sc = scan();
 		var lines = [];
 		for ( var w in sc.within )
-			lines.append( "Two BxOS bindings share " & w.combo & ": " & w.ids.toList( ", " ) );
+			lines.append(
+				"Two BxOS bindings share " & w.combo & ": " & w.ids.toList( ", " )
+			);
 		for ( var m in sc.remapShadows )
-			lines.append( m.id & " (" & m.combo & ") never fires: xremap turns that key into another one first (" & m.remap & ")" );
+			lines.append(
+				m.id & " (" & m.combo & ") never fires: xremap turns that key into another one first (" & m.remap & ")"
+			);
 		for ( var u in sc.user )
-			lines.append( u.id & " (" & u.combo & ") is also bound in your " & u.file & " line " & u.line );
+			lines.append(
+				u.id & " (" & u.combo & ") is also bound in your " & u.file & " line " & u.line
+			);
 		if ( !lines.len() )
 			lines.append( "No conflicts." );
-		return variables.out.say( "ok", { ok: !( sc.within.len() || sc.remapShadows.len() || sc.user.len() ), style: variables.sc.style().style, within: sc.within, remapShadows: sc.remapShadows, user: sc.user }, false, lines );
+		return variables.out.say(
+			"ok",
+			{
+				ok: !( sc.within.len() || sc.remapShadows.len() || sc.user.len() ),
+				style: variables.sc.style().style,
+				within: sc.within,
+				remapShadows: sc.remapShadows,
+				user: sc.user
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -92,7 +117,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function writeOverrides( data ) {
 		var body = serializeJSON( arguments.data ) & char( 10 );
-		return variables.config.writeText( "shortcuts-overrides", file(), body ) == 0;
+		return variables.config.writeText(
+				"shortcuts-overrides",
+				file(),
+				body
+			) ==
+			0;
 	}
 
 	/**
@@ -105,39 +135,107 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result: ok, plan, precondition (unknown id, invalid keys, a clash) or failed (write failed).
 	 */
-	function setKeys( id, keys, yes, force ) {
+	function setKeys(
+		id,
+		keys,
+		yes,
+		force
+	) {
 		var row = {};
 		for ( var r in variables.sc.table() )
 			if ( r.id == arguments.id )
 				row = r;
 		if ( structIsEmpty( row ) )
-			return variables.out.say( "precondition", { error: "Unknown binding" }, false, [ "error: unknown binding " & arguments.id & ". See: bxos keys show" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "Unknown binding" },
+				false,
+				[ "error: unknown binding " & arguments.id & ". See: bxos keys show" ]
+			);
 		if ( row.kind == "remap" )
-			return variables.out.say( "precondition", { error: "Not editable" }, false, [ "error: " & arguments.id & " is a Cmd-style remap handled by xremap; only the bindings can be changed" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "Not editable" },
+				false,
+				[
+					"error: " & arguments.id & " is a Cmd-style remap handled by xremap; only the bindings can be changed"
+				]
+			);
 		var parsed = variables.sc.parseKeys( arguments.keys );
 		if ( !parsed.ok )
-			return variables.out.say( "precondition", { error: parsed.error }, false, [ "error: " & parsed.error ] );
+			return variables.out.say(
+				"precondition",
+				{ error: parsed.error },
+				false,
+				[ "error: " & parsed.error ]
+			);
 		var combo = variables.sc.normalize( arguments.keys );
 		for ( var other in variables.sc.table() ) {
 			if ( other.id == arguments.id || !len( other.keys ) || variables.sc.normalize( other.keys ) != combo )
 				continue;
 			if ( other.kind == "remap" )
-				return variables.out.say( "precondition", { error: "Rewritten by xremap (" & other.id & ")" }, false, [ "error: " & arguments.keys & " is rewritten by xremap in the " & variables.sc.style().style & " style (" & other.action & "), so a binding on it would never fire" ] );
-			return variables.out.say( "precondition", { error: "Used by " & other.id }, false, [ "error: " & arguments.keys & " is already used by " & other.id & " (" & other.action & ")" ] );
+				return variables.out.say(
+					"precondition",
+					{ error: "Rewritten by xremap (" & other.id & ")" },
+					false,
+					[
+						"error: " & arguments.keys & " is rewritten by xremap in the " & variables.sc.style().style & " style (" & other.action & "), so a binding on it would never fire"
+					]
+				);
+			return variables.out.say(
+				"precondition",
+				{ error: "Used by " & other.id },
+				false,
+				[ "error: " & arguments.keys & " is already used by " & other.id & " (" & other.action & ")" ]
+			);
 		}
 		var clash = userBinds().filter( function( ub ) {
 			return ub.combo == combo;
 		} );
 		if ( clash.len() && !arguments.force )
-			return variables.out.say( "precondition", { error: "Used in your files", file: clash[ 1 ].file, line: clash[ 1 ].line }, false, [ "error: " & arguments.keys & " is already bound in your " & clash[ 1 ].file & " line " & clash[ 1 ].line & " (add --force to use it anyway)" ] );
-		var data = { id: arguments.id, keys: arguments.keys, was: row.keys };
+			return variables.out.say(
+				"precondition",
+				{
+					error: "Used in your files",
+					file: clash[ 1 ].file,
+					line: clash[ 1 ].line
+				},
+				false,
+				[
+					"error: " & arguments.keys & " is already bound in your " & clash[ 1 ].file & " line " & clash[ 1 ].line & " (add --force to use it anyway)"
+				]
+			);
+		var data = {
+			id: arguments.id,
+			keys: arguments.keys,
+			was: row.keys
+		};
 		if ( !arguments.yes )
-			return variables.out.plan( row.action & " changes from " & ( len( row.keys ) ? row.keys : "no keys" ) & " to " & arguments.keys, data, false, false, [], "Add --yes to apply, then: bxos keys apply --yes" );
+			return variables.out.plan(
+				row.action & " changes from " & (
+					len( row.keys ) ? row.keys : "no keys"
+				) & " to " & arguments.keys,
+				data,
+				false,
+				false,
+				[],
+				"Add --yes to apply, then: bxos keys apply --yes"
+			);
 		var cur = variables.sc.loadOverrides();
 		cur[ arguments.id ] = arguments.keys;
 		if ( !writeOverrides( cur ) )
-			return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
-		return variables.out.say( "ok", data, false, [ row.action & " is now " & arguments.keys & ". Write it into the BxOS shell: bxos keys apply --yes" ] );
+			return variables.out.say(
+				"failed",
+				{ error: "Could not write " & file() },
+				false,
+				[ "error: could not write " & file() ]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ row.action & " is now " & arguments.keys & ". Write it into the BxOS shell: bxos keys apply --yes" ]
+		);
 	}
 
 	/**
@@ -151,12 +249,31 @@ class extends="bxos.core.BaseModel" {
 	function reset( id, yes ) {
 		var cur = variables.sc.loadOverrides();
 		if ( !structKeyExists( cur, arguments.id ) )
-			return variables.out.say( "precondition", { error: "No override" }, false, [ "error: " & arguments.id & " has no custom keys" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "No override" },
+				false,
+				[ "error: " & arguments.id & " has no custom keys" ]
+			);
 		if ( !arguments.yes )
-			return variables.out.plan( arguments.id & " goes back to its default keys.", { id: arguments.id }, false );
+			return variables.out.plan(
+				arguments.id & " goes back to its default keys.",
+				{ id: arguments.id },
+				false
+			);
 		structDelete( cur, arguments.id );
 		if ( !writeOverrides( cur ) )
-			return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
-		return variables.out.say( "ok", { id: arguments.id }, false, [ arguments.id & " is back to its default keys. Write it: bxos keys apply --yes" ] );
+			return variables.out.say(
+				"failed",
+				{ error: "Could not write " & file() },
+				false,
+				[ "error: could not write " & file() ]
+			);
+		return variables.out.say(
+			"ok",
+			{ id: arguments.id },
+			false,
+			[ arguments.id & " is back to its default keys. Write it: bxos keys apply --yes" ]
+		);
 	}
 }

@@ -8,17 +8,35 @@ runner = function( argv, timeout ) {
 	for ( k in answers )
 		if ( find( k, line ) && len( k ) > len( best ) )
 			best = k;
-	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 127, timeout: false, output: "" };
+	return len( best )
+		? {
+			exitCode: answers[ best ].code,
+			timeout: false,
+			output: answers[ best ].out
+		}
+		: {
+			exitCode: 127,
+			timeout: false,
+			output: ""
+		};
 };
 // a fake root with the files a machine would have (a path ending in / is a folder)
 function machine( files ) {
 	var root = testkit.tmp();
 	for ( var path in files ) {
 		if ( right( path, 1 ) == "/" ) {
-			directoryCreate( root & path, true, true );
+			directoryCreate(
+				root & path,
+				true,
+				true
+			);
 			continue;
 		}
-		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( root & path ),
+			true,
+			true
+		);
 		fileWrite( root & path, files[ path ] );
 	}
 	return root;
@@ -28,71 +46,254 @@ nul = char( 0 );
 p = new bxos.util.Platform( "/nonexistent", runner );
 
 // ---- chipFor (pure)
-testkit.check( "chipFor: M1 is fully supported", p.chipFor( "apple,j293,apple,t8103,apple,arm-platform" ).chip == "M1" && p.chipFor( "apple,j293,apple,t8103" ).support == "full" );
-testkit.check( "chipFor: M2 Max is fully supported", p.chipFor( "apple,j414c,apple,t6021" ).chip == "M2 Max" && p.chipFor( "apple,t6021" ).support == "full" );
-testkit.check( "chipFor: M3 is partly supported", p.chipFor( "apple,t8122" ).support == "partial" );
-testkit.check( "chipFor: M4 is not supported yet", p.chipFor( "apple,t8132" ).support == "none" );
-testkit.check( "chipFor: an unknown chip", p.chipFor( "apple,t9999" ).chip == "" && p.chipFor( "" ).support == "none" );
+testkit.check(
+	"chipFor: M1 is fully supported",
+	p.chipFor( "apple,j293,apple,t8103,apple,arm-platform" ).chip == "M1" &&
+		p.chipFor( "apple,j293,apple,t8103" ).support == "full"
+);
+testkit.check(
+	"chipFor: M2 Max is fully supported",
+	p.chipFor( "apple,j414c,apple,t6021" ).chip == "M2 Max" && p.chipFor( "apple,t6021" ).support == "full"
+);
+testkit.check(
+	"chipFor: M3 is partly supported",
+	p.chipFor( "apple,t8122" ).support == "partial"
+);
+testkit.check(
+	"chipFor: M4 is not supported yet",
+	p.chipFor( "apple,t8132" ).support == "none"
+);
+testkit.check(
+	"chipFor: an unknown chip",
+	p.chipFor( "apple,t9999" ).chip == "" && p.chipFor( "" ).support == "none"
+);
 
 // ---- asahiFrom (pure)
-testkit.check( "asahiFrom: the [asahi-alarm] repository", p.asahiFrom( "[options]" & nl & "[asahi-alarm]" & nl & "Include = /etc/pacman.d/mirrorlist.asahi-alarm" & nl ) );
-testkit.check( "asahiFrom: a commented repository does not count", !p.asahiFrom( "##[asahi-alarm]" & nl ) );
-testkit.check( "asahiFrom: the kernel release", p.asahiFrom( "", "6.14.2-asahi-1-1-ARCH" ) );
-testkit.check( "asahiFrom: the kernel package", p.asahiFrom( "", "", true ) );
-testkit.check( "asahiFrom: plain Arch Linux ARM", !p.asahiFrom( "[core]" & nl, "6.14.2-1-aarch64-ARCH" ) );
+testkit.check(
+	"asahiFrom: the [asahi-alarm] repository",
+	p.asahiFrom(
+		"[options]" & nl & "[asahi-alarm]" & nl & "Include = /etc/pacman.d/mirrorlist.asahi-alarm" & nl
+	)
+);
+testkit.check(
+	"asahiFrom: a commented repository does not count",
+	!p.asahiFrom( "##[asahi-alarm]" & nl )
+);
+testkit.check(
+	"asahiFrom: the kernel release",
+	p.asahiFrom( "", "6.14.2-asahi-1-1-ARCH" )
+);
+testkit.check(
+	"asahiFrom: the kernel package",
+	p.asahiFrom(
+		"",
+		"",
+		true
+	)
+);
+testkit.check(
+	"asahiFrom: plain Arch Linux ARM",
+	!p.asahiFrom( "[core]" & nl, "6.14.2-1-aarch64-ARCH" )
+);
 
 // ---- data: a PC
-answers = { "uname -m": { code: 0, out: "x86_64" } };
-pc = new bxos.util.Platform( machine( { "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/etc/default/limine": "" } ), runner ).data();
-testkit.check( "data: a PC has no Apple fields and no notes", pc.profile == "pc" && pc.chip == "" && pc.support == "" && !pc.asahi && pc.loader == "limine" && pc.notes.len() == 0 );
-testkit.check( "summary: nothing to say on a PC", new bxos.util.Platform( "/nonexistent", runner ).summary( pc ) == "" );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	}
+};
+pc = new bxos.util.Platform(
+	machine(
+		{
+			"/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl,
+			"/etc/default/limine": ""
+		}
+	),
+	runner
+).data();
+testkit.check(
+	"data: a PC has no Apple fields and no notes",
+	pc.profile == "pc" && pc.chip == "" && pc.support == "" && !pc.asahi && pc.loader == "limine" &&
+		pc.notes.len() == 0
+);
+testkit.check(
+	"summary: nothing to say on a PC",
+	new bxos.util.Platform( "/nonexistent", runner ).summary( pc ) == ""
+);
 
 // ---- data: Intel Macs, with and without the T2 bridge (the same profile as the installer's hardware page)
-intelMac = machine( { "/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl, "/sys/class/dmi/id/sys_vendor": "Apple Inc." & nl } );
-answers = { "uname -m": { code: 0, out: "x86_64" }, "lspci -nnk": { code: 0, out: "02:00.0 Non-VGA unclassified device [0000]: Apple Inc. T2 Bridge Controller [106b:1801] (rev 01)" & nl } };
-testkit.check( "data: an Intel Mac with the T2 bridge", new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac-t2" );
-answers = { "uname -m": { code: 0, out: "x86_64" }, "lspci -nnk": { code: 0, out: "00:02.0 VGA compatible controller [0300]: Intel Corporation HD Graphics 6000 [8086:1626] (rev 09)" & nl } };
-testkit.check( "data: an Intel Mac without it", new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac" );
-answers = { "uname -m": { code: 0, out: "x86_64" } };
-testkit.check( "data: an Intel Mac where lspci fails is a plain Intel Mac", new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac" );
+intelMac = machine(
+	{
+		"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl,
+		"/sys/class/dmi/id/sys_vendor": "Apple Inc." & nl
+	}
+);
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: "02:00.0 Non-VGA unclassified device [0000]: Apple Inc. T2 Bridge Controller [106b:1801] (rev 01)" & nl
+	}
+};
+testkit.check(
+	"data: an Intel Mac with the T2 bridge",
+	new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac-t2"
+);
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: "00:02.0 VGA compatible controller [0300]: Intel Corporation HD Graphics 6000 [8086:1626] (rev 09)" & nl
+	}
+};
+testkit.check(
+	"data: an Intel Mac without it",
+	new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac"
+);
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	}
+};
+testkit.check(
+	"data: an Intel Mac where lspci fails is a plain Intel Mac",
+	new bxos.util.Platform( intelMac, runner ).data().profile == "intel-mac"
+);
 
 // ---- data: an M2 on Asahi Alarm
-answers = { "uname -m": { code: 0, out: "aarch64" }, "uname -r": { code: 0, out: "6.14.2-asahi-1-1-ARCH" } };
-m2root = machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl, "/proc/device-tree/compatible": "apple,j413" & nul & "apple,t8112" & nul & "apple,arm-platform" & nul, "/proc/device-tree/model": "Apple MacBook Air (13-inch, M2, 2022)" & nul, "/etc/pacman.conf": "[asahi-alarm]" & nl, "/etc/default/grub": "", "/var/lib/pacman/local/linux-asahi-6.14.2.asahi1-1/": "" } );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "aarch64"
+	},
+	"uname -r": {
+		code: 0,
+		out: "6.14.2-asahi-1-1-ARCH"
+	}
+};
+m2root = machine(
+	{
+		"/proc/cpuinfo": "CPU implementer	: 0x61" & nl,
+		"/proc/device-tree/compatible": "apple,j413" & nul & "apple,t8112" & nul & "apple,arm-platform" & nul,
+		"/proc/device-tree/model": "Apple MacBook Air (13-inch, M2, 2022)" & nul,
+		"/etc/pacman.conf": "[asahi-alarm]" & nl,
+		"/etc/default/grub": "",
+		"/var/lib/pacman/local/linux-asahi-6.14.2.asahi1-1/": ""
+	}
+);
 pl = new bxos.util.Platform( m2root, runner );
 m2 = pl.data();
-testkit.check( "data: an M2 on Asahi Alarm", m2.profile == "apple-silicon" && m2.chip == "M2" && m2.support == "full" && m2.asahi && m2.loader == "grub" && find( "MacBook Air", m2.model ) );
-testkit.check( "kernelPackage: linux-asahi in the pacman database", pl.kernelPackage() );
-testkit.check( "summary: chip, Asahi Alarm and loader", pl.summary( m2 ) == "Apple Silicon (M2) on Asahi Alarm, GRUB" );
-testkit.check( "notes: only the general Asahi limits", m2.notes.len() == 1 && find( "No TPM", m2.notes[ 1 ] ) );
+testkit.check(
+	"data: an M2 on Asahi Alarm",
+	m2.profile == "apple-silicon" && m2.chip == "M2" && m2.support == "full" && m2.asahi && m2.loader == "grub" &&
+		find( "MacBook Air", m2.model )
+);
+testkit.check(
+	"kernelPackage: linux-asahi in the pacman database",
+	pl.kernelPackage()
+);
+testkit.check(
+	"summary: chip, Asahi Alarm and loader",
+	pl.summary( m2 ) == "Apple Silicon (M2) on Asahi Alarm, GRUB"
+);
+testkit.check(
+	"notes: only the general Asahi limits",
+	m2.notes.len() == 1 && find( "No TPM", m2.notes[ 1 ] )
+);
 
 // ---- data: an M3 without Asahi Alarm (Arch Linux ARM or another distribution)
-answers = { "uname -m": { code: 0, out: "aarch64" }, "uname -r": { code: 0, out: "6.14.2-1-aarch64-ARCH" } };
-m3 = new bxos.util.Platform( machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl, "/proc/device-tree/compatible": "apple,j504" & nul & "apple,t8122" & nul, "/etc/pacman.conf": "[core]" & nl } ), runner ).data();
-testkit.check( "data: an M3 without Asahi Alarm", m3.profile == "apple-silicon" && m3.chip == "M3" && m3.support == "partial" && !m3.asahi && m3.loader == "unknown" );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "aarch64"
+	},
+	"uname -r": {
+		code: 0,
+		out: "6.14.2-1-aarch64-ARCH"
+	}
+};
+m3 = new bxos.util.Platform(
+	machine(
+		{
+			"/proc/cpuinfo": "CPU implementer	: 0x61" & nl,
+			"/proc/device-tree/compatible": "apple,j504" & nul & "apple,t8122" & nul,
+			"/etc/pacman.conf": "[core]" & nl
+		}
+	),
+	runner
+).data();
+testkit.check(
+	"data: an M3 without Asahi Alarm",
+	m3.profile == "apple-silicon" && m3.chip == "M3" && m3.support == "partial" && !m3.asahi &&
+		m3.loader == "unknown"
+);
 testkit.check(
 	"notes: no Asahi Alarm, and the chip is only partly supported",
-	m3.notes.some( function( n ) {
-			return find( "does not run Asahi Alarm", n );
-		} ) &&
+	m3.notes.some(
+			function( n ) {
+				return find( "does not run Asahi Alarm", n );
+			}
+		) &&
 		m3.notes.some( function( n ) {
 			return find( "only in part", n );
 		} )
 );
 
 // ---- data: an ARM server or VM is arm-uefi, not Apple
-answers = { "uname -m": { code: 0, out: "aarch64" } };
-arm = new bxos.util.Platform( machine( { "/proc/cpuinfo": "CPU implementer	: 0x41" & nl } ), runner ).data();
-testkit.check( "data: another ARM machine", arm.profile == "arm-uefi" && arm.chip == "" && arm.notes.len() == 0 );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "aarch64"
+	}
+};
+arm = new bxos.util.Platform(
+	machine(
+		{ "/proc/cpuinfo": "CPU implementer	: 0x41" & nl }
+	),
+	runner
+).data();
+testkit.check(
+	"data: another ARM machine",
+	arm.profile == "arm-uefi" && arm.chip == "" && arm.notes.len() == 0
+);
 
 // ---- doctor row
 doc = new bxos.models.doctor.Doctor();
-testkit.check( "doctor: no row on a PC", doc.platformRow( pc ).count() == 0 );
+testkit.check(
+	"doctor: no row on a PC",
+	doc.platformRow( pc ).count() == 0
+);
 ok = doc.platformRow( m2 );
-testkit.check( "doctor: an M2 on Asahi Alarm passes", ok.id == "apple-silicon" && ok.ok && find( "M2, Asahi Alarm, grub boot", ok.detail ) );
+testkit.check(
+	"doctor: an M2 on Asahi Alarm passes",
+	ok.id == "apple-silicon" && ok.ok && find( "M2, Asahi Alarm, grub boot", ok.detail )
+);
 bad = doc.platformRow( m3 );
-testkit.check( "doctor: no Asahi Alarm fails and is not advice", !bad.ok && !bad.advice && find( "install Asahi Alarm from macOS first", bad.fix ) && find( "start/apple-silicon/", bad.fix ) );
-part = doc.platformRow( { profile: "apple-silicon", chip: "M3", support: "partial", asahi: true, loader: "grub" } );
-testkit.check( "doctor: partial support is advice", !part.ok && part.advice );
+testkit.check(
+	"doctor: no Asahi Alarm fails and is not advice",
+	!bad.ok && !bad.advice && find( "install Asahi Alarm from macOS first", bad.fix ) &&
+		find( "start/apple-silicon/", bad.fix )
+);
+part = doc.platformRow(
+	{
+		profile: "apple-silicon",
+		chip: "M3",
+		support: "partial",
+		asahi: true,
+		loader: "grub"
+	}
+);
+testkit.check(
+	"doctor: partial support is advice",
+	!part.ok && part.advice
+);
 
 testkit.done();

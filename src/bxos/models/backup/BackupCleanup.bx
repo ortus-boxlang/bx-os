@@ -26,7 +26,43 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of { id, label, daily, weekly, monthly }. custom has the numbers you set, and everything deletes nothing.
 	 */
 	function choices() {
-		return [ { "id": "less", "label": "Less space", "daily": 7, "weekly": 2, "monthly": 0 }, { "id": "normal", "label": "Normal", "daily": 7, "weekly": 4, "monthly": 6 }, { "id": "long", "label": "Long history", "daily": 14, "weekly": 8, "monthly": 24 }, { "id": "custom", "label": "Custom", "daily": 0, "weekly": 0, "monthly": 0 }, { "id": "everything", "label": "Keep everything", "daily": 0, "weekly": 0, "monthly": 0 } ];
+		return [
+			{
+				"id": "less",
+				"label": "Less space",
+				"daily": 7,
+				"weekly": 2,
+				"monthly": 0
+			},
+			{
+				"id": "normal",
+				"label": "Normal",
+				"daily": 7,
+				"weekly": 4,
+				"monthly": 6
+			},
+			{
+				"id": "long",
+				"label": "Long history",
+				"daily": 14,
+				"weekly": 8,
+				"monthly": 24
+			},
+			{
+				"id": "custom",
+				"label": "Custom",
+				"daily": 0,
+				"weekly": 0,
+				"monthly": 0
+			},
+			{
+				"id": "everything",
+				"label": "Keep everything",
+				"daily": 0,
+				"weekly": 0,
+				"monthly": 0
+			}
+		];
 	}
 
 	/**
@@ -36,17 +72,36 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function current() {
 		var saved = variables.data.readAll().data.retention;
-		var found = { "choice": saved.choice ?: "custom", "label": "", "daily": int( val( saved.daily ?: 0 ) ), "weekly": int( val( saved.weekly ?: 0 ) ), "monthly": int( val( saved.monthly ?: 0 ) ) };
+		var found = {
+			"choice": saved.choice ?: "custom",
+			"label": "",
+			"daily": int( val( saved.daily ?: 0 ) ),
+			"weekly": int( val( saved.weekly ?: 0 ) ),
+			"monthly": int( val( saved.monthly ?: 0 ) )
+		};
 		for ( var row in choices() )
 			if ( row.id == found.choice ) {
 				found.label = row.label;
 				if ( row.id != "custom" )
-					for ( var unit in [ "daily", "weekly", "monthly" ] )
+					for ( var unit in [
+						"daily",
+						"weekly",
+						"monthly"
+					] )
 						found[ unit ] = row[ unit ];
 			}
 		// numbers that would keep nothing, for example in a file changed by hand, must not delete anything
-		if ( !len( found.label ) || ( found.choice != "everything" && found.daily + found.weekly + found.monthly <= 0 ) )
-			return { "choice": "everything", "label": "Keep everything", "daily": 0, "weekly": 0, "monthly": 0 };
+		if (
+			!len( found.label ) ||
+				( found.choice != "everything" && found.daily + found.weekly + found.monthly <= 0 )
+		)
+			return {
+				"choice": "everything",
+				"label": "Keep everything",
+				"daily": 0,
+				"weekly": 0,
+				"monthly": 0
+			};
 		return found;
 	}
 
@@ -61,7 +116,11 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.chosen.choice == "everything" )
 			return "nothing is ever deleted";
 		var parts = [];
-		for ( var unit in [ "daily", "weekly", "monthly" ] )
+		for ( var unit in [
+			"daily",
+			"weekly",
+			"monthly"
+		] )
 			if ( arguments.chosen[ unit ] > 0 )
 				parts.append( arguments.chosen[ unit ] & " " & unit );
 		return parts.toList( ", " );
@@ -78,39 +137,95 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result, with { choice, label, daily, weekly, monthly, choices }.
 	 */
-	function command( value, numbers, target = "", yes = false, dry = false ) {
+	function command(
+		value,
+		numbers,
+		target = "",
+		yes = false,
+		dry = false
+	) {
 		var chosen = current();
 		if ( arguments.value == "status" ) {
 			var facts = duplicate( chosen );
 			facts.choices = choices();
-			return say( "ok", facts, [ "Old backups: " & chosen.label & " (" & words( chosen ) & ").", "Only backups of this computer are deleted, after a save that worked. The newest one always stays.", "Change it: bxos backup cleanup less|normal|long|custom|everything --yes" ] );
+			return say(
+				"ok",
+				facts,
+				[
+					"Old backups: " & chosen.label & " (" & words( chosen ) & ").",
+					"Only backups of this computer are deleted, after a save that worked. The newest one always stays.",
+					"Change it: bxos backup cleanup less|normal|long|custom|everything --yes"
+				]
+			);
 		}
 		if ( arguments.value == "now" )
-			return now( arguments.target, arguments.yes, arguments.dry );
+			return now(
+				arguments.target,
+				arguments.yes,
+				arguments.dry
+			);
 		for ( var row in choices() )
 			if ( row.id == arguments.value )
-				chosen = { "choice": row.id, "label": row.label, "daily": row.daily, "weekly": row.weekly, "monthly": row.monthly };
+				chosen = {
+					"choice": row.id,
+					"label": row.label,
+					"daily": row.daily,
+					"weekly": row.weekly,
+					"monthly": row.monthly
+				};
 		if ( arguments.value == "custom" ) {
 			var before = variables.data.readAll().data.retention;
-			for ( var unit in [ "daily", "weekly", "monthly" ] ) {
+			for ( var unit in [
+				"daily",
+				"weekly",
+				"monthly"
+			] ) {
 				var number = arguments.numbers[ unit ] & "";
 				if ( len( number ) && !reFind( "^[0-9]{1,3}$", number ) )
 					usageError( "--" & unit & " is a number from 0 to 999" );
-				chosen[ unit ] = int( val( len( number ) ? number : before[ unit ] ?: 0 ) );
+				chosen[ unit ] = int(
+					val( len( number ) ? number : before[ unit ] ?: 0 )
+				);
 			}
 			if ( chosen.daily + chosen.weekly + chosen.monthly == 0 )
-				usageError( "custom needs a number: --daily=7 --weekly=4 --monthly=6" );
-		} else if ( len( arguments.numbers.daily & arguments.numbers.weekly & arguments.numbers.monthly ) )
-			usageError( "--daily, --weekly and --monthly go with custom" );
+				usageError(
+					"custom needs a number: --daily=7 --weekly=4 --monthly=6"
+				);
+		} else if (
+			len(
+				arguments.numbers.daily & arguments.numbers.weekly & arguments.numbers.monthly
+			)
+		)
+			usageError(
+				"--daily, --weekly and --monthly go with custom"
+			);
 		if ( !arguments.yes || arguments.dry )
-			return plan( "old backups: " & chosen.label & " (" & words( chosen ) & ")", chosen, arguments.dry, chosen.choice == "everything" ? [] : [ "  After the next save, older backups of this computer are deleted for good. The newest one always stays." ] );
+			return plan(
+				"old backups: " & chosen.label & " (" & words( chosen ) & ")",
+				chosen,
+				arguments.dry,
+				chosen.choice == "everything"
+					? []
+					: [
+						"  After the next save, older backups of this computer are deleted for good. The newest one always stays."
+					]
+			);
 		var settings = variables.data.readAll();
-		settings.data.retention = { "choice": chosen.choice, "daily": chosen.daily, "weekly": chosen.weekly, "monthly": chosen.monthly };
+		settings.data.retention = {
+			"choice": chosen.choice,
+			"daily": chosen.daily,
+			"weekly": chosen.weekly,
+			"monthly": chosen.monthly
+		};
 		// so the next save uses it, also when today's cleanup is done
 		for ( var name in settings.data.checks )
 			settings.data.checks[ name ].cleaned = 0;
 		variables.data.writeAll( settings );
-		return say( "ok", chosen, [ "Old backups: " & chosen.label & " (" & words( chosen ) & ")." ] );
+		return say(
+			"ok",
+			chosen,
+			[ "Old backups: " & chosen.label & " (" & words( chosen ) & ")." ]
+		);
 	}
 
 	/**
@@ -122,24 +237,49 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result, with { places: [ { place, ok, deleted, why } ] }.
 	 */
-	private function now( target, yes, dry ) {
+	private function now(
+		target,
+		yes,
+		dry
+	) {
 		var missing = variables.data.needRestic();
 		if ( structCount( missing ) )
 			return missing;
 		var names = variables.data.readyTargets( arguments.target );
 		var chosen = current();
 		if ( !arguments.yes || arguments.dry )
-			return plan( "delete the older backups of this computer in " & names.toList( ", " ) & " for good", { "places": names, "choice": chosen.choice }, arguments.dry, [ "  stays: " & words( chosen ) & ", and always the newest one" ] );
+			return plan(
+				"delete the older backups of this computer in " & names.toList( ", " ) & " for good",
+				{
+					"places": names,
+					"choice": chosen.choice
+				},
+				arguments.dry,
+				[ "  stays: " & words( chosen ) & ", and always the newest one" ]
+			);
 		var rows = [];
 		var lines = [];
 		var isOk = true;
 		for ( var name in names ) {
 			var done = run( name, true );
-			rows.append( { "place": name, "ok": done.ok, "deleted": done.deleted, "why": done.why } );
-			lines.append( name & ": " & ( len( done.why ) ? done.why : done.deleted & " deleted" ) );
+			rows.append(
+				{
+					"place": name,
+					"ok": done.ok,
+					"deleted": done.deleted,
+					"why": done.why
+				}
+			);
+			lines.append(
+				name & ": " & ( len( done.why ) ? done.why : done.deleted & " deleted" )
+			);
 			isOk = isOk && done.ok;
 		}
-		return say( isOk ? "ok" : "failed", { "places": rows }, lines );
+		return say(
+			isOk ? "ok" : "failed",
+			{ "places": rows },
+			lines
+		);
 	}
 
 	/**
@@ -153,34 +293,93 @@ class extends="bxos.core.BaseModel" {
 	function run( name, isForced = false ) {
 		var chosen = current();
 		if ( chosen.choice == "everything" )
-			return { ok: true, deleted: 0, why: "nothing is deleted, because you keep everything" };
+			return {
+				ok: true,
+				deleted: 0,
+				why: "nothing is deleted, because you keep everything"
+			};
 		if ( structCount( variables.data.problemOf( arguments.name ) ) )
-			return { ok: false, deleted: 0, why: "old backups stay until the problem there is repaired (bxos backup repair)" };
+			return {
+				ok: false,
+				deleted: 0,
+				why: "old backups stay until the problem there is repaired (bxos backup repair)"
+			};
 		var clock = new bxos.util.Clock().nowEpoch();
 		var known = variables.data.readAll().data.checks[ arguments.name ] ?: {};
 		if ( !arguments.isForced && clock - val( known.cleaned ?: 0 ) < 72000 )
-			return { ok: true, deleted: 0, why: "it was cleaned up today" };
+			return {
+				ok: true,
+				deleted: 0,
+				why: "it was cleaned up today"
+			};
 		try {
 			var environment = variables.places.environment( variables.places.resolve( arguments.name ) );
 		} catch ( any e ) {
-			return { ok: false, deleted: 0, why: e.message };
+			return {
+				ok: false,
+				deleted: 0,
+				why: e.message
+			};
 		}
 		// takes away only the locks of programs that are gone
-		variables.data.restic( environment, [ "unlock" ], 120 );
+		variables.data.restic(
+			environment,
+			[ "unlock" ],
+			120
+		);
 		var mine = variables.data.computerTag();
 		// the saves of the machine and of your files are counted apart
-		var argv = [ "forget", "--tag", "bxos," & mine, "--tag", variables.places.tag() & "," & mine, "--group-by", "tags", "--keep-last", "1" ];
-		for ( var unit in [ "daily", "weekly", "monthly" ] )
+		var argv = [
+			"forget",
+			"--tag",
+			"bxos," & mine,
+			"--tag",
+			variables.places.tag() & "," & mine,
+			"--group-by",
+			"tags",
+			"--keep-last",
+			"1"
+		];
+		for ( var unit in [
+			"daily",
+			"weekly",
+			"monthly"
+		] )
 			if ( chosen[ unit ] > 0 ) {
 				argv.append( "--keep-" & unit );
 				argv.append( chosen[ unit ] & "" );
 			}
 		argv.append( "--prune" );
-		var answer = variables.data.restic( environment, argv, 14400 );
+		var answer = variables.data.restic(
+			environment,
+			argv,
+			14400
+		);
 		if ( answer.exitCode != 0 )
-			return { ok: false, deleted: 0, why: "old backups could not be deleted: " & variables.proc.why( answer ) };
+			return {
+				ok: false,
+				deleted: 0,
+				why: "old backups could not be deleted: " & variables.proc.why( answer )
+			};
 		variables.data.noteCheck( arguments.name, { "cleaned": clock } );
-		var place = reFind( "[0-9]+ snapshots have been removed", answer.output );
-		return { ok: true, deleted: place ? int( val( mid( answer.output, place, 10 ) ) ) : 0, why: "" };
+		var place = reFind(
+			"[0-9]+ snapshots have been removed",
+			answer.output
+		);
+		return {
+			ok: true,
+			deleted: place
+				? int(
+					val(
+						mid(
+							answer.output,
+							place,
+							10
+						)
+					)
+				)
+				: 0,
+			why: ""
+		};
 	}
 }

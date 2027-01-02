@@ -30,7 +30,38 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result.
 	 */
 	array function actions() {
-		return [ { id: "summarize", label: "Summarize", instruction: "Summarize the text in two to four sentences." }, { id: "rewrite", label: "Rewrite clearly", instruction: "Rewrite the text so it is clear and concise. Keep its meaning and its language." }, { id: "fix", label: "Fix spelling and grammar", instruction: "Fix the spelling and grammar of the text. Change nothing else." }, { id: "explain", label: "Explain", instruction: "Explain the text in simple words, briefly." }, { id: "translate", label: "Translate", instruction: "Translate the text into {lang}." }, { id: "reply", label: "Draft a reply", instruction: "Write a short, polite reply to this message, in its language." } ];
+		return [
+			{
+				id: "summarize",
+				label: "Summarize",
+				instruction: "Summarize the text in two to four sentences."
+			},
+			{
+				id: "rewrite",
+				label: "Rewrite clearly",
+				instruction: "Rewrite the text so it is clear and concise. Keep its meaning and its language."
+			},
+			{
+				id: "fix",
+				label: "Fix spelling and grammar",
+				instruction: "Fix the spelling and grammar of the text. Change nothing else."
+			},
+			{
+				id: "explain",
+				label: "Explain",
+				instruction: "Explain the text in simple words, briefly."
+			},
+			{
+				id: "translate",
+				label: "Translate",
+				instruction: "Translate the text into {lang}."
+			},
+			{
+				id: "reply",
+				label: "Draft a reply",
+				instruction: "Write a short, polite reply to this message, in its language."
+			}
+		];
 	}
 
 	/**
@@ -54,9 +85,26 @@ class extends="bxos.core.BaseModel" {
 	 * @param lang The lang (default "English").
 	 * @return The result.
 	 */
-	array function messages( required struct act, required string text, string lang = "English" ) {
-		var how = replace( arguments.act.instruction, "{lang}", len( trim( arguments.lang ) ) ? trim( arguments.lang ) : "English" );
-		return [ { role: "system", content: how & " Reply with the result only: no introduction, no quotes around it, no notes." }, { role: "user", content: arguments.text } ];
+	array function messages(
+		required struct act,
+		required string text,
+		string lang = "English"
+	) {
+		var how = replace(
+			arguments.act.instruction,
+			"{lang}",
+			len( trim( arguments.lang ) ) ? trim( arguments.lang ) : "English"
+		);
+		return [
+			{
+				role: "system",
+				content: how & " Reply with the result only: no introduction, no quotes around it, no notes."
+			},
+			{
+				role: "user",
+				content: arguments.text
+			}
+		];
 	}
 
 	/**
@@ -68,16 +116,50 @@ class extends="bxos.core.BaseModel" {
 	struct function input( string from = "" ) {
 		var p = variables.ai.proc();
 		if ( !p.has( "wl-paste" ) )
-			return { text: "", from: "" };
+			return {
+				text: "",
+				from: ""
+			};
 		if ( arguments.from != "clipboard" ) {
-			var sel = p.exec( [ "wl-paste", "--primary", "--no-newline", "--type", "text" ], 10 );
+			var sel = p.exec(
+				[
+					"wl-paste",
+					"--primary",
+					"--no-newline",
+					"--type",
+					"text"
+				],
+				10
+			);
 			if ( sel.exitCode == 0 && len( trim( sel.output ) ) )
-				return { text: sel.output, from: "selection" };
+				return {
+					text: sel.output,
+					from: "selection"
+				};
 			if ( arguments.from == "selection" )
-				return { text: "", from: "" };
+				return {
+					text: "",
+					from: ""
+				};
 		}
-		var clip = p.exec( [ "wl-paste", "--no-newline", "--type", "text" ], 10 );
-		return clip.exitCode == 0 && len( trim( clip.output ) ) ? { text: clip.output, from: "clipboard" } : { text: "", from: "" };
+		var clip = p.exec(
+			[
+				"wl-paste",
+				"--no-newline",
+				"--type",
+				"text"
+			],
+			10
+		);
+		return clip.exitCode == 0 && len( trim( clip.output ) )
+			? {
+				text: clip.output,
+				from: "clipboard"
+			}
+			: {
+				text: "",
+				from: ""
+			};
 	}
 
 	/**
@@ -90,10 +172,30 @@ class extends="bxos.core.BaseModel" {
 		var got = input( arguments.opts.from ?: "" );
 		var cut = len( got.text ) > 24000;
 		var shown = cut ? left( got.text, 24000 ) : got.text;
-		var acts = actions().map( function( a ) {
-			return { id: a.id, label: a.label };
-		} );
-		return variables.out.say( "ok", { text: shown, from: got.from, chars: len( got.text ), truncated: cut, actions: acts }, false, [ len( got.text ) ? got.from & ": " & len( got.text ) & " characters" : "No text: select some or copy it." ] );
+		var acts = actions().map(
+			function( a ) {
+				return {
+					id: a.id,
+					label: a.label
+				};
+			}
+		);
+		return variables.out.say(
+			"ok",
+			{
+				text: shown,
+				from: got.from,
+				chars: len( got.text ),
+				truncated: cut,
+				actions: acts
+			},
+			false,
+			[
+				len( got.text )
+					? got.from & ": " & len( got.text ) & " characters"
+					: "No text: select some or copy it."
+			]
+		);
 	}
 
 	/**
@@ -114,39 +216,142 @@ class extends="bxos.core.BaseModel" {
 				} ).toList( "|" ) & " | menu",
 				false
 			);
-		var got = len( o.text ?: "" ) ? { text: o.text, from: "text" } : input( o.from ?: "" );
+		var got = len( o.text ?: "" )
+			? {
+				text: o.text,
+				from: "text"
+			}
+			: input( o.from ?: "" );
 		if ( !len( trim( got.text ) ) )
-			return variables.out.fail( "precondition", "no text: select some text (or copy it) first" & ( variables.ai.proc().has( "wl-paste" ) ? "" : "; wl-paste is missing (bxos install wl-clipboard)" ), false );
+			return variables.out.fail(
+				"precondition",
+				"no text: select some text (or copy it) first" & (
+					variables
+							.ai
+							.proc()
+							.has( "wl-paste" )
+						? ""
+						: "; wl-paste is missing (bxos install wl-clipboard)"
+				),
+				false
+			);
 		if ( len( got.text ) > 24000 )
-			return variables.out.fail( "usage", "the text is too long for a local model (" & len( got.text ) & " characters, at most 24000)", false );
+			return variables.out.fail(
+				"usage",
+				"the text is too long for a local model (" & len( got.text ) & " characters, at most 24000)",
+				false
+			);
 		var st = variables.ai.load();
 		var model = len( o.model ?: "" ) ? o.model : st.active;
 		if ( !len( model ) )
-			return variables.out.fail( "precondition", "no active chat model (bxos ai setup)", false );
-		if ( !variables.ai.call( st, "GET", "/health", "", 3 ).ok )
-			return variables.out.fail( "precondition", "the AI server is not running (bxos ai serve start)", false );
+			return variables.out.fail(
+				"precondition",
+				"no active chat model (bxos ai setup)",
+				false
+			);
+		if (
+			!variables.ai.call(
+				st,
+				"GET",
+				"/health",
+				"",
+				3
+			).ok
+		)
+			return variables.out.fail(
+				"precondition",
+				"the AI server is not running (bxos ai serve start)",
+				false
+			);
 		var t0 = getTickCount();
-		var r = variables.ai.call( st, "POST", "/v1/chat/completions", serializeJSON( { model: model, messages: messages( act, got.text, o.lang ?: "" ), max_tokens: 1200, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } } ), 600 );
+		var r = variables.ai.call(
+			st,
+			"POST",
+			"/v1/chat/completions",
+			serializeJSON(
+				{
+					model: model,
+					messages: messages(
+						act,
+						got.text,
+						o.lang ?: ""
+					),
+					max_tokens: 1200,
+					temperature: 0.3,
+					chat_template_kwargs: { enable_thinking: false }
+				}
+			),
+			600
+		);
 		if ( !r.ok )
-			return variables.out.fail( "failed", "the model did not answer (HTTP " & r.status & ")", false );
+			return variables.out.fail(
+				"failed",
+				"the model did not answer (HTTP " & r.status & ")",
+				false
+			);
 		var result = "";
 		try {
-			result = trim( jsonDeserialize( r.body ).choices[ 1 ].message.content ?: "" );
+			result = trim(
+				jsonDeserialize( r.body ).choices[ 1 ].message.content ?: ""
+			);
 		} catch ( any e ) {
 
 		}
-		var secs = val( numberFormat( ( getTickCount() - t0 ) / 1000, "0.00" ) );
+		var secs = val(
+			numberFormat( ( getTickCount() - t0 ) / 1000, "0.00" )
+		);
 		var to = o.to ?: "clipboard";
 		var p = variables.ai.proc();
 		var copied = false;
 		if ( to == "clipboard" && p.has( "wl-copy" ) )
-			copied = systemExecute( "wl-copy", [], 30, true, ".", "", "", true, {}, false, result ).exitCode == 0;
+			copied = systemExecute(
+					"wl-copy",
+					[],
+					30,
+					true,
+					".",
+					"",
+					"",
+					true,
+					{},
+					false,
+					result
+				).exitCode ==
+				0;
 		if ( ( to == "clipboard" || to == "notify" ) && p.has( "notify-send" ) )
-			p.exec( [ "notify-send", "--app-name=bxos", act.label & ( copied ? " · copied" : "" ), left( result, 400 ) ], 15 );
-		var lines = listToArray( result, char( 10 ), true );
+			p.exec(
+				[
+					"notify-send",
+					"--app-name=bxos",
+					act.label & ( copied ? " · copied" : "" ),
+					left( result, 400 )
+				],
+				15
+			);
+		var lines = listToArray(
+			result,
+			char( 10 ),
+			true
+		);
 		lines.append( "" );
-		lines.append( act.label & " (" & got.from & ") · " & model & " · " & secs & " s" & ( copied ? " · copied to the clipboard" : "" ) );
-		return variables.out.say( "ok", { action: act.id, from: got.from, result: result, copied: copied, model: model, reply_s: secs }, false, lines );
+		lines.append(
+			act.label & " (" & got.from & ") · " & model & " · " & secs & " s" & (
+				copied ? " · copied to the clipboard" : ""
+			)
+		);
+		return variables.out.say(
+			"ok",
+			{
+				action: act.id,
+				from: got.from,
+				result: result,
+				copied: copied,
+				model: model,
+				reply_s: secs
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -162,12 +367,31 @@ class extends="bxos.core.BaseModel" {
 		} );
 		var chosen = 0;
 		try {
-			chosen = new bxos.models.runner.Runner( variables.cli, variables.ai.proc().runner() ).select( "AI on the selection", labels );
+			chosen = new bxos.models.runner.Runner(
+				variables.cli,
+				variables
+					.ai
+					.proc()
+					.runner()
+			).select( "AI on the selection", labels );
 		} catch ( any err ) {
-			return variables.out.fail( "precondition", err.message, false );
+			return variables.out.fail(
+				"precondition",
+				err.message,
+				false
+			);
 		}
 		if ( chosen == 0 )
-			return variables.out.say( "ok", { action: "" }, false, [ "Cancelled." ] );
-		return run( list[ chosen ].id, arguments.opts, false );
+			return variables.out.say(
+				"ok",
+				{ action: "" },
+				false,
+				[ "Cancelled." ]
+			);
+		return run(
+			list[ chosen ].id,
+			arguments.opts,
+			false
+		);
 	}
 }

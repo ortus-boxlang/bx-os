@@ -68,7 +68,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return The stage names.
 	 */
 	array function stages() {
-		return [ "packages", "toolchains", "path", "core" ];
+		return [
+			"packages",
+			"toolchains",
+			"path",
+			"core"
+		];
 	}
 
 	/**
@@ -105,7 +110,15 @@ class extends="bxos.core.BaseModel" {
 	boolean function online() {
 		if ( !variables.proc.has( "nmcli" ) )
 			return false;
-		var r = variables.proc.exec( [ "nmcli", "-t", "networking", "connectivity" ], 10 );
+		var r = variables.proc.exec(
+			[
+				"nmcli",
+				"-t",
+				"networking",
+				"connectivity"
+			],
+			10
+		);
 		return r.exitCode == 0 && trim( r.output ) == "full";
 	}
 
@@ -125,7 +138,17 @@ class extends="bxos.core.BaseModel" {
 	 */
 	boolean function running() {
 		var script = "p=$(cat ""$1/pid"" 2>/dev/null); [ -n ""$p"" ] && kill -0 ""$p"" 2>/dev/null";
-		return variables.proc.exec( [ "sh", "-c", script, "_", lockDir() ], 10 ).exitCode == 0;
+		return variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					script,
+					"_",
+					lockDir()
+				],
+				10
+			).exitCode ==
+			0;
 	}
 
 	/**
@@ -135,7 +158,17 @@ class extends="bxos.core.BaseModel" {
 	 */
 	boolean function takeLock() {
 		var script = "d=$1; if mkdir ""$d"" 2>/dev/null; then echo $PPID > ""$d/pid""; exit 0; fi; p=$(cat ""$d/pid"" 2>/dev/null); if [ -n ""$p"" ] && kill -0 ""$p"" 2>/dev/null; then exit 1; fi; rm -rf -- ""$d"" && mkdir ""$d"" && echo $PPID > ""$d/pid""";
-		return variables.proc.exec( [ "sh", "-c", script, "_", lockDir() ], 10 ).exitCode == 0;
+		return variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					script,
+					"_",
+					lockDir()
+				],
+				10
+			).exitCode ==
+			0;
 	}
 
 	/**
@@ -146,9 +179,30 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function status() {
 		var d = load();
-		var data = { pending: !structIsEmpty( d ), online: online(), packages: packages( d ), file: systemFile(), running: running() };
-		var line = data.running ? "BxOS is being finished now." : ( !data.pending ? "Nothing to finish." : ( data.online ? "BxOS was installed offline: Setup can finish it now." : "BxOS was installed offline: connect to the internet to finish it." ) );
-		return variables.out.say( "ok", data, false, [ line ] );
+		var data = {
+			pending: !structIsEmpty( d ),
+			online: online(),
+			packages: packages( d ),
+			file: systemFile(),
+			running: running()
+		};
+		var line = data.running
+			? "BxOS is being finished now."
+			: (
+				!data.pending
+					? "Nothing to finish."
+					: (
+						data.online
+							? "BxOS was installed offline: Setup can finish it now."
+							: "BxOS was installed offline: connect to the internet to finish it."
+					)
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ line ]
+		);
 	}
 
 	/**
@@ -161,16 +215,72 @@ class extends="bxos.core.BaseModel" {
 	array function steps( array list = [] ) {
 		var out = [];
 		if ( arguments.list.len() ) {
-			out.append( { id: "packages", title: "Install the hardware packages", argv: new bxos.util.Pacman().upgradeArgv().append( [ "--needed" ].append( arguments.list, true ), true ) } );
+			out.append(
+				{
+					id: "packages",
+					title: "Install the hardware packages",
+					argv: new bxos.util.Pacman().upgradeArgv().append(
+						[ "--needed" ].append( arguments.list, true ),
+						true
+					)
+				}
+			);
 		}
 		for ( var st in stages() )
-			out.append( { id: "install-" & st, title: "Install BxOS: " & st, argv: [ "bash", installScript(), st, "--yes" ] } );
-		out.append( { id: "init", title: "Set up BxOS", argv: [ variables.proc.selfPath(), "init", "--defaults", "--yes" ] } );
+			out.append(
+				{
+					id: "install-" & st,
+					title: "Install BxOS: " & st,
+					argv: [
+						"bash",
+						installScript(),
+						st,
+						"--yes"
+					]
+				}
+			);
+		out.append(
+			{
+				id: "init",
+				title: "Set up BxOS",
+				argv: [
+					variables.proc.selfPath(),
+					"init",
+					"--defaults",
+					"--yes"
+				]
+			}
+		);
 		// what the installer left that needed the network (a security profile, a team policy); its failure does not stop the finish
 		if ( fileExists( variables.root & handoffFile() ) ) {
-			out.append( { id: "first-login", title: "Turn on the installer's settings", argv: [ variables.proc.selfPath(), "welcome", "handoff", "apply", "--yes" ], optional: true } );
+			out.append(
+				{
+					id: "first-login",
+					title: "Turn on the installer's settings",
+					argv: [
+						variables.proc.selfPath(),
+						"welcome",
+						"handoff",
+						"apply",
+						"--yes"
+					],
+					optional: true
+				}
+			);
 		}
-		out.append( { id: "done", title: "Mark the install finished", argv: [ "sudo", "rm", "-f", "--", systemFile() ] } );
+		out.append(
+			{
+				id: "done",
+				title: "Mark the install finished",
+				argv: [
+					"sudo",
+					"rm",
+					"-f",
+					"--",
+					systemFile()
+				]
+			}
+		);
 		return out;
 	}
 
@@ -185,10 +295,25 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return Nothing.
 	 */
-	function emit( listener, required struct step, required string status, required numeric progress, string output = "" ) {
+	function emit(
+		listener,
+		required struct step,
+		required string status,
+		required numeric progress,
+		string output = ""
+	) {
 		if ( isSimpleValue( arguments.listener ) )
 			return;
-		arguments.listener( { event: "step", id: arguments.step.id, title: arguments.step.title, status: arguments.status, progress: round( arguments.progress * 100 ) / 100, output: arguments.output } );
+		arguments.listener(
+			{
+				event: "step",
+				id: arguments.step.id,
+				title: arguments.step.title,
+				status: arguments.status,
+				progress: round( arguments.progress * 100 ) / 100,
+				output: arguments.output
+			}
+		);
 	}
 
 	/**
@@ -203,12 +328,19 @@ class extends="bxos.core.BaseModel" {
 	 *   sudo needs is missing or wrong)
 	 *   or failed (exit 6: a step failed; the file stays so it can be run again).
 	 */
-	function run( boolean yes = false, string passwordFile = "", any listener = "", boolean dry = false ) {
+	function run(
+		boolean yes = false,
+		string passwordFile = "",
+		any listener = "",
+		boolean dry = false
+	) {
 		var sudo = new bxos.util.Sudo( new bxos.util.Proc( variables.runner ) );
 		var pw = sudo.takeFile( arguments.passwordFile );
 		var d = load();
 		if ( structIsEmpty( d ) )
-			return variables.out.precondition( "nothing to finish: there is no " & systemFile() );
+			return variables.out.precondition(
+				"nothing to finish: there is no " & systemFile()
+			);
 		var list = steps( packages( d ) );
 		var titles = list.map( function( s ) {
 			return s.title;
@@ -226,40 +358,81 @@ class extends="bxos.core.BaseModel" {
 				titles
 			);
 		if ( !fileExists( variables.root & installScript() ) )
-			return variables.out.precondition( "the BxOS sources are missing: no " & installScript() );
+			return variables.out.precondition(
+				"the BxOS sources are missing: no " & installScript()
+			);
 		if ( !online() )
-			return variables.out.precondition( "this computer is not online: connect to the internet first" );
-		var v = { ok: true, askpass: "", error: "" };
+			return variables.out.precondition(
+				"this computer is not online: connect to the internet first"
+			);
+		var v = {
+			ok: true,
+			askpass: "",
+			error: ""
+		};
 		if ( len( pw ) )
 			v = sudo.verify( pw );
 		else if ( sudo.needed() )
-			return variables.out.precondition( "finishing needs your password: give it with --password-file" );
+			return variables.out.precondition(
+				"finishing needs your password: give it with --password-file"
+			);
 		if ( !v.ok )
 			return variables.out.precondition( v.error );
 		if ( !takeLock() )
-			return variables.out.precondition( "BxOS is already being finished (" & lockDir() & "): wait for it" );
+			return variables.out.precondition(
+				"BxOS is already being finished (" & lockDir() & "): wait for it"
+			);
 		var n = 0;
 		var done = [];
 		var notDone = [];
 		try {
 			// another run may have finished while this one waited for the password
 			if ( structIsEmpty( load() ) )
-				return variables.out.precondition( "nothing to finish: there is no " & systemFile() );
+				return variables.out.precondition(
+					"nothing to finish: there is no " & systemFile()
+				);
 			for ( var s in list ) {
-				emit( arguments.listener, s, "running", n / list.len() );
-				var r = variables.proc.exec( len( v.askpass ) ? sudo.wrap( v.askpass, s.argv ) : s.argv, 3600 );
+				emit(
+					arguments.listener,
+					s,
+					"running",
+					n / list.len()
+				);
+				var r = variables.proc.exec(
+					len( v.askpass ) ? sudo.wrap( v.askpass, s.argv ) : s.argv,
+					3600
+				);
 				n++;
 				if ( r.exitCode != 0 && ( s.optional ?: false ) ) {
 					// the install is finished either way; the handoff keeps what is left for the next try
-					emit( arguments.listener, s, "failed", n / list.len(), left( trim( r.output ?: "" ), 300 ) );
+					emit(
+						arguments.listener,
+						s,
+						"failed",
+						n / list.len(),
+						left( trim( r.output ?: "" ), 300 )
+					);
 					notDone.append( s.id );
 					continue;
 				}
 				if ( r.exitCode != 0 ) {
-					emit( arguments.listener, s, "failed", n / list.len(), left( trim( r.output ?: "" ), 300 ) );
-					return variables.out.failed( s.title & " failed (exit " & r.exitCode & "); run bxos welcome finish-online run again" );
+					emit(
+						arguments.listener,
+						s,
+						"failed",
+						n / list.len(),
+						left( trim( r.output ?: "" ), 300 )
+					);
+					return variables.out.failed(
+						s.title & " failed (exit " & r.exitCode & "); run bxos welcome finish-online run again"
+					);
 				}
-				emit( arguments.listener, s, "done", n / list.len() );
+				emit(
+					arguments.listener,
+					s,
+					"done",
+					n / list.len()
+				);
 				done.append( s.id );
 			}
 		} finally {
@@ -273,7 +446,18 @@ class extends="bxos.core.BaseModel" {
 		}
 		var lines = [ "BxOS is finished: the offline install is now complete." ];
 		if ( notDone.len() )
-			lines.append( "Some of the installer's settings are still off: bxos welcome handoff apply --yes tries them again." );
-		return variables.out.say( "ok", { finished: true, steps: done, left: notDone }, false, lines );
+			lines.append(
+				"Some of the installer's settings are still off: bxos welcome handoff apply --yes tries them again."
+			);
+		return variables.out.say(
+			"ok",
+			{
+				finished: true,
+				steps: done,
+				left: notDone
+			},
+			false,
+			lines
+		);
 	}
 }

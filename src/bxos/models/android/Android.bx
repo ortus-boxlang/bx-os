@@ -38,13 +38,26 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { session, container, vendor, ip, wayland, running }: the values of those lines (empty when missing); running is true when the session is RUNNING.
 	 */
 	struct function statusFrom( required string text ) {
-		var out = { session: "", container: "", vendor: "", ip: "", wayland: "", running: false };
+		var out = {
+			session: "",
+			container: "",
+			vendor: "",
+			ip: "",
+			wayland: "",
+			running: false
+		};
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
 			var at = find( ":", line );
 			if ( !at )
 				continue;
 			var k = lCase( trim( left( line, at - 1 ) ) );
-			var v = trim( mid( line, at + 1, len( line ) ) );
+			var v = trim(
+				mid(
+					line,
+					at + 1,
+					len( line )
+				)
+			);
 			if ( k == "session" )
 				out.session = v;
 			else if ( k == "container" )
@@ -74,19 +87,37 @@ class extends="bxos.core.BaseModel" {
 			if ( left( line, 6 ) == "Name: " ) {
 				if ( !structIsEmpty( cur ) )
 					apps.append( cur );
-				cur = { name: trim( mid( line, 7, len( line ) ) ), package: "", categories: [] };
+				cur = {
+					name: trim(
+						mid(
+							line,
+							7,
+							len( line )
+						)
+					),
+					package: "",
+					categories: []
+				};
 			} else if ( structIsEmpty( cur ) )
 				continue;
 			else if ( left( line, 13 ) == "packageName: " )
-				cur.package = trim( mid( line, 14, len( line ) ) );
+				cur.package = trim(
+					mid(
+						line,
+						14,
+						len( line )
+					)
+				);
 			else if ( left( line, 1 ) == char( 9 ) && len( trim( line ) ) )
 				cur.categories.append( trim( line ) );
 		}
 		if ( !structIsEmpty( cur ) )
 			apps.append( cur );
-		apps.sort( function( a, b ) {
-			return compareNoCase( a.name, b.name );
-		} );
+		apps.sort(
+			function( a, b ) {
+				return compareNoCase( a.name, b.name );
+			}
+		);
 		return apps;
 	}
 
@@ -98,8 +129,21 @@ class extends="bxos.core.BaseModel" {
 	 * @return The type in upper case, or "" when there is no such line.
 	 */
 	string function imageFrom( required string cfg ) {
-		var m = reFind( "system_ota\s*=\s*\S*/([A-Za-z]+)\.json", arguments.cfg, 1, true );
-		return m.pos[ 1 ] ? uCase( mid( arguments.cfg, m.pos[ 2 ], m.len[ 2 ] ) ) : "";
+		var m = reFind(
+			"system_ota\s*=\s*\S*/([A-Za-z]+)\.json",
+			arguments.cfg,
+			1,
+			true
+		);
+		return m.pos[ 1 ]
+			? uCase(
+				mid(
+					arguments.cfg,
+					m.pos[ 2 ],
+					m.len[ 2 ]
+				)
+			)
+			: "";
 	}
 
 	/**
@@ -111,16 +155,45 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return A struct { ok, how }: how is "built in", "a module" or "binderfs", and "" when ok is false.
 	 */
-	struct function binderFrom( required string config, required string filesystems, required boolean moduleFound ) {
-		if ( reFind( "(?m)^CONFIG_ANDROID_BINDER_IPC=y", arguments.config ) )
-			return { ok: true, how: "built in" };
-		if ( reFind( "(?m)^CONFIG_ANDROID_BINDER_IPC=m", arguments.config ) )
-			return { ok: true, how: "a module" };
+	struct function binderFrom(
+		required string config,
+		required string filesystems,
+		required boolean moduleFound
+	) {
+		if (
+			reFind(
+				"(?m)^CONFIG_ANDROID_BINDER_IPC=y",
+				arguments.config
+			)
+		)
+			return {
+				ok: true,
+				how: "built in"
+			};
+		if (
+			reFind(
+				"(?m)^CONFIG_ANDROID_BINDER_IPC=m",
+				arguments.config
+			)
+		)
+			return {
+				ok: true,
+				how: "a module"
+			};
 		if ( reFind( "(?m)(^|\s)binder\s*$", arguments.filesystems ) )
-			return { ok: true, how: "binderfs" };
+			return {
+				ok: true,
+				how: "binderfs"
+			};
 		if ( arguments.moduleFound )
-			return { ok: true, how: "a module" };
-		return { ok: false, how: "" };
+			return {
+				ok: true,
+				how: "a module"
+			};
+		return {
+			ok: false,
+			how: ""
+		};
 	}
 
 	// ---- what this machine has ----
@@ -131,7 +204,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The path, without a trailing slash.
 	 */
 	string function waydroidDir() {
-		return reReplace( variables.env.get( "BXOS_WAYDROID_DIR", "/var/lib/waydroid" ), "/+$", "" );
+		return reReplace(
+			variables.env.get( "BXOS_WAYDROID_DIR", "/var/lib/waydroid" ),
+			"/+$",
+			""
+		);
 	}
 
 	/**
@@ -140,7 +217,8 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it is.
 	 */
 	boolean function isWayland() {
-		return variables.env.get( "XDG_SESSION_TYPE", "" ) == "wayland" || len( variables.env.get( "WAYLAND_DISPLAY", "" ) ) > 0;
+		return variables.env.get( "XDG_SESSION_TYPE", "" ) == "wayland" ||
+			len( variables.env.get( "WAYLAND_DISPLAY", "" ) ) > 0;
 	}
 
 	/**
@@ -164,9 +242,29 @@ class extends="bxos.core.BaseModel" {
 	 * @return The struct of binderFrom(): { ok, how }.
 	 */
 	struct function binder() {
-		var cfg = variables.proc.exec( [ "sh", "-c", "zcat /proc/config.gz 2>/dev/null" ], 10 );
-		var mod = variables.proc.exec( [ "sh", "-c", "modinfo binder_linux >/dev/null 2>&1 || modinfo binder >/dev/null 2>&1" ], 10 );
-		return binderFrom( cfg.exitCode == 0 ? cfg.output : "", readText( variables.env.get( "BXOS_PROC_FILESYSTEMS", "/proc/filesystems" ) ), mod.exitCode == 0 );
+		var cfg = variables.proc.exec(
+			[
+				"sh",
+				"-c",
+				"zcat /proc/config.gz 2>/dev/null"
+			],
+			10
+		);
+		var mod = variables.proc.exec(
+			[
+				"sh",
+				"-c",
+				"modinfo binder_linux >/dev/null 2>&1 || modinfo binder >/dev/null 2>&1"
+			],
+			10
+		);
+		return binderFrom(
+			cfg.exitCode == 0 ? cfg.output : "",
+			readText(
+				variables.env.get( "BXOS_PROC_FILESYSTEMS", "/proc/filesystems" )
+			),
+			mod.exitCode == 0
+		);
 	}
 
 	/**
@@ -188,9 +286,25 @@ class extends="bxos.core.BaseModel" {
 	struct function facts() {
 		var d = new bxos.util.Distro().catalogName();
 		var have = variables.proc.has( "waydroid" );
-		var st = have ? statusFrom( variables.proc.exec( [ "waydroid", "status" ], 20 ).output ?: "" ) : statusFrom( "" );
+		var st = have
+			? statusFrom(
+				variables.proc.exec( [ "waydroid", "status" ], 20 ).output ?: ""
+			)
+			: statusFrom( "" );
 		var cfg = readText( waydroidDir() & "/waydroid.cfg" );
-		return { distro: d, supported: supported( d ), wayland: isWayland(), binder: binder(), installed: have, initialized: len( cfg ) > 0, image: imageFrom( cfg ), session: st.session, container: st.container, running: st.running, ip: st.ip };
+		return {
+			distro: d,
+			supported: supported( d ),
+			wayland: isWayland(),
+			binder: binder(),
+			installed: have,
+			initialized: len( cfg ) > 0,
+			image: imageFrom( cfg ),
+			session: st.session,
+			container: st.container,
+			running: st.running,
+			ip: st.ip
+		};
 	}
 
 	// ---- the plan (pure) ----
@@ -203,7 +317,9 @@ class extends="bxos.core.BaseModel" {
 	 * @return "Google Play" for GAPPS, "open source apps only" for FOSS, otherwise "vanilla, no Google".
 	 */
 	string function imageLabel( required string image ) {
-		return arguments.image == "GAPPS" ? "Google Play" : ( arguments.image == "FOSS" ? "open source apps only" : "vanilla, no Google" );
+		return arguments.image == "GAPPS"
+			? "Google Play"
+			: ( arguments.image == "FOSS" ? "open source apps only" : "vanilla, no Google" );
 	}
 
 	/**
@@ -217,22 +333,81 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return An array of steps { title, argv, live, detach }; live steps run on the terminal and a detach step runs in the background.
 	 */
-	array function setupSteps( required string distro, required string image, required boolean installed, required boolean initialized, required string currentImage ) {
+	array function setupSteps(
+		required string distro,
+		required string image,
+		required boolean installed,
+		required boolean initialized,
+		required string currentImage
+	) {
 		var steps = [];
 		if ( !arguments.installed ) {
 			if ( arguments.distro == "debian" || arguments.distro == "ubuntu" ) {
-				steps.append( { title: "add Waydroid's package repository (repo.waydro.id)", argv: [ "sudo", "sh", "-c", "curl -s https://repo.waydro.id | bash" ], live: true } );
+				steps.append(
+					{
+						title: "add Waydroid's package repository (repo.waydro.id)",
+						argv: [
+							"sudo",
+							"sh",
+							"-c",
+							"curl -s https://repo.waydro.id | bash"
+						],
+						live: true
+					}
+				);
 			}
-			steps.append( { title: "install waydroid", argv: new bxos.util.Packages().native( variables.proc, arguments.distro ).installArgv( [ "waydroid" ] ), live: true } );
+			steps.append(
+				{
+					title: "install waydroid",
+					argv: new bxos.util.Packages().native( variables.proc, arguments.distro ).installArgv(
+						[ "waydroid" ]
+					),
+					live: true
+				}
+			);
 		}
 		if ( !arguments.initialized || arguments.currentImage != arguments.image ) {
-			var argv = [ "sudo", "waydroid", "init", "-s", arguments.image ];
+			var argv = [
+				"sudo",
+				"waydroid",
+				"init",
+				"-s",
+				arguments.image
+			];
 			if ( arguments.initialized )
 				argv.append( "-f" );
-			steps.append( { title: ( arguments.initialized ? "replace the Android image with the " : "download the " ) & imageLabel( arguments.image ) & " image (about 1.2 GB)", argv: argv, live: true } );
+			steps.append(
+				{
+					title: (
+						arguments.initialized ? "replace the Android image with the " : "download the "
+					) & imageLabel( arguments.image ) & " image (about 1.2 GB)",
+					argv: argv,
+					live: true
+				}
+			);
 		}
-		steps.append( { title: "start the waydroid-container service now and at every boot", argv: new bxos.util.Systemd( variables.proc ).enableArgv( [ "waydroid-container.service" ], false, true ), live: true } );
-		steps.append( { title: "start your Android session", argv: [ "waydroid", "session", "start" ], detach: true } );
+		steps.append(
+			{
+				title: "start the waydroid-container service now and at every boot",
+				argv: new bxos.util.Systemd( variables.proc ).enableArgv(
+					[ "waydroid-container.service" ],
+					false,
+					true
+				),
+				live: true
+			}
+		);
+		steps.append(
+			{
+				title: "start your Android session",
+				argv: [
+					"waydroid",
+					"session",
+					"start"
+				],
+				detach: true
+			}
+		);
 		return steps;
 	}
 
@@ -244,7 +419,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The argv of a shell that starts it with setsid.
 	 */
 	array function detached( required array argv ) {
-		return [ "sh", "-c", "setsid -f " & arguments.argv.toList( " " ) & " >/dev/null 2>&1 </dev/null" ];
+		return [
+			"sh",
+			"-c",
+			"setsid -f " & arguments.argv.toList( " " ) & " >/dev/null 2>&1 </dev/null"
+		];
 	}
 
 	/**
@@ -258,7 +437,18 @@ class extends="bxos.core.BaseModel" {
 		var rest = [];
 		for ( var i = 2; i <= arguments.argv.len(); i++ )
 			rest.append( arguments.argv[ i ] );
-		var r = systemExecute( arguments.argv[ 1 ], rest, 0, false, ".", "", "", true, {}, true );
+		var r = systemExecute(
+			arguments.argv[ 1 ],
+			rest,
+			0,
+			false,
+			".",
+			"",
+			"",
+			true,
+			{},
+			true
+		);
 		return r.exitCode;
 	}
 
@@ -271,7 +461,11 @@ class extends="bxos.core.BaseModel" {
 	 */
 	boolean function waitRunning( required numeric seconds ) {
 		for ( var i = 1; i <= arguments.seconds; i++ ) {
-			if ( statusFrom( variables.proc.exec( [ "waydroid", "status" ], 20 ).output ?: "" ).running )
+			if (
+				statusFrom(
+					variables.proc.exec( [ "waydroid", "status" ], 20 ).output ?: ""
+				).running
+			)
 				return true;
 			variables.proc.exec( [ "sleep", "1" ], 5 );
 		}
@@ -289,17 +483,42 @@ class extends="bxos.core.BaseModel" {
 		var f = facts();
 		var lines = [];
 		if ( !f.supported )
-			lines.append( "Android is not available here: openSUSE has no Waydroid package." );
+			lines.append(
+				"Android is not available here: openSUSE has no Waydroid package."
+			);
 		else if ( !f.installed && !f.initialized ) {
-			lines.append( "Android (Waydroid) is off: it is not set up, and BxOS does nothing about it until you ask." );
-			lines.append( "Turn it on: bxos android setup --yes   (Google Play; --vanilla for no Google)" );
+			lines.append(
+				"Android (Waydroid) is off: it is not set up, and BxOS does nothing about it until you ask."
+			);
+			lines.append(
+				"Turn it on: bxos android setup --yes   (Google Play; --vanilla for no Google)"
+			);
 		} else {
-			lines.append( "Waydroid " & ( f.installed ? "is installed" : "is not installed" ) & ( f.initialized ? ", image: " & imageLabel( f.image ) : ", no image yet" ) & "." );
-			lines.append( "Session: " & ( f.running ? "running" : "stopped" ) & ( len( f.container ) && f.running ? " (container " & lCase( f.container ) & ")" : "" ) & ( len( f.ip ) && f.running ? ", " & f.ip : "" ) );
-			lines.append( f.running ? "Open it: bxos android open   Apps: bxos android apps" : "Start it: bxos android start" );
+			lines.append(
+				"Waydroid " & ( f.installed ? "is installed" : "is not installed" ) & (
+					f.initialized ? ", image: " & imageLabel( f.image ) : ", no image yet"
+				) & "."
+			);
+			lines.append(
+				"Session: " & ( f.running ? "running" : "stopped" ) & (
+					len( f.container ) && f.running ? " (container " & lCase( f.container ) & ")" : ""
+				) & ( len( f.ip ) && f.running ? ", " & f.ip : "" )
+			);
+			lines.append(
+				f.running ? "Open it: bxos android open   Apps: bxos android apps" : "Start it: bxos android start"
+			);
 		}
-		lines.append( "This machine: " & ( f.wayland ? "a Wayland session" : "NOT a Wayland session (Waydroid needs one)" ) & ", binder " & ( f.binder.ok ? "available (" & f.binder.how & ")" : "missing" ) & "." );
-		return variables.out.say( "ok", f, false, lines );
+		lines.append(
+			"This machine: " & (
+				f.wayland ? "a Wayland session" : "NOT a Wayland session (Waydroid needs one)"
+			) & ", binder " & ( f.binder.ok ? "available (" & f.binder.how & ")" : "missing" ) & "."
+		);
+		return variables.out.say(
+			"ok",
+			f,
+			false,
+			lines
+		);
 	}
 
 	// ---- setup ----
@@ -314,27 +533,67 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result: ok with data { image, running } (or the facts when it is already set up and running), a plan, a precondition or a failure naming the step that failed.
 	 */
-	function setup( vanilla, yes, dry ) {
+	function setup(
+		vanilla,
+		yes,
+		dry
+	) {
 		var f = facts();
 		if ( !f.supported )
-			return variables.out.precondition( "openSUSE has no Waydroid package, so BxOS does not set Android up there", false );
+			return variables.out.precondition(
+				"openSUSE has no Waydroid package, so BxOS does not set Android up there",
+				false
+			);
 		if ( !f.wayland )
-			return variables.out.precondition( "Waydroid needs a Wayland session (the BxOS shell is one); this is not one", false );
+			return variables.out.precondition(
+				"Waydroid needs a Wayland session (the BxOS shell is one); this is not one",
+				false
+			);
 		if ( !f.binder.ok )
-			return variables.out.precondition( "this kernel has no binder driver, which Waydroid needs. The CachyOS kernels have it. On another kernel, install binder_linux-dkms from the AUR (BxOS does not change your kernel), restart, and run this again", false );
+			return variables.out.precondition(
+				"this kernel has no binder driver, which Waydroid needs. The CachyOS kernels have it. On another kernel, install binder_linux-dkms from the AUR (BxOS does not change your kernel), restart, and run this again",
+				false
+			);
 		var image = arguments.vanilla ? "VANILLA" : "GAPPS";
-		var steps = setupSteps( f.distro, image, f.installed, f.initialized, f.image );
-		var shown = steps.map( function( s ) {
-			return { title: s.title, command: s.argv.toList( " " ) };
-		} );
+		var steps = setupSteps(
+			f.distro,
+			image,
+			f.installed,
+			f.initialized,
+			f.image
+		);
+		var shown = steps.map(
+			function( s ) {
+				return {
+					title: s.title,
+					command: s.argv.toList( " " )
+				};
+			}
+		);
 		if ( f.installed && f.initialized && f.image == image && f.running )
-			return variables.out.say( "ok", f, false, [ "Android is already set up and running (" & imageLabel( image ) & ")." ] );
+			return variables.out.say(
+				"ok",
+				f,
+				false,
+				[ "Android is already set up and running (" & imageLabel( image ) & ")." ]
+			);
 		var lines = steps.map( function( s ) {
 			return s.title;
 		} );
-		lines.append( "Nothing else changes. Remove it again any time: bxos android remove" );
+		lines.append(
+			"Nothing else changes. Remove it again any time: bxos android remove"
+		);
 		if ( !arguments.yes || arguments.dry )
-			return variables.out.plan( "set up Android with Waydroid (" & imageLabel( image ) & ")", { image: image, steps: shown }, false, arguments.dry, lines );
+			return variables.out.plan(
+				"set up Android with Waydroid (" & imageLabel( image ) & ")",
+				{
+					image: image,
+					steps: shown
+				},
+				false,
+				arguments.dry,
+				lines
+			);
 		for ( var s in steps ) {
 			var code = 0;
 			if ( s.detach ?: false )
@@ -342,15 +601,34 @@ class extends="bxos.core.BaseModel" {
 			else
 				code = runLive( s.argv );
 			if ( code != 0 )
-				return variables.out.failed( "'" & s.argv.toList( " " ) & "' failed (exit " & code & "). Run it again: it continues where it stopped", false );
+				return variables.out.failed(
+					"'" & s.argv.toList(
+						" "
+					) & "' failed (exit " & code & "). Run it again: it continues where it stopped",
+					false
+				);
 		}
 		var up = waitRunning( 25 );
-		var next = [ up ? "Android is running." : "Android is starting; give it a minute, then bxos android status." ];
+		var next = [
+			up ? "Android is running." : "Android is starting; give it a minute, then bxos android status."
+		];
 		if ( image == "GAPPS" )
-			next.append( "Open Google Play with bxos android open. Play needs this device registered once: bxos android register" );
+			next.append(
+				"Open Google Play with bxos android open. Play needs this device registered once: bxos android register"
+			);
 		else
-			next.append( "Install apps from a file with bxos android install FILE.apk (F-Droid is a good source)." );
-		return variables.out.say( "ok", { image: image, running: up }, false, next );
+			next.append(
+				"Install apps from a file with bxos android install FILE.apk (F-Droid is a good source)."
+			);
+		return variables.out.say(
+			"ok",
+			{
+				image: image,
+				running: up
+			},
+			false,
+			next
+		);
 	}
 
 	// ---- start, stop ----
@@ -364,7 +642,10 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function needSetUp( f ) {
 		if ( !arguments.f.installed || !arguments.f.initialized )
-			return variables.out.precondition( "Android is not set up: bxos android setup --yes", false );
+			return variables.out.precondition(
+				"Android is not set up: bxos android setup --yes",
+				false
+			);
 		return 0;
 	}
 
@@ -379,12 +660,32 @@ class extends="bxos.core.BaseModel" {
 		if ( isStruct( n ) )
 			return n;
 		if ( f.running )
-			return variables.out.say( "ok", { running: true }, false, [ "Android is already running." ] );
-		variables.proc.exec( detached( [ "waydroid", "session", "start" ] ), 20 );
+			return variables.out.say(
+				"ok",
+				{ running: true },
+				false,
+				[ "Android is already running." ]
+			);
+		variables.proc.exec(
+			detached( [
+				"waydroid",
+				"session",
+				"start"
+			] ),
+			20
+		);
 		var up = waitRunning( 25 );
 		if ( !up )
-			return variables.out.failed( "the session did not start; see: waydroid log (and check that the waydroid-container service runs)", false );
-		return variables.out.say( "ok", { running: true }, false, [ "Android is running. Open it: bxos android open" ] );
+			return variables.out.failed(
+				"the session did not start; see: waydroid log (and check that the waydroid-container service runs)",
+				false
+			);
+		return variables.out.say(
+			"ok",
+			{ running: true },
+			false,
+			[ "Android is running. Open it: bxos android open" ]
+		);
 	}
 
 	/**
@@ -397,11 +698,31 @@ class extends="bxos.core.BaseModel" {
 		if ( !f.installed )
 			return variables.out.precondition( "Waydroid is not installed", false );
 		if ( !f.running )
-			return variables.out.say( "ok", { running: false }, false, [ "Android is already stopped." ] );
-		var r = variables.proc.exec( [ "waydroid", "session", "stop" ], 60 );
+			return variables.out.say(
+				"ok",
+				{ running: false },
+				false,
+				[ "Android is already stopped." ]
+			);
+		var r = variables.proc.exec(
+			[
+				"waydroid",
+				"session",
+				"stop"
+			],
+			60
+		);
 		if ( r.exitCode != 0 )
-			return variables.out.failed( "waydroid session stop failed: " & trim( r.output ?: "" ), false );
-		return variables.out.say( "ok", { running: false }, false, [ "Android is stopped. The waydroid-container service stays on; bxos android remove takes it out." ] );
+			return variables.out.failed(
+				"waydroid session stop failed: " & trim( r.output ?: "" ),
+				false
+			);
+		return variables.out.say(
+			"ok",
+			{ running: false },
+			false,
+			[ "Android is stopped. The waydroid-container service stays on; bxos android remove takes it out." ]
+		);
 	}
 
 	// ---- apps ----
@@ -418,7 +739,14 @@ class extends="bxos.core.BaseModel" {
 			return { error: "Android is not set up: bxos android setup --yes" };
 		if ( !f.running )
 			return { error: "Android is not running: bxos android start" };
-		var r = variables.proc.exec( [ "waydroid", "app", "list" ], 60 );
+		var r = variables.proc.exec(
+			[
+				"waydroid",
+				"app",
+				"list"
+			],
+			60
+		);
 		return { apps: appsFrom( r.output ?: "" ) };
 	}
 
@@ -435,10 +763,17 @@ class extends="bxos.core.BaseModel" {
 		for ( var a in l.apps )
 			if ( len( a.name ) > w )
 				w = len( a.name );
-		var lines = l.apps.map( function( a ) {
-			return left( a.name & repeatString( " ", w ), w + 2 ) & a.package;
-		} );
-		return variables.out.say( "ok", { apps: l.apps }, false, l.apps.len() ? lines : [ "No apps yet. Install one: bxos android install FILE.apk" ] );
+		var lines = l.apps.map(
+			function( a ) {
+				return left( a.name & repeatString( " ", w ), w + 2 ) & a.package;
+			}
+		);
+		return variables.out.say(
+			"ok",
+			{ apps: l.apps },
+			false,
+			l.apps.len() ? lines : [ "No apps yet. Install one: bxos android install FILE.apk" ]
+		);
 	}
 
 	/**
@@ -454,9 +789,11 @@ class extends="bxos.core.BaseModel" {
 		for ( var a in arguments.apps )
 			if ( a.package == t )
 				return { app: a };
-		var exact = arguments.apps.filter( function( a ) {
-			return compareNoCase( a.name, t ) == 0;
-		} );
+		var exact = arguments.apps.filter(
+			function( a ) {
+				return compareNoCase( a.name, t ) == 0;
+			}
+		);
 		if ( exact.len() == 1 )
 			return { app: exact[ 1 ] };
 		var part = arguments.apps.filter( function( a ) {
@@ -492,7 +829,12 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( !len( trim( arguments.app ) ) ) {
 			variables.proc.exec( detached( [ "waydroid", "show-full-ui" ] ), 20 );
-			return variables.out.say( "ok", { opened: "full-ui" }, false, [ "Android is on your screen." ] );
+			return variables.out.say(
+				"ok",
+				{ opened: "full-ui" },
+				false,
+				[ "Android is on your screen." ]
+			);
 		}
 		var l = appList();
 		if ( structKeyExists( l, "error" ) )
@@ -500,8 +842,24 @@ class extends="bxos.core.BaseModel" {
 		var got = resolveApp( l.apps, arguments.app );
 		if ( structKeyExists( got, "error" ) )
 			return variables.out.usage( got.error, false );
-		variables.proc.exec( detached( [ "waydroid", "app", "launch", got.app.package ] ), 20 );
-		return variables.out.say( "ok", { opened: got.app.package, name: got.app.name }, false, [ got.app.name & " is opening." ] );
+		variables.proc.exec(
+			detached( [
+				"waydroid",
+				"app",
+				"launch",
+				got.app.package
+			] ),
+			20
+		);
+		return variables.out.say(
+			"ok",
+			{
+				opened: got.app.package,
+				name: got.app.name
+			},
+			false,
+			[ got.app.name & " is opening." ]
+		);
 	}
 
 	/**
@@ -513,7 +871,11 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result: ok with data { file }, a plan, a usage result for a missing or wrong file, a precondition when Android is not running, or a failure.
 	 */
-	function install( file, yes, dry ) {
+	function install(
+		file,
+		yes,
+		dry
+	) {
 		var f = arguments.file;
 		if ( !len( f ) )
 			return variables.out.usage( "bxos android install FILE.apk [--yes]", false );
@@ -524,13 +886,37 @@ class extends="bxos.core.BaseModel" {
 		var l = appList();
 		if ( structKeyExists( l, "error" ) )
 			return variables.out.precondition( l.error, false );
-		var steps = [ "install " & f & " into Android (the app has to support x86_64: an arm-only .apk will not run)" ];
+		var steps = [
+			"install " & f & " into Android (the app has to support x86_64: an arm-only .apk will not run)"
+		];
 		if ( !arguments.yes || arguments.dry )
-			return variables.out.plan( "install " & getFileFromPath( f ), { file: f }, false, arguments.dry, steps );
-		var r = variables.proc.exec( [ "waydroid", "app", "install", f ], 600 );
+			return variables.out.plan(
+				"install " & getFileFromPath( f ),
+				{ file: f },
+				false,
+				arguments.dry,
+				steps
+			);
+		var r = variables.proc.exec(
+			[
+				"waydroid",
+				"app",
+				"install",
+				f
+			],
+			600
+		);
 		if ( r.exitCode != 0 )
-			return variables.out.failed( "waydroid app install failed: " & trim( r.output ?: "" ), false );
-		return variables.out.say( "ok", { file: f }, false, [ getFileFromPath( f ) & " is installed. It is in your applications menu too." ] );
+			return variables.out.failed(
+				"waydroid app install failed: " & trim( r.output ?: "" ),
+				false
+			);
+		return variables.out.say(
+			"ok",
+			{ file: f },
+			false,
+			[ getFileFromPath( f ) & " is installed. It is in your applications menu too." ]
+		);
 	}
 
 	// ---- Google Play ----
@@ -562,17 +948,53 @@ class extends="bxos.core.BaseModel" {
 		if ( isStruct( n ) )
 			return n;
 		if ( f.image != "GAPPS" )
-			return variables.out.precondition( "this is the " & imageLabel( f.image ) & " image: there is no Google Play, so there is nothing to register", false );
+			return variables.out.precondition(
+				"this is the " & imageLabel(
+					f.image
+				) & " image: there is no Google Play, so there is nothing to register",
+				false
+			);
 		if ( !f.running )
-			return variables.out.precondition( "Android is not running: bxos android start", false );
+			return variables.out.precondition(
+				"Android is not running: bxos android start",
+				false
+			);
 		var sql = "sqlite3 /data/data/*/*/gservices.db 'select value from main where name = ""android_id"";'";
-		var r = variables.proc.exec( [ "sudo", "waydroid", "shell", "--", "sh", "-c", sql ], 60 );
+		var r = variables.proc.exec(
+			[
+				"sudo",
+				"waydroid",
+				"shell",
+				"--",
+				"sh",
+				"-c",
+				sql
+			],
+			60
+		);
 		var id = androidIdFrom( r.output ?: "" );
 		if ( !len( id ) )
-			return variables.out.precondition( "no Android ID yet: open Google Play once (bxos android open), then run this again", false );
+			return variables.out.precondition(
+				"no Android ID yet: open Google Play once (bxos android open), then run this again",
+				false
+			);
 		if ( arguments.openPage )
 			variables.proc.exec( [ "xdg-open", variables.registerUrl ], 10 );
-		return variables.out.say( "ok", { android_id: id, url: variables.registerUrl }, false, [ "Android ID: " & id, "Register it on your Google account at " & variables.registerUrl & ( arguments.openPage ? " (opened)" : " (add --open to open it)" ), "Give Google a few minutes, then restart Android: bxos android stop, then bxos android start." ] );
+		return variables.out.say(
+			"ok",
+			{
+				android_id: id,
+				url: variables.registerUrl
+			},
+			false,
+			[
+				"Android ID: " & id,
+				"Register it on your Google account at " & variables.registerUrl & (
+					arguments.openPage ? " (opened)" : " (add --open to open it)"
+				),
+				"Give Google a few minutes, then restart Android: bxos android stop, then bxos android start."
+			]
+		);
 	}
 
 	// ---- remove ----
@@ -586,7 +1008,11 @@ class extends="bxos.core.BaseModel" {
 		var h = variables.env.home();
 		var all = [ waydroidDir() ];
 		if ( len( h ) )
-			for ( var p in [ h & "/.local/share/waydroid", h & "/waydroid", h & "/.waydroid" ] )
+			for ( var p in [
+				h & "/.local/share/waydroid",
+				h & "/waydroid",
+				h & "/.waydroid"
+			] )
 				all.append( p );
 		return all.filter( function( p ) {
 			return directoryExists( p );
@@ -602,36 +1028,86 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result: ok with data { removed, data } (removed is false when nothing was set up), a plan, or a failure naming the step.
 	 */
-	function remove( data, yes, dry ) {
+	function remove(
+		data,
+		yes,
+		dry
+	) {
 		var f = facts();
 		var steps = [];
 		if ( f.installed && f.running )
-			steps.append( { title: "stop the Android session", argv: [ "waydroid", "session", "stop" ] } );
+			steps.append(
+				{
+					title: "stop the Android session",
+					argv: [
+						"waydroid",
+						"session",
+						"stop"
+					]
+				}
+			);
 		if ( f.installed ) {
-			steps.append( { title: "stop and disable the waydroid-container service", argv: new bxos.util.Systemd( variables.proc ).disableArgv( [ "waydroid-container.service" ], false, true ) } );
-			steps.append( { title: "remove the waydroid package", argv: new bxos.util.Packages().native( variables.proc, f.distro ).removeArgv( [ "waydroid" ] ) } );
+			steps.append(
+				{
+					title: "stop and disable the waydroid-container service",
+					argv: new bxos.util.Systemd( variables.proc ).disableArgv(
+						[ "waydroid-container.service" ],
+						false,
+						true
+					)
+				}
+			);
+			steps.append(
+				{
+					title: "remove the waydroid package",
+					argv: new bxos.util.Packages().native( variables.proc, f.distro ).removeArgv( [ "waydroid" ] )
+				}
+			);
 		}
 		var paths = arguments.data ? dataPaths() : [];
 		if ( paths.len() ) {
-			var rm = [ "sudo", "rm", "-rf" ];
+			var rm = [
+				"sudo",
+				"rm",
+				"-rf"
+			];
 			for ( var p in paths )
 				rm.append( p );
-			steps.append( { title: "DELETE Android's images and everything in it (your apps and their data): " & paths.toList( ", " ), argv: rm } );
+			steps.append(
+				{
+					title: "DELETE Android's images and everything in it (your apps and their data): " & paths.toList(
+						", "
+					),
+					argv: rm
+				}
+			);
 		}
 		if ( !steps.len() )
-			return variables.out.say( "ok", { removed: false }, false, [ "Android is not set up; nothing to remove." ] );
+			return variables.out.say(
+				"ok",
+				{ removed: false },
+				false,
+				[ "Android is not set up; nothing to remove." ]
+			);
 		var lines = steps.map( function( s ) {
 			return s.title;
 		} );
 		if ( !arguments.data )
-			lines.append( "Android's images and data stay on disk (add --data to delete them too)." );
+			lines.append(
+				"Android's images and data stay on disk (add --data to delete them too)."
+			);
 		if ( !arguments.yes || arguments.dry )
 			return variables.out.plan(
 				"remove Android (Waydroid)",
 				{
-					steps: steps.map( function( s ) {
-						return { title: s.title, command: s.argv.toList( " " ) };
-					} )
+					steps: steps.map(
+						function( s ) {
+							return {
+								title: s.title,
+								command: s.argv.toList( " " )
+							};
+						}
+					)
 				},
 				false,
 				arguments.dry,
@@ -640,8 +1116,19 @@ class extends="bxos.core.BaseModel" {
 		for ( var s in steps ) {
 			var code = runLive( s.argv );
 			if ( code != 0 && s.argv[ 1 ] != "waydroid" )
-				return variables.out.failed( "'" & s.argv.toList( " " ) & "' failed (exit " & code & ")", false );
+				return variables.out.failed(
+					"'" & s.argv.toList( " " ) & "' failed (exit " & code & ")",
+					false
+				);
 		}
-		return variables.out.say( "ok", { removed: true, data: arguments.data }, false, [ "Android is removed." ] );
+		return variables.out.say(
+			"ok",
+			{
+				removed: true,
+				data: arguments.data
+			},
+			false,
+			[ "Android is removed." ]
+		);
 	}
 }

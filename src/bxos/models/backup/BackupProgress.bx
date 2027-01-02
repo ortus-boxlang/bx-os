@@ -31,18 +31,46 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return True when this call began it, and end() must follow. False when this program had begun it already, or another one is saving.
 	 */
-	function begin( what, place, isFirst = false ) {
+	function begin(
+		what,
+		place,
+		isFirst = false
+	) {
 		var me = ownProcess();
 		var about = read();
 		var isMine = ( about.owner ?: "" ) == me;
 		// of two saves that start together only one gets the lock, and only that one may touch the folder
 		if ( !isMine && !variables.lock.take() )
 			return false;
-		if ( !isMine && variables.proc.exec( [ "sh", "-c", "umask 077; rm -rf -- ""$1"" && mkdir -p ""$1"" && [ -O ""$1"" ]", "sh", variables.folder ], 10 ).exitCode != 0 ) {
+		if (
+			!isMine &&
+				variables.proc.exec(
+						[
+							"sh",
+							"-c",
+							"umask 077; rm -rf -- ""$1"" && mkdir -p ""$1"" && [ -O ""$1"" ]",
+							"sh",
+							variables.folder
+						],
+						10
+					).exitCode !=
+					0
+		) {
 			variables.lock.free();
 			return false;
 		}
-		fileWrite( variables.folder & "/about.json", jsonSerialize( { "owner": me, "what": arguments.what, "place": arguments.place, "first": arguments.isFirst, "started": isMine ? about.started : new bxos.util.Clock().nowEpoch() } ) );
+		fileWrite(
+			variables.folder & "/about.json",
+			jsonSerialize(
+				{
+					"owner": me,
+					"what": arguments.what,
+					"place": arguments.place,
+					"first": arguments.isFirst,
+					"started": isMine ? about.started : new bxos.util.Clock().nowEpoch()
+				}
+			)
+		);
 		return !isMine;
 	}
 
@@ -53,7 +81,15 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function end() {
 		if ( len( watched() ) )
-			variables.proc.exec( [ "rm", "-rf", "--", variables.folder ], 10 );
+			variables.proc.exec(
+				[
+					"rm",
+					"-rf",
+					"--",
+					variables.folder
+				],
+				10
+			);
 		variables.lock.free();
 	}
 
@@ -83,14 +119,45 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function report() {
 		var about = read();
-		var facts = { "running": false, "what": "", "place": "", "first": false, "phase": "", "percent": 0, "done": 0, "total": 0, "done_text": "", "total_text": "", "seconds_left": 0, "left_text": "", "started": 0 };
+		var facts = {
+			"running": false,
+			"what": "",
+			"place": "",
+			"first": false,
+			"phase": "",
+			"percent": 0,
+			"done": 0,
+			"total": 0,
+			"done_text": "",
+			"total_text": "",
+			"seconds_left": 0,
+			"left_text": "",
+			"started": 0
+		};
 		if ( !isRunning( about ) )
-			return say( "ok", facts, [ "No save is running." ] );
+			return say(
+				"ok",
+				facts,
+				[ "No save is running." ]
+			);
 		facts.running = true;
-		for ( var key in [ "what", "place", "first", "started" ] )
+		for ( var key in [
+			"what",
+			"place",
+			"first",
+			"started"
+		] )
 			facts[ key ] = about[ key ];
 		facts.phase = "preparing";
-		var run = variables.proc.exec( [ "tail", "-c", "20000", variables.folder & "/output" ], 5 );
+		var run = variables.proc.exec(
+			[
+				"tail",
+				"-c",
+				"20000",
+				variables.folder & "/output"
+			],
+			5
+		);
 		for ( var line in run.exitCode == 0 ? listToArray( run.output, char( 10 ) ) : [] ) {
 			if ( find( """message_type"":""summary""", line ) )
 				facts.phase = "finishing";
@@ -123,8 +190,14 @@ class extends="bxos.core.BaseModel" {
 		else if ( facts.phase == "finishing" )
 			words &= "almost done";
 		else
-			words &= facts.percent & "%, " & facts.done_text & " of " & facts.total_text & ( len( facts.left_text ) ? ", " & facts.left_text : "" );
-		return say( "ok", facts, [ words & "." ] );
+			words &= facts.percent & "%, " & facts.done_text & " of " & facts.total_text & (
+				len( facts.left_text ) ? ", " & facts.left_text : ""
+			);
+		return say(
+			"ok",
+			facts,
+			[ words & "." ]
+		);
 	}
 
 	/**
@@ -149,13 +222,30 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function stop() {
 		if ( !isRunning( read() ) )
-			return say( "ok", { "stopped": false }, [ "No save is running." ] );
+			return say(
+				"ok",
+				{ "stopped": false },
+				[ "No save is running." ]
+			);
 		fileWrite( variables.folder & "/stopped", "" );
 		var file = variables.folder & "/pid";
 		// restic gets the same signal as from Control and C, so it takes its lock away
 		if ( fileExists( file ) )
-			variables.proc.exec( [ "kill", "-INT", trim( fileRead( file ) ) ], 5 );
-		return say( "ok", { "stopped": true }, [ "The save is stopped. Your older backups are as they were, and the next save sends again only what is missing." ] );
+			variables.proc.exec(
+				[
+					"kill",
+					"-INT",
+					trim( fileRead( file ) )
+				],
+				5
+			);
+		return say(
+			"ok",
+			{ "stopped": true },
+			[
+				"The save is stopped. Your older backups are as they were, and the next save sends again only what is missing."
+			]
+		);
 	}
 
 	/**
@@ -167,15 +257,25 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function startInBackground( words ) {
 		if ( isRunning( read() ) )
-			return fail( "precondition", "another save is running (bxos backup progress)" );
+			return fail(
+				"precondition",
+				"another save is running (bxos backup progress)"
+			);
 		var argv = [ variables.proc.selfPath() ];
 		for ( var word in arguments.words )
 			argv.append( word );
 		argv.append( "--yes" );
 		var run = variables.proc.detach( argv );
 		if ( run.exitCode != 0 )
-			return fail( "failed", "could not start the save: " & variables.proc.why( run ) );
-		return say( "ok", { "started": true }, [ "The save has started. See: bxos backup progress" ] );
+			return fail(
+				"failed",
+				"could not start the save: " & variables.proc.why( run )
+			);
+		return say(
+			"ok",
+			{ "started": true },
+			[ "The save has started. See: bxos backup progress" ]
+		);
 	}
 
 	/**
@@ -196,7 +296,8 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it is. A process number that now belongs to another program does not count, because it started later.
 	 */
 	private function isRunning( about ) {
-		return len( arguments.about.owner ?: "" ) > 0 && identity( listFirst( arguments.about.owner, " " ) ) == arguments.about.owner;
+		return len( arguments.about.owner ?: "" ) > 0 &&
+			identity( listFirst( arguments.about.owner, " " ) ) == arguments.about.owner;
 	}
 
 	/**
@@ -219,6 +320,17 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function identity( process ) {
 		var script = "p=$1; [ ""$p"" = '$PPID' ] && p=$PPID; [ -r ""/proc/$p/stat"" ] && echo ""$p $(sed 's/.*) //' ""/proc/$p/stat"" | cut -d' ' -f20)""";
-		return trim( variables.proc.exec( [ "sh", "-c", script, "sh", arguments.process ], 5 ).output & "" );
+		return trim(
+			variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					script,
+					"sh",
+					arguments.process
+				],
+				5
+			).output & ""
+		);
 	}
 }
