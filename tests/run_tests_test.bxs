@@ -1,0 +1,65 @@
+// The test runner (scripts/run-tests.bxs): shards split the list with nothing lost or doubled, every test runs even after one
+// fails, $candidate is set, and bad options are refused. Run from src/: (cd src && matchbox ../tests/run_tests_test.bxs).
+// MATCHBOX names the binary that runs the script (default: matchbox).
+testkit = new lib.Check( "run tests" );
+script = getCanonicalPath( expandPath( "../scripts/run-tests.bxs" ) );
+matchbox = getSystemSetting( "MATCHBOX", "matchbox" );
+work = testkit.tmp();
+newline = char( 10 );
+
+/**
+ * Runs the test runner.
+ *
+ * @param flags The runner's arguments, an array.
+ *
+ * @return A struct { exitCode, output }.
+ */
+function runner( flags ) {
+	var argv = [ script ];
+	for ( var flag in arguments.flags )
+		argv.append( flag );
+	return systemExecute( matchbox, argv, 120, true );
+}
+
+// ---- the real list: 6 shards together hold every test once ----
+all = runner( [ "--print" ] ).output.listToArray( newline );
+testkit.check( "the list has tests", all.len() > 100 );
+testkit.check( "the list has no comment lines", !all.some( ( line ) => left( line, 1 ) == "##" ) );
+joined = [];
+for ( n = 1; n <= 6; n++ ) {
+	part = runner( [ "--print", "--shard=" & n & "/6" ] );
+	testkit.check( "shard " & n & "/6 exits 0", part.exitCode == 0 );
+	for ( line in part.output.listToArray( newline ) )
+		joined.append( line );
+}
+testkit.check( "6 shards hold as many tests as the list", joined.len() == all.len() );
+unique = {};
+for ( line in joined )
+	unique[ line ] = true;
+testkit.check( "no test is in two shards", unique.count() == all.len() );
+testkit.check( "every test of the list is in a shard", all.every( ( line ) => unique.keyExists( line ) ) );
+testkit.check( "shard 1/6 starts with the first test", runner( [ "--print", "--shard=1/6" ] ).output.listToArray( newline )[ 1 ] == all[ 1 ] );
+
+// ---- a small list ----
+list = work & "/list.txt";
+testkit.text( list, "## a comment" & newline & newline & "echo first $candidate" & newline & "exit 3" & newline & "echo third" & newline );
+ran = runner( [ "--list=" & list, "--candidate=/bin/true" ] );
+testkit.check( "a failed test: exit 1", ran.exitCode == 1 );
+testkit.check( "$candidate is the program under test", find( "first /bin/true", ran.output ) > 0 );
+testkit.check( "the tests after a failure still run", find( "third", ran.output ) > 0 );
+testkit.check( "the summary counts", find( "2 of 3 tests passed", ran.output ) > 0 );
+testkit.check( "the summary names the failed test", find( "FAILED (exit 3): exit 3", ran.output ) > 0 );
+testkit.text( list, "echo one" & newline & "echo two" & newline );
+testkit.check( "all passed: exit 0", runner( [ "--list=" & list, "--candidate=/bin/true" ] ).exitCode == 0 );
+second = runner( [ "--list=" & list, "--candidate=/bin/true", "--shard=2/2" ] );
+testkit.check( "shard 2/2 runs only the second test", find( "two", second.output ) > 0 && !find( "one", second.output ) );
+
+// ---- refused ----
+testkit.check( "no --candidate: exit 2", runner( [ "--list=" & list ] ).exitCode == 2 );
+testkit.check( "a missing program: exit 2", runner( [ "--list=" & list, "--candidate=" & work & "/none" ] ).exitCode == 2 );
+testkit.check( "shard 0/3: exit 2", runner( [ "--print", "--shard=0/3" ] ).exitCode == 2 );
+testkit.check( "shard 4/3: exit 2", runner( [ "--print", "--shard=4/3" ] ).exitCode == 2 );
+testkit.check( "shard text: exit 2", runner( [ "--print", "--shard=two" ] ).exitCode == 2 );
+testkit.check( "a missing list: exit 2", runner( [ "--print", "--list=" & work & "/none.txt" ] ).exitCode == 2 );
+
+testkit.done();

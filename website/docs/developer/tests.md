@@ -82,7 +82,7 @@ testkit.done();
 
 ## Every test is listed in CI
 
-`tests/dry-test.sh` fails when a `*-test.sh` or `*_test.bxs` file is not named in `.github/workflows/ci.yml`, so a new test needs one edit in `ci.yml`: a run line (shell tests use `bash tests/NAME-test.sh "$candidate"`, unit tests `(cd src && matchbox ../tests/NAME_test.bxs)`, listed in both `.bxs` lists). Shell syntax is checked by `scripts/check-shell-syntax.bxs`, which finds every tracked `*.sh`, `PKGBUILD`, `*.install` and shebang file with `git ls-files`: there is no list to add a script to.
+`tests/dry-test.sh` fails when a `*-test.sh` or `*_test.bxs` file is not named in `tests/native-tests.txt` or `.github/workflows/ci.yml`, so a new test needs one line in `tests/native-tests.txt` (shell tests `bash tests/NAME-test.sh "$candidate"`, unit tests `(cd src && matchbox ../tests/NAME_test.bxs)`; a unit test also goes in job 4b's list in `ci.yml`). CI job 4t splits the list into 6 shards that run at once (`scripts/run-tests.bxs --shard=N/6`), so a test must not depend on another one having run first. Run the whole list locally with `matchbox scripts/run-tests.bxs --candidate=dist/bxos`. Shell syntax is checked by `scripts/check-shell-syntax.bxs`, which finds every tracked `*.sh`, `PKGBUILD`, `*.install` and shebang file with `git ls-files`: there is no list to add a script to.
 
 ## Advanced
 

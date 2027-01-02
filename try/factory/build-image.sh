@@ -167,12 +167,12 @@ attach() {
 }
 mount_all() {
 	local o=compress=zstd,noatime
-	mount -o $o,subvol=@ "$P2" "$mnt"
+	mount -t btrfs -o $o,subvol=@ "$P2" "$mnt"
 	mkdir -p "$mnt"/{home,var/log,var/cache/pacman/pkg,.snapshots,boot}
-	mount -o $o,subvol=@home "$P2" "$mnt/home"
-	mount -o $o,subvol=@log "$P2" "$mnt/var/log"
-	mount -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
-	mount -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
+	mount -t btrfs -o $o,subvol=@home "$P2" "$mnt/home"
+	mount -t btrfs -o $o,subvol=@log "$P2" "$mnt/var/log"
+	mount -t btrfs -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
+	mount -t btrfs -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
 	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
 }
 # asahi_section CONF: Asahi Alarm's repository in a pacman.conf, before [core] as Asahi Alarm asks, so its kernel and boot packages win
@@ -198,7 +198,7 @@ host_setup() {
 	if [[ "${OFFLINE:-0}" == 1 ]]; then
 		# the offline install: the live ISO carries these tools, and there may be no network to fetch them
 		local t missing=()
-		for t in arch-chroot mkfs.btrfs mkfs.fat findmnt rsync; do command -v "$t" >/dev/null || missing+=("$t"); done
+		for t in arch-chroot mkfs.btrfs mkfs.fat wipefs findmnt rsync; do command -v "$t" >/dev/null || missing+=("$t"); done
 		[[ ${#missing[@]} -eq 0 ]] || { echo "offline: missing on this system: ${missing[*]}" >&2; exit 4; }
 		return 0
 	fi
@@ -242,10 +242,13 @@ make_target() {
 	if [[ "$TARGET" == disk ]]; then
 		attach
 		if [[ "$ESP_FORMAT" == 1 ]]; then
+			wipefs -q -a "$P1"
 			mkfs.vfat -F32 -n ESP "$P1" >/dev/null
 		else
 			[[ "$(blkid -s TYPE -o value "$P1")" == vfat ]] || { echo "base: ESP_DEV $P1 is kept (ESP_FORMAT=0) but is not FAT" >&2; return 1; }
 		fi
+		# an old file system signature left on the partition (ext4 keeps one past the end of a smaller btrfs) makes mount guess wrong
+		wipefs -q -a "$P2"
 		mkfs.btrfs -q -f -L bxos "$P2"
 		return
 	fi
@@ -263,7 +266,7 @@ make_target() {
 phase_base() {
 	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from $MIRROR"
 	make_target || return 1
-	mount "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
+	mount -t btrfs "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
 	mount_all
 	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
 	sed '/^NoExtract/d' /etc/pacman.conf > /tmp/pacman.conf
@@ -332,7 +335,7 @@ boot_snapshots() {
 		umount "$mnt/.snapshots"; rmdir "$mnt/.snapshots"
 		chroot_run snapper --no-dbus -c root create-config / || { echo "install: snapper create-config failed" >&2; return 1; }
 		btrfs -q subvolume delete "$mnt/.snapshots" && mkdir "$mnt/.snapshots"
-		mount -o compress=zstd,noatime,subvol=@snapshots "$P2" "$mnt/.snapshots"; chmod 750 "$mnt/.snapshots"
+		mount -t btrfs -o compress=zstd,noatime,subvol=@snapshots "$P2" "$mnt/.snapshots"; chmod 750 "$mnt/.snapshots"
 	fi
 	if chroot_run pacman -Si limine-snapper-sync >/dev/null 2>&1; then
 		pac_retry chroot_run pacman -S --noconfirm --needed limine-snapper-sync >/dev/null || { echo "install: limine-snapper-sync did not install" >&2; return 1; }
@@ -531,7 +534,7 @@ phase_copy() {
 	[[ -x "$from/usr/bin/env" ]] || { echo "copy: no live system at $from" >&2; return 1; }
 	[[ -s "$list" ]] || { echo "copy: no list of the live system's own files at $list" >&2; return 1; }
 	make_target || return 1
-	mount "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
+	mount -t btrfs "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
 	mount_all
 	# each listed path is anchored at the top of the copy; the account files stay (the factory and apply change them in place)
 	sed -e '/^$/d' -e 's#^/*#/#' "$list" > /tmp/bxos-live-only.txt
@@ -750,7 +753,7 @@ package_list() {
 # partition's first bytes up to that size copied to FILE. Asahi's installer writes FILE to a bigger partition; the first boot grows it.
 shrink_root() {
 	local file=$1 min size room=$(( ${MAC_ROOT_ROOM_MB:-1024} * 1048576 )) try
-	mount -o compress=zstd,noatime "$P2" "$mnt" || return 1
+	mount -t btrfs -o compress=zstd,noatime "$P2" "$mnt" || return 1
 	for try in 1 2 3 4; do
 		min=$(btrfs inspect-internal min-dev-size "$mnt" | awk '{print $1}') || min=""
 		[[ "$min" =~ ^[0-9]+$ ]] || { umount "$mnt"; echo "package: btrfs could not say its smallest size" >&2; return 1; }

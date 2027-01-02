@@ -167,4 +167,16 @@ fi
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp"; . "$root/try/factory/build-image.sh"; mac_boot) || fail 'mac_boot does nothing outside the Mac image'
 mkdir -p "$tmp/grubroot/var/lib/pacman/local/grub-2:2.16-3"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; . "$root/try/factory/build-image.sh"; mnt="$tmp/grubroot"; mac_boot) >/dev/null 2>&1 && fail 'mac_boot refuses GRUB'
+# make_target on a disk (TARGET=disk): old file system signatures are wiped before each mkfs, so mount cannot pick up an old ext4
+: > "$tmp/mkfs.log"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" TARGET=disk ESP_FORMAT=1; . "$root/try/factory/build-image.sh"; P1=/dev/vda1 P2=/dev/vda2
+	attach() { :; }; wipefs() { echo "wipefs $*" >> "$tmp/mkfs.log"; }; mkfs.vfat() { echo "mkfs.vfat $*" >> "$tmp/mkfs.log"; }; mkfs.btrfs() { echo "mkfs.btrfs $*" >> "$tmp/mkfs.log"; }
+	make_target) || fail 'make_target on a disk failed'
+[[ "$(cat "$tmp/mkfs.log")" == "$(printf 'wipefs -q -a /dev/vda1\nmkfs.vfat -F32 -n ESP /dev/vda1\nwipefs -q -a /dev/vda2\nmkfs.btrfs -q -f -L bxos /dev/vda2')" ]] || fail "make_target wipes before it formats: $(cat "$tmp/mkfs.log")"
+# a kept ESP (ESP_FORMAT=0) is not wiped
+: > "$tmp/mkfs.log"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" TARGET=disk ESP_FORMAT=0; . "$root/try/factory/build-image.sh"; P1=/dev/vda1 P2=/dev/vda2
+	attach() { :; }; blkid() { echo vfat; }; wipefs() { echo "wipefs $*" >> "$tmp/mkfs.log"; }; mkfs.btrfs() { echo "mkfs.btrfs $*" >> "$tmp/mkfs.log"; }
+	make_target) || fail 'make_target with a kept ESP failed'
+grep -q vda1 "$tmp/mkfs.log" && fail "a kept ESP is not wiped: $(cat "$tmp/mkfs.log")"
 echo 'factory target tests passed'

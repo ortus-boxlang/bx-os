@@ -16,7 +16,7 @@ When a job can be done in BoxLang, write it in BoxLang: a `.bxs` script or a `.b
 
 CI parses every tracked shell script with `bash -n` (`scripts/check-shell-syntax.bxs`). It finds them with `git ls-files` (`*.sh`, `PKGBUILD`, `*.install` and files with a `sh` or `bash` shebang), so a new script needs no registration.
 
-In this repository, `scripts/get-matchbox.sh DIR` fetches MatchBox. Run a script with `matchbox path/to/script.bxs`, and `.bxs` tests with `(cd src && matchbox ../tests/NAME.bxs)`. New `.bxs` tests go in both `.bxs` lists in `.github/workflows/ci.yml`.
+In this repository, `scripts/get-matchbox.sh DIR` fetches MatchBox. Run a script with `matchbox path/to/script.bxs`, and `.bxs` tests with `(cd src && matchbox ../tests/NAME.bxs)`. A new test goes in `tests/native-tests.txt`, which CI job 4t runs in 6 shards at once with `scripts/run-tests.bxs` (run it locally with `matchbox scripts/run-tests.bxs --candidate=dist/bxos`). A new `.bxs` test also goes in job 4b's list in `.github/workflows/ci.yml` (the aarch64 build).
 
 ## Every BoxLang function has DocBox docs
 
