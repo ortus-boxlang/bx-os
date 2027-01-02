@@ -11,7 +11,9 @@ stub bx-module 'echo "bx-module $*" >> "$LOG"
 [[ "$1" == install ]] || exit 0
 d="$BOXLANG_HOME/modules/bx-agents"; mkdir -p "$d"; : > "$d/ModuleConfig.bx"
 v="${2#bx-agents@}"; [[ "$v" == snapshot ]] && v=1.0.0-snapshot; printf "{\"version\":\"%s\"}" "$v" > "$d/box.json"'
+export FAKE_SETTINGS="$tmp/boxy-settings"
 stub bxAgents 'echo "bxAgents $* (in $PWD)" >> "$LOG"
+if [[ "$1" == settings ]]; then exec bash "$BXOS_TEST_LIB/fake-bxagents-settings.sh" "$@"; fi
 if [[ "$1" == new ]]; then mkdir -p "$2"; printf "name: %s\nmodel: openai-compatible/x\n" "$2" > "$2/Agent.yml"; echo "Created $2"; fi
 exit 0'
 stub boxlang-miniserver 'exit 0'
@@ -126,9 +128,21 @@ for off in --no-start --start=false; do
 done
 : > "$LOG"; run ai agents setup --yes --no-start >/dev/null
 ! grep -q 'systemctl --user .*start.*bxos-agent-boxy' "$LOG" || fail "--no-start started Boxy: $(cat "$LOG")"
-for f in Agent.bx instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
+for f in Agent.yml instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
 run ai agents --json | jq -e '.data.default == "Boxy" and ([.data.agents[] | select(.name == "Boxy")] | length) == 1' >/dev/null || fail 'Boxy is the default agent'
-[[ "$(code ai agents setup --yes)" == 4 ]] || fail 'a second Boxy'
+# a second setup: nothing to do, then a changed file is refreshed and what was there is kept
+run ai agents setup --yes --no-start | grep -q 'up to date' || fail 'setup again: up to date'
+echo '# mine' >> "$H/Agents/Boxy/instructions.md"; rm "$H/Agents/Boxy/gateways/chat.bx"
+out="$(run ai agents setup || true)"; [[ "$out" == *"Update gateways/chat.bx, instructions.md"* && "$out" == *"Add --yes"* ]] || fail "the update plan: $out"
+grep -q '^# mine' "$H/Agents/Boxy/instructions.md" || fail 'the update plan changed a file'
+run ai agents setup --yes --no-start >/dev/null
+for f in instructions.md gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "refresh: $f is the template's"; done
+grep -q '^# mine' "$H"/Agents/Boxy/backups/*/instructions.md || fail 'the changed file was backed up'
+# a Boxy from before it was YAML is not touched
+mv "$H/Agents/Boxy/Agent.yml" "$tmp/Agent.yml"; : > "$H/Agents/Boxy/Agent.bx"
+out="$(run ai agents setup --yes 2>&1 || true)"; [[ "$out" == *"old Agent.bx project"* && "$out" == *"Remove that folder"* ]] || fail "an old Boxy: $out"
+[[ "$(code ai agents setup --yes)" == 4 && "$(code boxy model cloud openrouter --yes)" == 4 ]] || fail 'an old Boxy is a precondition'
+rm "$H/Agents/Boxy/Agent.bx"; mv "$tmp/Agent.yml" "$H/Agents/Boxy/Agent.yml"
 
 # chat: the default agent, connected to its server when it runs
 : > "$LOG"; run ai agents stop Boxy >/dev/null; run ai agents chat >/dev/null || true
@@ -160,23 +174,25 @@ run ai agents skills approve --all >/dev/null; run ai agents skills --json | jq 
 run ai agents skills Boxy remove morning-check --yes >/dev/null; [[ ! -e "$sk" ]] || fail 'remove deletes it'
 [[ "$(code ai agents skills Boxy show nope)" == 4 ]] || fail 'an unknown skill'
 # ---- Boxy's model: local or a cloud provider ----
-agentbx="$H/Agents/Boxy/Agent.bx"; run ai agents start Boxy >/dev/null
+run ai agents start Boxy >/dev/null; run ai agents profile >/dev/null
+has() { grep -qxF "$(printf '%s\t%s' "$1" "$2")" "$FAKE_SETTINGS"; }
 run boxy model --json | jq -e '.data.mode == "local" and .data.boxy_made and .data.agent_profile == "bxos"' >/dev/null || fail 'model status starts local'
 [[ "$(code boxy model cloud nope --yes)" == 4 ]] || fail 'an unknown provider'
 [[ "$(code boxy model cloud custom --yes)" == 2 ]] || fail 'custom needs --model and --url'
-[[ "$(code boxy model cloud openrouter)" == 2 ]] || fail 'a change without --yes is a plan'
-grep -q 'profile : "bxos"' "$agentbx" || fail 'the plan left Agent.bx alone'
-[[ ! -e "$H/.config/bxos/boxy-model.json" ]] || fail 'the plan saved the choice'
+: > "$LOG"; [[ "$(code boxy model cloud openrouter)" == 2 ]] || fail 'a change without --yes is a plan'
 run boxy model cloud openrouter --dry-run --json | jq -e '.dry_run and .data.profile == "boxy-cloud" and .data.model == "anthropic/claude-sonnet-5.5"' >/dev/null || fail 'dry run'
-: > "$LOG"; run boxy model cloud openrouter --yes >/dev/null
-grep -q 'profile : "boxy-cloud"' "$agentbx" || fail "Agent.bx points at boxy-cloud: $(grep profile "$agentbx")"
-grep -q '^  boxy-cloud:$' "$yml" && grep -q 'provider: openrouter' "$yml" && grep -q 'apiKeyEnv: OPENROUTER_API_KEY' "$yml" && grep -q '^  bxos:$' "$yml" || fail "the cloud profile sits beside the local one: $(cat "$yml")"
+! grep -qE 'settings (set|unset)' "$LOG" || fail "the plan wrote settings: $(cat "$LOG")"
+run boxy model cloud openrouter --yes >/dev/null
+has profile boxy-cloud && has profiles.boxy-cloud.provider openrouter && has profiles.boxy-cloud.apiKeyEnv OPENROUTER_API_KEY || fail "the cloud profile in Boxy's settings: $(cat "$FAKE_SETTINGS")"
+! grep -q boxy-cloud "$yml" && grep -q '^  bxos:$' "$yml" || fail "the file of every agent holds only the local profile: $(cat "$yml")"
+grep -q -- '--agent=Boxy' "$LOG" || fail 'settings are written for Boxy'
 grep -q 'systemctl --user disable --now bxos-agent-boxy.service' "$LOG" && grep -q 'systemctl --user enable --now bxos-agent-boxy.service' "$LOG" || fail "a running Boxy was restarted: $(grep -n systemctl "$LOG" | tail -5)"
 grep -q "secrets run OPENROUTER_API_KEY -- " "$H/.config/systemd/user/bxos-agent-boxy.service" || fail 'the unit gives Boxy its key only'
 run boxy model --json | jq -e '.data.mode == "cloud" and .data.provider == "openrouter" and .data.key == "OPENROUTER_API_KEY" and (.data.key_stored | not)' >/dev/null || fail 'cloud status'
 run boxy model cloud custom --model=m1 --url=http://10.0.0.5:8000/v1 --yes >/dev/null
-grep -q 'baseURL: "http://10.0.0.5:8000/v1"' "$yml" && ! grep -q apiKeyEnv "$yml" || fail 'custom server: base URL, no key'
+has profiles.boxy-cloud.options.baseURL http://10.0.0.5:8000/v1 && ! grep -q apiKeyEnv "$FAKE_SETTINGS" || fail "custom server: base URL, no key: $(cat "$FAKE_SETTINGS")"
+run boxy model --json | jq -e '.data.provider == "custom" and .data.model == "m1"' >/dev/null || fail 'custom status'
 run boxy model local --yes >/dev/null
-grep -q 'profile : "bxos"' "$agentbx" && ! grep -q boxy-cloud "$yml" && grep -q '^  bxos:$' "$yml" || fail 'back to local'
+! grep -q . "$FAKE_SETTINGS" || fail "back to local: $(cat "$FAKE_SETTINGS")"
 ! grep -q "secrets run" "$H/.config/systemd/user/bxos-agent-boxy.service" || fail 'the unit drops the key wrapper'
 echo "ai-agents-test: ok"

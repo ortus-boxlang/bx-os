@@ -1,14 +1,14 @@
 /**
  * Which model Boxy, the desktop assistant, answers with: the local model BxOS runs, or a cloud provider.
  *
- * `bxos boxy model [status]`, `bxos boxy model local` and `bxos boxy model cloud PROVIDER [--model=ID]`. The choice is kept in
- * ~/.config/bxos/boxy-model.json ({ mode, provider, model, url }); it adds a `boxy-cloud` profile to BxOS's block of the bx-agents
- * user file (AiAgentProfile writes it), points `profile :` in the Boxy project's Agent.bx at `bxos` or `boxy-cloud`, and makes Boxy's
- * service start through `bxos secrets run KEY -- ...` so the provider's API key reaches only that process (AiAgentHub.unitText).
- * The key itself is never written to a file here: store it with `bxos secrets set NAME`.
+ * `bxos boxy model [status]`, `bxos boxy model local` and `bxos boxy model cloud PROVIDER [--model=ID]`. Boxy is a bx-agents project
+ * with an Agent.yml that BxOS ships, and the person's choice lives in ~/.bxagents/Boxy/Agent.yml: a `profile` and the `boxy-cloud`
+ * profile. This class reads and writes it only through `bxAgents settings` (BxAgentsClient). Boxy's service starts through
+ * `bxos secrets run KEY -- ...` so the provider's API key reaches only that process (AiAgentHub.unitText).
+ * The key itself is never written to a file or a command line here: store it with `bxos secrets set NAME`.
  * Providers are the ones BxOS knows keys for (AiProviders). Four have a bx-ai provider of their own; the rest speak the OpenAI
  * protocol at a base URL (checked against models.dev on 2026-12-06).
- * Exit: 0 ok, 2 usage or a plan without --yes, 4 precondition (no Boxy, unknown provider), 6 a write failed.
+ * Exit: 0 ok, 2 usage or a plan without --yes, 4 precondition (no Boxy, an old Agent.bx Boxy, unknown provider), 6 a write failed.
  */
 class extends="bxos.core.BaseModel" {
 
@@ -16,8 +16,8 @@ class extends="bxos.core.BaseModel" {
 	 * Builds the command.
 	 *
 	 * @param runner The command runner, or "" for the real one.
-	 * @param hub The AiAgentHub that finds Boxy, writes the profile and restarts it; given by the command, so the Hub and the profile
-	 *        (which only read the saved choice here) do not form a class cycle with this one.
+	 * @param hub The AiAgentHub that finds Boxy, writes the local profile and restarts it. It is given, never made here: the Hub uses
+	 *        this class, and a class cycle does not compile. "" when only the providers are wanted (state() then reads nothing).
 	 *
 	 * @return This object.
 	 */
@@ -25,9 +25,7 @@ class extends="bxos.core.BaseModel" {
 		variables.hub = arguments.hub;
 		variables.cli = new bxos.util.Cli( new bxos.util.Version().current() );
 		variables.runner = arguments.runner;
-		variables.env = new bxos.util.Env();
 		variables.out = outcome();
-		variables.store = new bxos.util.JsonStore();
 		return this;
 	}
 
@@ -153,154 +151,129 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The file that remembers the choice.
+	 * The folder of the Boxy project, when Boxy has been made.
 	 *
-	 * @return The path of boxy-model.json.
+	 * @return The path, or "".
 	 */
-	function stateFile() {
-		return variables.env.config( "boxy-model.json" );
+	string function projectFolder() {
+		if ( isSimpleValue( variables.hub ) )
+			return "";
+		var finder = variables.hub;
+		var have = finder.byName( finder.projects( finder.load() ), "Boxy" );
+		return structIsEmpty( have ) ? "" : have.path;
 	}
 
 	/**
-	 * Reads the saved choice.
+	 * The client for `bxAgents settings` on the Boxy project.
 	 *
-	 * @return { mode: "local"|"cloud", provider, model, url }; local when nothing was saved.
+	 * @param folder The folder of the Boxy project.
+	 *
+	 * @return A bxos.models.boxy.BxAgentsClient.
 	 */
-	function state() {
-		return variables.store.read(
-			stateFile(),
-			{
-				mode: "local",
-				provider: "",
-				model: "",
-				url: ""
-			}
+	function client( required string folder ) {
+		return new bxos.models.boxy.BxAgentsClient(
+			variables.runner,
+			variables.hub.launcher(),
+			arguments.folder
 		);
 	}
 
 	/**
-	 * The profile Boxy uses for its current choice.
+	 * Reads the choice from Boxy's settings (`bxAgents settings list`).
 	 *
-	 * @return "boxy-cloud" for a cloud model, else "bxos" (the local model).
+	 * @param folder The folder of the Boxy project, or "" to look it up.
+	 *
+	 * @return { mode, provider, model, url, profile, key, hasLocalProfile, values, error }: mode is "local", "cloud" or "own" (a
+	 *         profile of the person's), provider, model and url are the cloud choice ("" unless cloud), key is the API key variable
+	 *         of the profile in use ("" when it is not one BxOS knows), values the flat settings and error says why they could not be
+	 *         read ("" when they were, and mode is "local" when Boxy is not made).
 	 */
-	function profileName() {
-		return state().mode == "cloud" ? "boxy-cloud" : "bxos";
+	struct function state( string folder = "" ) {
+		var result = {
+			mode: "local",
+			provider: "",
+			model: "",
+			url: "",
+			profile: "",
+			key: "",
+			hasLocalProfile: false,
+			values: {},
+			error: ""
+		};
+		var path = len( arguments.folder ) ? arguments.folder : projectFolder();
+		if ( !len( path ) )
+			return result;
+		var found = client( path ).call( [ "settings", "list" ] );
+		if ( !found.ok ) {
+			result.error = found.error;
+			return result;
+		}
+		var values = isStruct( found.data.values ?: "" ) ? found.data.values : {};
+		result.values = values;
+		result.profile = setting( values, "profile" );
+		result.hasLocalProfile = len( setting( values, "profiles.bxos.model" ) ) > 0;
+		var keyName = len( result.profile )
+			? setting(
+				values,
+				"profiles." & result.profile & ".apiKeyEnv"
+			)
+			: "";
+		if (
+			len( keyName ) &&
+				providers().some( function( x ) {
+					return x.env == keyName;
+				} )
+		)
+			result.key = keyName;
+		if ( result.profile != "boxy-cloud" ) {
+			result.mode = len( result.profile ) && result.profile != "bxos" ? "own" : "local";
+			return result;
+		}
+		var bxai = setting( values, "profiles.boxy-cloud.provider" );
+		result.mode = "cloud";
+		result.provider = bxai == "openai-compatible" ? "custom" : bxai;
+		for ( var p in providers() )
+			if ( len( p.env ) && p.env == result.key )
+				result.provider = p.id;
+		result.model = setting( values, "profiles.boxy-cloud.model" );
+		result.url = setting( values, "profiles.boxy-cloud.options.baseURL" );
+		return result;
+	}
+
+	/**
+	 * One value of the flat settings, as text.
+	 *
+	 * @param values The flat values of `settings list`.
+	 * @param key The dotted key.
+	 *
+	 * @return The value, or "" when it is not set.
+	 */
+	private string function setting( required struct values, required string key ) {
+		return structKeyExists( arguments.values, arguments.key )
+			? toString( arguments.values[ arguments.key ] )
+			: "";
 	}
 
 	/**
 	 * The API key names Boxy's service needs in its environment.
 	 *
-	 * @return An array: the provider's key name for a cloud model, else empty.
+	 * @return An array: the key name of the profile in use when BxOS knows that key, else empty.
 	 */
 	function keyEnvs() {
-		var s = state();
-		if ( s.mode != "cloud" )
-			return [];
-		var p = provider( s.provider );
-		return !structIsEmpty( p ) && len( p.env ) ? [ p.env ] : [];
-	}
-
-	/**
-	 * The YAML lines of the `boxy-cloud` profile for the saved choice.
-	 *
-	 * @return An array of lines (two-space indented under `profiles:`), empty when Boxy is on its local model.
-	 */
-	function profileLines() {
-		var s = state();
-		if ( s.mode != "cloud" )
-			return [];
-		var p = provider( s.provider );
-		if ( structIsEmpty( p ) )
-			return [];
-		var url = len( s.url ) ? s.url : p.url;
-		var l = [
-			"  boxy-cloud:",
-			"    description: Boxy cloud model (" & p.name & ")",
-			"    provider: " & p.bxai,
-			"    model: " & s.model
-		];
-		if ( len( p.env ) )
-			l.append( "    apiKeyEnv: " & p.env );
-		if ( len( url ) ) {
-			l.append( "    options:" );
-			l.append( "      baseURL: """ & url & """" );
-		}
-		return l;
-	}
-
-	/**
-	 * Boxy's Agent.bx, when Boxy has been made.
-	 *
-	 * @return The path, or "".
-	 */
-	function agentFile() {
-		if ( isSimpleValue( variables.hub ) )
-			return "";
-		var st = variables.hub.load();
-		var have = variables.hub.byName( variables.hub.projects( st ), "Boxy" );
-		return structIsEmpty( have ) ? "" : have.path & "/Agent.bx";
-	}
-
-	/**
-	 * Says which profile an Agent.bx text names.
-	 *
-	 * @param text The text of Boxy's Agent.bx.
-	 *
-	 * @return The profile name from `profile : "NAME"`, or "".
-	 */
-	function profileIn( text ) {
-		var m = reFind(
-			"profile\s*:\s*""([^""]*)""",
-			arguments.text,
-			1,
-			true
-		);
-		return m.pos[ 1 ]
-			? mid(
-				arguments.text,
-				m.pos[ 2 ],
-				m.len[ 2 ]
-			)
-			: "";
-	}
-
-	/**
-	 * Points an Agent.bx text at a profile.
-	 *
-	 * @param text The text of Boxy's Agent.bx.
-	 * @param name The profile name to use.
-	 *
-	 * @return The text with `profile : "NAME"` changed, or "" when the file has no such line (the person changed it).
-	 */
-	function withProfile( text, name ) {
-		var m = reFind(
-			"profile\s*:\s*""([^""]*)""",
-			arguments.text,
-			1,
-			true
-		);
-		if ( !m.pos[ 1 ] )
-			return "";
-		// by position: the replacement text must not be read for back references
-		return left( arguments.text, m.pos[ 2 ] - 1 ) & arguments.name & mid(
-			arguments.text,
-			m.pos[ 2 ] + m.len[ 2 ],
-			len( arguments.text )
-		);
+		var keyName = state().key;
+		return len( keyName ) ? [ keyName ] : [];
 	}
 
 	/**
 	 * Prints where Boxy's model stands.
 	 *
-	 *
 	 * @return The exit code.
 	 */
 	function status() {
-		var s = state();
-		var f = agentFile();
-		var inFile = len( f ) && fileExists( f ) ? profileIn( fileRead( f ) ) : "";
+		var folder = projectFolder();
+		var s = state( folder );
 		var p = provider( s.provider );
-		var keyName = structIsEmpty( p ) ? "" : p.env;
+		var keyName = s.key;
 		var stored = len( keyName ) &&
 			len(
 					new bxos.models.secrets.Secrets( variables.runner ).fetch( keyName )
@@ -312,26 +285,28 @@ class extends="bxos.core.BaseModel" {
 			model: s.model,
 			key: keyName,
 			key_stored: stored,
-			boxy_made: len( f ) > 0,
-			agent_profile: inFile
+			boxy_made: len( folder ) > 0,
+			agent_profile: s.profile
 		};
 		var lines = [
 			s.mode == "cloud"
 				? "Boxy uses " & ( structIsEmpty( p ) ? s.provider : p.name ) & ", model " & s.model
-				: "Boxy uses the local model (the bxos profile)"
+				: (
+					s.mode == "own"
+						? "Boxy uses your profile " & s.profile
+						: "Boxy uses the local model (the bxos profile)"
+				)
 		];
 		if ( len( keyName ) )
 			lines.append(
 				keyName & ( stored ? " is stored" : " is not stored yet: bxos secrets set " & keyName )
 			);
-		if ( !len( f ) )
+		if ( !len( folder ) )
 			lines.append(
 				"Boxy is not made yet: bxos ai agents setup --yes"
 			);
-		else if ( len( inFile ) && inFile != profileName() )
-			lines.append(
-				"Boxy's Agent.bx names the profile " & inFile & " (this choice needs " & profileName() & "); run the command again to fix it"
-			);
+		else if ( len( s.error ) )
+			lines.append( "Boxy's settings could not be read: " & s.error );
 		return variables.out.say(
 			"ok",
 			data,
@@ -397,27 +372,23 @@ class extends="bxos.core.BaseModel" {
 				url: p.id == "custom" ? url : ( len( arguments.opts.url ?: "" ) ? url : "" )
 			};
 		}
-		var f = agentFile();
-		if ( !len( f ) )
+		var folder = projectFolder();
+		if ( !len( folder ) )
 			return variables.out.precondition(
 				"Boxy is not made yet: bxos ai agents setup --yes",
 				false
 			);
-		if ( !fileExists( f ) )
-			return variables.out.precondition( f & " is missing", false );
+		if ( variables.hub.isOldBoxy( folder ) )
+			return variables.out.precondition( variables.hub.oldBoxyMessage( folder ), false );
 		var want = next.mode == "cloud" ? "boxy-cloud" : "bxos";
-		var text = withProfile( fileRead( f ), want );
-		if ( !len( text ) )
-			return variables.out.precondition(
-				f & " has no `profile : ""..."" ` line to change; point it at " & want & " by hand",
-				false
-			);
 		var prov = provider( next.provider );
 		var plan = [
-			"Boxy's Agent.bx uses the profile " & want & (
+			"Boxy uses the profile " & want & (
 				next.mode == "cloud" ? " (" & prov.name & ", " & next.model & ")" : " (the local model)"
 			),
-			"Add or remove the boxy-cloud profile in " & variables.hub.userConfig(),
+			(
+				next.mode == "cloud" ? "Write" : "Remove"
+			) & " your profile and boxy-cloud settings in ~/.bxagents/Boxy/Agent.yml",
 			"Restart Boxy if it is running"
 		];
 		if ( next.mode == "cloud" && len( prov.env ) )
@@ -438,27 +409,31 @@ class extends="bxos.core.BaseModel" {
 				arguments.dry,
 				plan
 			);
-		var saved = variables.store.write(
-			"boxy model",
-			stateFile(),
-			next
-		);
-		if ( saved != 0 )
-			return variables.out.failed( "could not write " & stateFile(), false );
-		var res = variables.hub.writeProfile();
-		var notes = [];
-		// the cloud profile is written even with no local model; only a failed write is an error
-		if ( !res.ok && len( res.note ?: "" ) && next.mode == "cloud" && find( "could not write", res.note ) )
-			return variables.out.failed( res.note, false );
-		if (
-			new bxos.models.config.ConfigService().writeText(
-					"Boxy agent",
-					f,
-					text
-				) !=
-				0
-		)
-			return variables.out.failed( "could not write " & f, false );
+		var before = state( folder );
+		if ( len( before.error ) )
+			return variables.out.failed( before.error, false );
+		// the shipped `profile: bxos` needs that profile: write it when a local model is there
+		if ( !before.hasLocalProfile && variables.hub.writeProfile().ok )
+			before.hasLocalProfile = true;
+		var written = next.mode == "cloud"
+			? writeCloud(
+				folder,
+				next,
+				before
+			)
+			: client( folder ).call(
+				[
+					"settings",
+					"unset",
+					"profile",
+					"profiles.boxy-cloud"
+				]
+			);
+		if ( !written.ok )
+			return variables.out.failed(
+				written.error & ( len( written.hint ) ? " (" & written.hint & ")" : "" ),
+				false
+			);
 		var restarted = variables.hub.restartIfRunning( "Boxy" );
 		data.restarted = restarted;
 		var lines = [
@@ -470,14 +445,83 @@ class extends="bxos.core.BaseModel" {
 			lines.append(
 				"Make sure the key is stored: bxos secrets set " & prov.env
 			);
-		for ( var n in notes )
-			lines.append( n );
 		return variables.out.say(
 			"ok",
 			data,
 			false,
 			lines
 		);
+	}
+
+	/**
+	 * Writes the `boxy-cloud` profile of a cloud choice and points `profile` at it, one `bxAgents settings` call per setting.
+	 *
+	 * bx-agents refuses a write that leaves `profile` naming a profile that is not there, so with no local `bxos` profile the shipped
+	 * `profile: bxos` is first removed (`profile: ~`) until boxy-cloud exists.
+	 *
+	 * @param folder The folder of the Boxy project.
+	 * @param next The choice: { mode, provider, model, url }.
+	 * @param before The state() before the change.
+	 *
+	 * @return The result of the first call that failed, or of the last call (see BxAgentsClient.call()).
+	 */
+	private struct function writeCloud(
+		required string folder,
+		required struct next,
+		required struct before
+	) {
+		var bxagents = client( arguments.folder );
+		var p = provider( arguments.next.provider );
+		var url = len( arguments.next.url ) ? arguments.next.url : p.url;
+		// values are YAML as they follow the colon; free text is quoted
+		var rows = [];
+		if ( !arguments.before.hasLocalProfile )
+			rows.append( [ "profile", "~" ] );
+		rows.append(
+			[ "profiles.boxy-cloud.description", jsonSerialize( "Boxy cloud model (" & p.name & ")" ) ]
+		);
+		rows.append( [ "profiles.boxy-cloud.provider", p.bxai ] );
+		rows.append(
+			[ "profiles.boxy-cloud.model", jsonSerialize( arguments.next.model ) ]
+		);
+		if ( len( p.env ) )
+			rows.append( [ "profiles.boxy-cloud.apiKeyEnv", p.env ] );
+		if ( len( url ) )
+			rows.append(
+				[ "profiles.boxy-cloud.options.baseURL", jsonSerialize( url ) ]
+			);
+		rows.append( [ "profile", "boxy-cloud" ] );
+		// left over from the provider before
+		var drop = [ "settings", "unset" ];
+		for ( var key in [ "apiKeyEnv", "options.baseURL" ] )
+			if (
+				structKeyExists(
+						arguments.before.values,
+						"profiles.boxy-cloud." & key
+					) &&
+					!len( key == "apiKeyEnv" ? p.env : url )
+			)
+				drop.append( "profiles.boxy-cloud." & key );
+		var result = {
+			ok: true,
+			error: "",
+			hint: ""
+		};
+		if ( drop.len() > 2 )
+			result = bxagents.call( drop );
+		for ( var row in rows ) {
+			if ( !result.ok )
+				return result;
+			result = bxagents.call(
+				[
+					"settings",
+					"set",
+					row[ 1 ],
+					"--value=" & row[ 2 ]
+				]
+			);
+		}
+		return result;
 	}
 
 	/**

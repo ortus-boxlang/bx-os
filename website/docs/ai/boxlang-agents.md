@@ -68,7 +68,9 @@ bxos ai agents                             # your agents: running or not, the ad
 
 `new` runs `bxAgents new` in your projects folder, so every question and flag is bx-agents' own. You can make one anywhere else with `bxAgents new` and tell BxOS about it: `bxos ai agents add ~/work/shop-support`.
 
-Boxy is your project in `~/Agents/Boxy`: change its instructions (`instructions.md`), its tools (`tools/BxOS.bx`) or its model (`Agent.bx`), and `bxos ai agents start Boxy` rebuilds it.
+Boxy is your project in `~/Agents/Boxy`: change its instructions (`instructions.md`) or its tools (`tools/BxOS.bx`), and `bxos ai agents start Boxy` rebuilds it. Its settings are in `Agent.yml`, which BxOS ships: run `bxos ai agents setup --yes` to bring the shipped files up to date (a copy of each file you changed is kept in `~/Agents/Boxy/backups/`).
+
+Your own choices, such as the model, go in `~/.bxagents/Boxy/Agent.yml`, which wins over the shipped file. Change them with `bxos boxy model`, `bxos boxy settings` or `bxAgents settings`, and go back to the shipped values with `bxos boxy settings advanced reset --yes`. If your Boxy still has an `Agent.bx` from an older BxOS, remove `~/Agents/Boxy` and run setup again.
 
 ## Run agents in the background
 
