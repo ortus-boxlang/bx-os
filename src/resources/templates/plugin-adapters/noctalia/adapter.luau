@@ -526,7 +526,7 @@ local function connect(options)
 			return -- the answer to the user's own click is on its way and is newer than this one
 		end
 		if message.type == "error" then
-			options.show(tree, kit.str(message.data.message))
+			options.show(tree, kit.str(message.data.message), message.data.code == "stopped")
 		else
 			tree = message.data.content
 			noteFields(tree)
@@ -562,7 +562,14 @@ function M.widget(options)
 		isOpen = function()
 			return true
 		end,
-		show = function(tree, problem)
+		show = function(tree, problem, isStopped)
+			if isStopped then
+				-- the user stopped it: it keeps its place on the bar, without colour
+				local last = tree ~= nil and draw(tree, context, "0") or ui.glyph({ name = "puzzle", size = 16, color = "on_surface_variant" })
+				barWidget.render(ui.row({ align = "center", opacity = 0.4 }, { last }))
+				barWidget.setTooltip(options.title .. ": " .. problem)
+				return
+			end
 			if problem ~= nil then
 				barWidget.render(ui.glyph({ name = "alert-triangle", size = 16, color = "error" }))
 				barWidget.setTooltip(options.title .. ": " .. problem)

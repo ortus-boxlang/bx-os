@@ -293,6 +293,47 @@ testkit.check(
 			0
 );
 
+// ---- the limits of plugins (facts.pluginLimits; a missing fact counts as already there)
+groups = getTempDirectory() & "/bxos-groups-" & createUUID();
+user = groups & "/user.slice/user-1000.slice/user@1000.service";
+directoryCreate(
+	user,
+	true,
+	true
+);
+limits = new bxos.models.plugins.PluginLimits( groups, groups & "/etc" );
+fileWrite(
+	user & "/cgroup.controllers",
+	"pids" & char( 10 )
+);
+isOpenSuse = limits.isAllowed( "1000" );
+fileWrite(
+	user & "/cgroup.controllers",
+	"cpu memory pids" & char( 10 )
+);
+testkit.check(
+	"plugin limits: read from what systemd gave the user; nothing is known without it",
+	!isOpenSuse && limits.isAllowed( "1000" ) && limits.isAllowed( "1001" ) && !limits.isWritten()
+);
+directoryDelete( groups, true );
+limitSteps = [ false, true ].map(
+	( ready ) => plan
+		.hyprland( facts( { pluginLimits: ready } ), {} )
+		.steps
+		.filter( ( one ) => one.id == "plugin-limits" )
+);
+testkit.check(
+	"hyprland: one file where the system does not allow limits, none elsewhere",
+	limitSteps[ 1 ].len() == 1 && limitSteps[ 2 ].len() == 0 &&
+			find(
+					"Delegate=cpu memory pids",
+					limitSteps[ 1 ][ 1 ].writeFirst.content
+				) >
+				0 &&
+		limitSteps[ 1 ][ 1 ].commands[ 1 ].toList( " " ) ==
+			"sudo install -Dm644 /tmp/hk/plugin-limits /etc/systemd/system/user@.service.d/bxos.conf"
+);
+
 // ---- the Bluetooth resume hook (facts.bluetoothResume; a missing fact counts as already there)
 have2 = {};
 for ( n in plan.hyprlandPackages() )

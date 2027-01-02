@@ -1,0 +1,750 @@
+/**
+ * One plugin as BxOS sees it: starts and stops its sandbox, knows its views, settings, permissions and timed tasks, and carries clicks and events
+ * to it. It never runs the plugin's code itself.
+ *
+ *   plugin = pluginManager.get( "weather" );
+ *   plugin.status();                            // running, stopped, failed or off
+ *   plugin.deny( "read:~/Pictures" );
+ *   plugin.restart();
+ */
+class {
+
+	/**
+	 * Creates it. Nothing starts until start().
+	 *
+	 * @param entry name, folder, developed, fingerprint and allowed (the permissions the user gave), from plugins.json.
+	 * @param manager The PluginManager.
+	 * @param services bus, channels, program, adapter, sandbox, compiler and paths.
+	 *
+	 * @return The plugin.
+	 */
+	function init( entry, manager, services ) {
+		variables.name = arguments.entry.name;
+		variables.folder = arguments.entry.folder ?: "";
+		variables.isDeveloped = arguments.entry.developed ?: false;
+		variables.fingerprint = arguments.entry.fingerprint ?: "";
+		variables.given = arguments.entry.allowed ?: [];
+		variables.manager = arguments.manager;
+		variables.services = arguments.services;
+		variables.bus = arguments.services.bus;
+		variables.channels = arguments.services.channels;
+		variables.timeLimit = arguments.services.paths.timeLimit ?: 5000;
+		variables.manifest = {};
+		variables.rights = new bxos.manager.Permissions( [], [] );
+		variables.settings = "";
+		variables.process = "";
+		variables.about = nothing();
+		variables.tasks = [];
+		variables.commands = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.queued = { count: 0, names: [] };
+		variables.uses = new bxos.manager.PermissionUses( arguments.services.paths.state & "/plugins/uses/" & variables.name & ".json" );
+		variables.opened = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.refreshed = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.state = "stopped";
+		variables.error = "";
+		variables.stamp = "";
+		// counts the processes, so the end of an older one is not taken for the end of this one
+		variables.runs = 0;
+		return this;
+	}
+
+	/**
+	 * What a plugin that does not run has.
+	 *
+	 * @return Empty views, listeners, tasks and commands.
+	 */
+	private function nothing() {
+		return { views: [], listeners: [], tasks: [], commands: [] };
+	}
+
+	// ---- starting and stopping ----
+
+	/**
+	 * Starts the plugin. One that cannot start keeps its error, and nothing else is touched.
+	 *
+	 * @return True when it runs.
+	 */
+	function start() {
+		if ( [ "running", "starting" ].contains( variables.state ) ) return true;
+		variables.state = "starting";
+		variables.error = "";
+		try {
+			variables.manifest = variables.manager.readManifest( variables.name, variables.folder );
+			var wanted = structKeyArray( variables.manifest.permissions ?: {} );
+			// a linked folder is the author's own code
+			variables.rights = new bxos.manager.Permissions( wanted, variables.isDeveloped ? wanted : variables.given, ( permission, isAllowed ) => onPermission( permission, isAllowed ) );
+			var now = variables.manager.fingerprintOf( variables.folder );
+			if ( !variables.isDeveloped && variables.fingerprint != now ) throw( type = "bxos.failed", message = "it changed since its review. Review it again: bxos plugins review " & variables.name );
+			if ( variables.isDeveloped ) variables.stamp = variables.manager.stampOf( variables.folder );
+			launch( variables.services.compiler.programOf( variables.name, variables.folder, now ) );
+			// stopped or replaced meanwhile
+			if ( variables.state != "starting" ) {
+				quit();
+				return false;
+			}
+			variables.state = "running";
+			listen();
+			for ( var view in variables.about.views ) if ( variables.channels.audience( "interface:" & variables.name & ":" & view.name ) > 0 ) onQueue( view.name, { "step": "open" } );
+			note( "started", "INFO" );
+			variables.bus.emit( { kind: "plugin.enabled", text: variables.name, source: "plugins", data: { name: variables.name, version: variables.manifest.version } } );
+			return true;
+		} catch ( any e ) {
+			variables.state = "failed";
+			variables.error = e.message;
+			quit();
+			note( "could not start: " & variables.error, "ERROR" );
+			tellViewers( variables.error );
+			// it would hold up every later change again
+			if ( ( e.type ?: "" ) == "bxos.too-slow" && !variables.isDeveloped ) variables.manager.turnOff( this, "its start " & variables.error );
+			return false;
+		}
+	}
+
+	/**
+	 * Starts the sandbox and the plugin in it.
+	 *
+	 * @param program The compiled plugin.
+	 */
+	private function launch( program ) {
+		var paths = variables.services.paths;
+		var data = paths.state & "/plugins/storage/" & variables.name;
+		directoryCreate( data, true, true );
+		var websites = new bxos.manager.Websites( variables.rights, paths.state & "/plugins/contacts/" & variables.name & ".json", ( website, isBlocked ) => onContact( website, isBlocked ) );
+		var requests = new bxos.manager.PluginRequests( this, { bus: variables.bus, program: variables.services.program, adapter: variables.services.adapter, websites: websites } );
+		variables.runs++;
+		var run = variables.runs;
+		var mine = new bxos.manager.PluginProcess( variables.name, getDirectoryFromPath( paths.socket ) & "plugins/" & variables.name, variables.services.sandbox, {
+			onAsk: ( what, asked, reply ) => onAsk( requests, what, asked, reply ),
+			onTell: ( what, said ) => requests.tell( what, said ),
+			onEnd: ( reason ) => onEnd( run, reason )
+		} );
+		variables.process = mine;
+		mine.start( { program: arguments.program, code: variables.folder, data: data, home: variables.manager.home(), language: variables.manager.language(), folders: variables.rights.folders( variables.manager.home() ) } );
+		variables.about = mine.ask( "start", {}, 15 );
+		variables.tasks = variables.about.tasks.map( ( one ) => new bxos.manager.ScheduledTask( one.job, plain( one.title ?: "" ) ).at( one.when ) );
+		for ( var task in variables.tasks ) task.prepare( milliseconds() );
+	}
+
+	/**
+	 * Stops the plugin: its own onUnload() first, then its process, its queues and its listeners.
+	 *
+	 * @param state What it is afterwards: stopped or off.
+	 */
+	function stop( state = "stopped" ) {
+		var wasRunning = variables.state == "running";
+		variables.state = arguments.state;
+		if ( wasRunning ) try { variables.process.ask( "stop", {}, 5 ); } catch ( any e ) { note( "onUnload failed: " & e.message, "WARN" ); }
+		quit();
+		if ( !wasRunning ) return;
+		note( "stopped", "INFO" );
+		variables.bus.emit( { kind: "plugin.disabled", text: variables.name, source: "plugins", data: { name: variables.name } } );
+	}
+
+	/**
+	 * Ends the process at once and forgets what it had.
+	 */
+	private function quit() {
+		if ( isObject( variables.process ) ) variables.process.end();
+		variables.channels.silence( variables.name );
+		for ( var part in [ "interface:", "listener:", "request:", "task:" ] ) variables.channels.closeQueues( part & variables.name & ":" );
+		variables.opened.clear();
+		variables.about = nothing();
+		variables.tasks = [];
+		variables.commands.clear();
+		variables.queued = { count: 0, names: [] };
+	}
+
+	/**
+	 * Stops and starts the plugin.
+	 *
+	 * @return True when it runs again.
+	 */
+	function restart() {
+		stop();
+		return start();
+	}
+
+	/**
+	 * The process ended without being asked to: it crashed, used too much memory or was stuck.
+	 *
+	 * @param run Which of its processes. An older one does not count.
+	 * @param reason Why, in plain words.
+	 */
+	private function onEnd( run, reason ) {
+		if ( variables.state != "running" || arguments.run != variables.runs ) return;
+		variables.state = "failed";
+		variables.error = arguments.reason;
+		quit();
+		tellViewers( "This plugin stopped: " & arguments.reason );
+		variables.manager.onCrash( this, arguments.reason );
+	}
+
+	// ---- permissions ----
+
+	/**
+	 * What the plugin asks for and what the user gave.
+	 *
+	 * @return An array of { permission, allowed }.
+	 */
+	function permissions() {
+		return variables.rights.list();
+	}
+
+	/**
+	 * The object that checks them.
+	 *
+	 * @return The Permissions.
+	 */
+	function getPermissions() {
+		return variables.rights;
+	}
+
+	/**
+	 * Allows something, from now on. A folder needs a restart of the plugin: the sandbox sees folders only from its start.
+	 *
+	 * @param permission The permission: network:api.open-meteo.com.
+	 */
+	function allow( permission ) {
+		setAllowed( [].append( variables.given, true ).append( arguments.permission ) );
+	}
+
+	/**
+	 * Takes a permission back, from now on.
+	 *
+	 * @param permission The permission.
+	 */
+	function deny( permission ) {
+		var taken = arguments.permission;
+		setAllowed( variables.given.filter( ( one ) => one != taken ) );
+	}
+
+	/**
+	 * Takes the permissions the user gave. Starts the plugin again when a folder is among the changes.
+	 *
+	 * @param allowed An array of permissions.
+	 */
+	function setAllowed( allowed ) {
+		if ( variables.isDeveloped ) return;
+		var wanted = arguments.allowed;
+		var before = variables.given;
+		var gone = before.filter( ( one ) => !wanted.contains( one ) );
+		var added = wanted.filter( ( one ) => !before.contains( one ) );
+		variables.given = wanted;
+		for ( var old in gone ) variables.rights.deny( old );
+		for ( var fresh in added ) variables.rights.allow( fresh );
+		var changed = [].append( gone, true ).append( added, true );
+		if ( variables.state == "running" && changed.some( ( one ) => [ "read", "write" ].contains( lCase( listFirst( one, ":" ) ) ) ) ) return restart();
+		// what could not load before gets another try
+		if ( added.len() ) for ( var view in variables.opened.keySet().toArray() ) onQueue( view, { "step": "refresh" } );
+	}
+
+	/**
+	 * Hears that the plugin needs a website or program it asks for: notes the use, or asks the user when it is blocked. Each one is asked once.
+	 *
+	 * @param permission The permission.
+	 * @param isAllowed True when the user gave it.
+	 */
+	private function onPermission( permission, isAllowed ) {
+		if ( arguments.isAllowed ) return variables.uses.used( arguments.permission );
+		var wanted = arguments.permission;
+		note( "blocked " & wanted & ": it is not allowed", "WARN" );
+		if ( variables.uses.isFirstQuestion( wanted ) ) asyncRun( () => askUser( wanted ), "io-tasks" );
+	}
+
+	/**
+	 * Asks the user whether the plugin may use something it asks for. Waits for the answer.
+	 *
+	 * @param permission The permission.
+	 */
+	private function askUser( permission ) {
+		var wanted = arguments.permission;
+		try {
+			var name = mid( wanted, len( listFirst( wanted, ":" ) ) + 2, len( wanted ) );
+			var wish = listFirst( wanted, ":" ) == "run" ? " wants to start the program " : " wants to use the website ";
+			var reason = plain( variables.manifest.permissions[ wanted ] ?: "" );
+			var answer = variables.services.adapter.choose( "BxOS", plain( getTitle() ) & wish & plain( name ), len( reason ) ? "It says: " & reason : "The plugin does not say what for.", { "allow": "Allow", "keep": "Keep blocked" } );
+			if ( answer != "allow" ) return;
+			var result = variables.services.program.run( [ variables.services.paths.bin ?: "bxos", "plugins", "allow", variables.name, wanted, "--yes" ], 60 );
+			if ( result.exitCode != 0 ) note( "could not allow " & wanted & ": " & left( result.output, 300 ), "ERROR" );
+		} catch ( any e ) {
+			note( "could not ask about " & wanted & ": " & e.message, "ERROR" );
+		}
+	}
+
+	/**
+	 * Makes a text of the plugin safe to show: one line, no markup, not too long.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The text.
+	 */
+	private function plain( text ) {
+		return left( trim( reReplace( toString( arguments.text ), "[[:cntrl:]<> ]+", " ", "all" ) ), 200 );
+	}
+
+	// ---- what the plugin asks ----
+
+	/**
+	 * Answers a question of the plugin on a queue of its own, eight at a time.
+	 *
+	 * @param requests The PluginRequests.
+	 * @param what The question.
+	 * @param data What it needs.
+	 * @param reply A function that gets { value } or { error }.
+	 */
+	private function onAsk( requests, what, data, reply ) {
+		var desk = arguments.requests;
+		var question = arguments.what;
+		var given = arguments.data;
+		var answer = arguments.reply;
+		var work = ( message ) => {
+			try {
+				var value = desk.ask( question, given );
+				answer( { "value": isNull( value ) ? "" : value } );
+			} catch ( any e ) {
+				answer( { "error": { "type": e.type ?: "", "message": e.message ?: "it failed" } } );
+			}
+		};
+		if ( !variables.channels.enqueue( "request:" & variables.name & ":all", work, job(), { workers: 8, limit: 200 } ) ) answer( { "error": { "type": "bxos.queue-full", "message": "the plugin asks too much at once" } } );
+	}
+
+	/**
+	 * Takes the settings the plugin declares and gives their values.
+	 *
+	 * @param declared An array of { name, type, label, default, choices }.
+	 *
+	 * @return The values by name, without secrets.
+	 */
+	function declareSettings( declared ) {
+		variables.settings = new bxos.manager.SavedSettings( variables.name, arguments.declared, variables.services.paths.config & "/plugins/" & variables.name & ".json", ( secret ) => variables.manager.readSecret( secret ) );
+		return variables.settings.values();
+	}
+
+	/**
+	 * The settings.
+	 *
+	 * @return The SavedSettings, or an empty string before the first start.
+	 */
+	function getSettings() {
+		return variables.settings;
+	}
+
+	/**
+	 * Changes one setting. The plugin hears setting.changed, and its open views load again.
+	 *
+	 * @param key The setting's name.
+	 * @param value The new value. Left out to go back to the default.
+	 *
+	 * @return The value it has now.
+	 */
+	function change( key, value ) {
+		var now = isNull( arguments.value ) ? variables.settings.reset( arguments.key ) : variables.settings.set( arguments.key, arguments.value );
+		variables.process.ask( "settings", { "values": variables.settings.values() } );
+		broadcast( "setting.changed", { "name": arguments.key, "value": now } );
+		for ( var view in variables.opened.keySet().toArray() ) onQueue( view, { "step": "refresh" } );
+		return now;
+	}
+
+	/**
+	 * Tells the user that the plugin contacts a website for the first time, or was stopped from one it does not ask for. One it asks for is a question, see onPermission().
+	 *
+	 * @param website The website.
+	 * @param isBlocked True when it was stopped.
+	 */
+	private function onContact( website, isBlocked ) {
+		if ( arguments.isBlocked && variables.rights.asksForWebsite( arguments.website ) ) return;
+		note( ( arguments.isBlocked ? "blocked: " : "first contact with " ) & arguments.website, arguments.isBlocked ? "WARN" : "INFO" );
+		variables.services.adapter.notify( "BxOS", getTitle() & ( arguments.isBlocked ? " was stopped" : " uses the internet" ), arguments.isBlocked ? "It tried to contact " & arguments.website & ", which is not in its list. See: bxos privacy" : "It contacts " & arguments.website & ". See: bxos privacy" );
+	}
+
+	// ---- views ----
+
+	/**
+	 * Answers one message of the shell adapter. Runs on the queue of the view, so a view never does two things at once.
+	 *
+	 * @param message The Message on interface:NAME:VIEW.
+	 */
+	function onInterface( message ) {
+		var channel = arguments.message.getChannel();
+		var view = listGetAt( channel, 3, ":" );
+		var type = arguments.message.getType();
+		var data = arguments.message.getData();
+		var sender = arguments.message.getSender();
+		if ( variables.state == "stopped" ) throw( type = "bxos.stopped", message = "You stopped it. Start it in the System panel, Plugins." );
+		if ( variables.state != "running" ) throw( type = "bxos.unknown-channel", message = len( variables.error ) ? variables.error : "The plugin " & variables.name & " is off" );
+		if ( !hasView( view ) ) throw( type = "bxos.unknown-channel", message = "the plugin " & variables.name & " has no view " & view );
+		sender.setShows( channel, type != "close" );
+		var isAlone = !variables.channels.isShownElsewhere( channel, sender );
+		var step = { "step": type };
+		switch ( type ) {
+			case "open":
+				// the same panel on a second screen, or a widget on a second bar: show what is there
+				step[ "again" ] = isAlone && viewNamed( view ).kind == "panel";
+				break;
+			case "read":
+				break;
+			case "change":
+				step.append( { "name": data.name, "value": data.value } );
+				break;
+			case "action":
+				step.append( { "name": data.name, "arguments": data.arguments ?: {} } );
+				break;
+			case "close":
+				if ( isAlone ) ask( view, step );
+				return;
+			default:
+				throw( type = "bxos.unknown-type", message = "a view does not know " & type );
+		}
+		var drawing = { "content": ask( view, step ).content };
+		variables.channels.publish( channel, "render", drawing, "plugin:" & variables.name, arguments.message.getIdentifier() );
+		// one that asked without listening gets its answer too
+		if ( !sender.wants( channel ) ) arguments.message.reply( drawing, "render" );
+	}
+
+	/**
+	 * Does one step with a view and remembers whether it is open.
+	 *
+	 * @param view The view's channel name.
+	 * @param step step and what it needs, see bxos.plugins.Plugin.
+	 *
+	 * @return { isOpen, content }.
+	 */
+	private function ask( view, step ) {
+		arguments.step[ "view" ] = arguments.view;
+		var answer = variables.process.ask( "view", arguments.step, variables.timeLimit / 1000 );
+		if ( answer.isOpen ) {
+			if ( !variables.refreshed.containsKey( arguments.view ) || !variables.opened.containsKey( arguments.view ) ) variables.refreshed.put( arguments.view, getTickCount() );
+			variables.opened.put( arguments.view, true );
+		} else variables.opened.remove( arguments.view );
+		return answer;
+	}
+
+	/**
+	 * Does a step with a view in turn with its clicks, and shows the result to whoever looks at it.
+	 *
+	 * @param view The view's channel name.
+	 * @param step The step.
+	 */
+	private function onQueue( view, step ) {
+		var channel = "interface:" & variables.name & ":" & arguments.view;
+		var key = arguments.view;
+		var what = arguments.step;
+		var run = ( message ) => {
+			if ( variables.state != "running" ) return;
+			var answer = ask( key, what );
+			if ( answer.isOpen && variables.channels.audience( channel ) > 0 ) variables.channels.publish( channel, "render", { "content": answer.content }, "plugin:" & variables.name );
+		};
+		variables.channels.enqueue( channel, run, new bxos.channels.Message( { channel: channel, type: "read", source: "bus" } ), limits() );
+	}
+
+	/**
+	 * How a queue that waits for the plugin behaves. The plugin has its own time limit; the queue's is there when that one fails.
+	 *
+	 * @return The options for Queue.
+	 */
+	function limits() {
+		return { timeLimit: variables.timeLimit + 5000, onProblem: ( message, code, text, error ) => onProblem( message, code, text ) };
+	}
+
+	/**
+	 * Draws a view again.
+	 *
+	 * @param view The view's channel name.
+	 */
+	function update( view ) {
+		if ( variables.opened.containsKey( arguments.view ) ) onQueue( arguments.view, { "step": "draw" } );
+	}
+
+	/**
+	 * Shows an error where it happened and counts it.
+	 *
+	 * @param message The message whose handling failed.
+	 * @param code failed or too-slow, or another code.
+	 * @param text What went wrong.
+	 */
+	private function onProblem( message, code, text ) {
+		var channel = arguments.message.getChannel();
+		// what ended with the process was told by onEnd()
+		if ( variables.state != "running" && arguments.code == "failed" ) return;
+		if ( left( channel, 10 ) == "interface:" ) {
+			var sender = arguments.message.getSender();
+			variables.channels.publish( channel, "error", { "code": arguments.code, "message": arguments.text }, "bus", arguments.message.getIdentifier() );
+			if ( isObject( sender ) && !sender.wants( channel ) ) arguments.message.refuse( arguments.code, arguments.text );
+		}
+		if ( [ "failed", "too-slow" ].contains( arguments.code ) ) {
+			note( arguments.text, "ERROR" );
+			variables.manager.countFailure( this, arguments.text );
+		}
+	}
+
+	/**
+	 * Shows an error in every view of the plugin that is on the screen.
+	 *
+	 * @param text The error.
+	 * @param code failed, or stopped when the user stopped the plugin.
+	 */
+	function tellViewers( text, code = "failed" ) {
+		for ( var channel in variables.channels.watched( "interface:" & variables.name & ":" ) ) variables.channels.publish( channel, "error", { "code": arguments.code, "message": arguments.text }, "bus" );
+	}
+
+	// ---- events ----
+
+	/**
+	 * Listens for the plugin: the system, its own channel, and the channels it names with @Listen.
+	 */
+	private function listen() {
+		var listeners = new bxos.manager.Listeners( variables.name, variables.about.listeners );
+		for ( var channel in listeners.channels() ) variables.channels.listen( channel, ( message ) => tell( listeners, message ), variables.name, limits() );
+	}
+
+	/**
+	 * Gives one message to the plugin: to its interceptors, and to its open views in turn with their clicks.
+	 *
+	 * @param listeners The Listeners.
+	 * @param message The Message.
+	 */
+	private function tell( listeners, message ) {
+		var said = arguments.listeners.asData( arguments.message );
+		for ( var one in arguments.listeners.of( said.channel, said.type ) ) {
+			if ( !len( one.view ) ) variables.process.ask( "hear", { "className": one.className, "name": one.name, "message": said }, variables.timeLimit / 1000 );
+			else if ( variables.opened.containsKey( one.view ) ) onQueue( one.view, { "step": "event", "name": one.name, "message": said } );
+		}
+	}
+
+	/**
+	 * Sends a message on the plugin's channel.
+	 *
+	 * @param type The message type.
+	 * @param data What it says.
+	 */
+	function broadcast( type, data = {} ) {
+		variables.channels.publish( "plugin:" & variables.name, arguments.type, arguments.data, "plugin:" & variables.name );
+	}
+
+	// ---- timed tasks and commands ----
+
+	/**
+	 * Does what is due: timed tasks, and views that load again every refreshSeconds. Called every second.
+	 */
+	function tick() {
+		if ( variables.state != "running" ) return;
+		for ( var task in variables.tasks ) if ( task.isDue( milliseconds() ) ) runTask( task );
+		for ( var view in variables.about.views ) {
+			if ( view.refreshSeconds < 1 || !variables.opened.containsKey( view.name ) ) continue;
+			if ( getTickCount() - variables.refreshed.getOrDefault( view.name, 0 ) < view.refreshSeconds * 1000 ) continue;
+			if ( variables.channels.audience( "interface:" & variables.name & ":" & view.name ) < 1 ) continue;
+			variables.refreshed.put( view.name, getTickCount() );
+			onQueue( view.name, { "step": "refresh" } );
+		}
+	}
+
+	/**
+	 * Runs a timed task on a queue of its own and says how it ended on the plugin's channel: task.done or task.failed. It has ten minutes.
+	 *
+	 * @param task The ScheduledTask.
+	 */
+	private function runTask( task ) {
+		// still busy with the last run
+		if ( !arguments.task.begin() ) return;
+		var one = arguments.task;
+		var run = ( message ) => {
+			var problem = "";
+			try {
+				broadcast( "task.done", { "task": one.getName(), "result": variables.process.ask( "task", { "job": one.getName() }, 600 ) } );
+			} catch ( any e ) {
+				problem = e.message;
+				note( "the task " & one.getName() & " failed: " & problem, "ERROR" );
+				broadcast( "task.failed", { "task": one.getName(), "message": problem } );
+			} finally {
+				one.end( milliseconds(), problem );
+			}
+		};
+		if ( !variables.channels.enqueue( "task:" & variables.name & ":" & one.getName(), run, job() ) ) one.end( milliseconds(), "the queue is full" );
+	}
+
+	/**
+	 * A message for work that nobody sent.
+	 *
+	 * @return The Message.
+	 */
+	private function job() {
+		return new bxos.channels.Message( { channel: "plugin:" & variables.name, type: "job", source: "bus" } );
+	}
+
+	/**
+	 * Runs a command for `bxos plugins run`.
+	 *
+	 * @param command Its name, or empty to get the list.
+	 * @param words The words after it.
+	 * @param options What was typed as --name=value.
+	 *
+	 * @return { ok, value } or { ok, code, error }; without a command { ok, commands }. code is usage, failed or precondition.
+	 */
+	function run( command, words, options ) {
+		if ( variables.state != "running" ) return { "ok": false, "code": "precondition", "error": "the plugin " & variables.name & " is not running" };
+		if ( !len( arguments.command ) ) return { "ok": true, "commands": variables.about.commands };
+		var number = createUUID();
+		variables.commands.put( number, titleOf( arguments.command ) );
+		try {
+			return { "ok": true, "value": variables.process.ask( "command", { "name": arguments.command, "words": arguments.words, "options": arguments.options }, variables.services.paths.commandSeconds ?: 60 ) };
+		} catch ( any e ) {
+			if ( ( e.type ?: "" ) == "bxos.usage" ) return { "ok": false, "code": "usage", "error": e.message };
+			note( "the command " & arguments.command & " failed: " & e.message, "ERROR" );
+			return { "ok": false, "code": "failed", "error": e.message };
+		} finally {
+			variables.commands.remove( number );
+		}
+	}
+
+	/**
+	 * What a command does, for people.
+	 *
+	 * @param command Its name.
+	 *
+	 * @return Its summary, or its name when it has none.
+	 */
+	private function titleOf( command ) {
+		for ( var one in variables.about.commands ) if ( one.name == arguments.command && len( one.summary ?: "" ) ) return plain( one.summary );
+		return plain( arguments.command );
+	}
+
+	/**
+	 * Takes what the plugin says about the jobs on its own queues.
+	 *
+	 * @param count How many wait or run.
+	 * @param names What they do, each once.
+	 */
+	function setJobs( count, names ) {
+		variables.queued = { count: max( 0, min( 4000, int( arguments.count ) ) ), names: ( isArray( arguments.names ) ? arguments.names : [] ).filter( ( one ) => isSimpleValue( one ) ).map( ( one ) => plain( one ) ) };
+	}
+
+	/**
+	 * What the plugin works on now: timed tasks, commands, and the jobs on its queues.
+	 *
+	 * @return { count, names (at most 20, each once) }.
+	 */
+	private function jobs() {
+		var names = [];
+		for ( var task in variables.tasks ) if ( task.isWorking() ) names.append( task.getTitle() );
+		for ( var command in variables.commands.values().toArray() ) names.append( command );
+		var count = names.len() + variables.queued.count;
+		var out = [];
+		for ( var one in names.append( variables.queued.names, true ) ) if ( out.len() < 20 && !out.contains( one ) ) out.append( one );
+		return { "count": count, "names": out };
+	}
+
+	// ---- about the plugin ----
+
+	/**
+	 * Its name.
+	 *
+	 * @return The name.
+	 */
+	function getName() {
+		return variables.name;
+	}
+
+	/**
+	 * The name people read.
+	 *
+	 * @return The title from plugin.json, or the name.
+	 */
+	function getTitle() {
+		return variables.manifest.title ?: variables.name;
+	}
+
+	/**
+	 * Says what the plugin does now.
+	 *
+	 * @return starting, running, stopped (the user stopped it until the next start), failed (it could not start, or ended) or off (it kept failing).
+	 */
+	function status() {
+		return variables.state;
+	}
+
+	/**
+	 * Says whether the plugin has a view.
+	 *
+	 * @param view The view's channel name.
+	 *
+	 * @return True when it does.
+	 */
+	function hasView( view ) {
+		return !structIsEmpty( viewNamed( arguments.view ) );
+	}
+
+	/**
+	 * Finds a view.
+	 *
+	 * @param view The view's channel name.
+	 *
+	 * @return { name, title, kind, size, placement, refreshSeconds }, or an empty struct.
+	 */
+	private function viewNamed( view ) {
+		for ( var one in variables.about.views ) if ( one.name == arguments.view ) return one;
+		return {};
+	}
+
+	/**
+	 * Says whether it still is what plugins.json says.
+	 *
+	 * @param entry Its entry.
+	 *
+	 * @return False when the folder or the reviewed version is another one.
+	 */
+	function isSameAs( entry ) {
+		return variables.folder == ( arguments.entry.folder ?: "" ) && variables.fingerprint == ( arguments.entry.fingerprint ?: "" ) && variables.isDeveloped == ( arguments.entry.developed ?: false );
+	}
+
+	/**
+	 * Says whether a linked folder was saved since the plugin started.
+	 *
+	 * @return True when it was. Always false for an installed plugin.
+	 */
+	function isEdited() {
+		if ( !variables.isDeveloped || ![ "running", "failed" ].contains( variables.state ) ) return false;
+		var now = variables.manager.stampOf( variables.folder );
+		if ( now == variables.stamp ) return false;
+		// wait until the editor is done writing
+		sleep( 150 );
+		return now == variables.manager.stampOf( variables.folder );
+	}
+
+	/**
+	 * Writes a line for the plugin: to bxos.log, and on the channel log:NAME for its author.
+	 *
+	 * @param text The line.
+	 * @param level INFO, WARN, ERROR or DEBUG.
+	 */
+	function note( text, level ) {
+		variables.bus.note( variables.name & ": " & arguments.text, arguments.level, "plugins" );
+		variables.channels.publish( "log:" & variables.name, "line", { "level": arguments.level, "text": arguments.text }, "plugin:" & variables.name );
+	}
+
+	/**
+	 * The time.
+	 *
+	 * @return Milliseconds since 1970.
+	 */
+	private function milliseconds() {
+		return createObject( "java", "java.lang.System" ).currentTimeMillis();
+	}
+
+	/**
+	 * Everything about the plugin, for the panels and `bxos plugins`.
+	 *
+	 * @return { name, title, version, folder, developed, state, error, memory (bytes), permissions, views, events, settings, commands, tasks, jobs: { count, names } }.
+	 */
+	function describe() {
+		var events = {};
+		for ( var one in variables.about.listeners ) events[ one.name ] = true;
+		var names = structKeyArray( events );
+		names.sort( "text" );
+		return {
+			"name": variables.name, "title": getTitle(), "version": variables.manifest.version ?: "", "folder": variables.folder, "developed": variables.isDeveloped, "state": variables.state, "error": variables.error,
+			"memory": isObject( variables.process ) ? variables.process.memory() : 0, "permissions": permissions(), "views": variables.about.views, "events": names,
+			"settings": isObject( variables.settings ) && variables.state == "running" ? variables.settings.describe() : [], "commands": variables.about.commands, "tasks": variables.tasks.map( ( one ) => one.describe() ), "jobs": jobs()
+		};
+	}
+
+}

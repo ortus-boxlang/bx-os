@@ -1,0 +1,121 @@
+/**
+ * Makes the program of a plugin from its classes, inside a sandbox. It is made once: again only when the plugin, BxOS or MatchBox changed.
+ */
+class {
+
+	/**
+	 * Creates the compiler.
+	 *
+	 * @param program The Program that runs commands.
+	 * @param sandbox The Sandbox.
+	 * @param runtime The folder with BxOS's classes for plugins.
+	 * @param target The folder for the programs of all plugins.
+	 *
+	 * @return The compiler.
+	 */
+	function init( program, sandbox, runtime, target ) {
+		variables.program = arguments.program;
+		variables.sandbox = arguments.sandbox;
+		variables.runtime = arguments.runtime;
+		variables.target = arguments.target;
+		return this;
+	}
+
+	/**
+	 * Gives the program of a plugin, and makes it when it is missing or old.
+	 *
+	 * @param name The plugin's name.
+	 * @param folder Its folder.
+	 * @param version A text that changes when its files change.
+	 *
+	 * @return The path of the program. Throws with the author's mistake when it does not compile.
+	 */
+	function programOf( name, folder, version ) {
+		var home = variables.target & "/" & arguments.name;
+		var mark = hash( [ arguments.version, stampOf( variables.sandbox.matchbox() ), runtimeStamp() ].toList( "|" ) );
+		if ( fileExists( home & "/program.bxb" ) && fileExists( home & "/made-from" ) && trim( fileRead( home & "/made-from" ) ) == mark ) return home & "/program.bxb";
+		if ( directoryExists( home ) ) directoryDelete( home, true );
+		directoryCreate( home & "/out", true, true );
+		fileWrite( home & "/main.bxs", startText( arguments.name, classesOf( arguments.folder ) ) );
+		var result = variables.program.run( variables.sandbox.compile( variables.runtime, arguments.folder, home & "/main.bxs", home & "/out" ), 60 );
+		if ( result.exitCode != 0 || !fileExists( home & "/out/program.bxb" ) ) throw( type = "bxos.failed", message = mistake( result.output ) );
+		fileMove( home & "/out/program.bxb", home & "/program.bxb" );
+		fileWrite( home & "/made-from", mark );
+		return home & "/program.bxb";
+	}
+
+	/**
+	 * The classes of a plugin: PluginConfig and what is in its folders.
+	 *
+	 * @param folder The plugin's folder.
+	 *
+	 * @return An array of paths such as panels.Details.
+	 */
+	private function classesOf( folder ) {
+		var out = [];
+		if ( fileExists( arguments.folder & "/PluginConfig.bx" ) ) out.append( "PluginConfig" );
+		for ( var kind in [ "widgets", "panels", "models", "interceptors", "handlers", "commands" ] ) {
+			var path = arguments.folder & "/" & kind;
+			if ( !directoryExists( path ) ) continue;
+			for ( var file in directoryList( path, false, "name", "*.bx" ) ) {
+				// the name becomes code in the file that starts the plugin
+				if ( !reFind( "^[A-Za-z][A-Za-z0-9_]*\.bx$", file ) ) throw( type = "bxos.failed", message = kind & "/" & file & " is not a class name; use letters and digits" );
+				out.append( kind & "." & left( file, len( file ) - 3 ) );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The file that starts the plugin. It names every class, because a compiled program cannot look one up by a name it learns while it runs.
+	 *
+	 * @param name The plugin's name.
+	 * @param classes Its classes, see classesOf().
+	 *
+	 * @return BoxLang code.
+	 */
+	private function startText( name, classes ) {
+		var rows = arguments.classes.map( ( one ) => char( 9 ) & """" & one & """ : () => new plugin." & one & "()" );
+		return "new bxos.plugins.PluginProgram().run( """ & arguments.name & """, {" & char( 10 ) & rows.toList( "," & char( 10 ) ) & char( 10 ) & "}, ""/build/plugin"" );" & char( 10 );
+	}
+
+	/**
+	 * Takes the author's mistake out of what MatchBox said.
+	 *
+	 * @param output What it printed.
+	 *
+	 * @return One line, with the file as the author knows it.
+	 */
+	private function mistake( output ) {
+		var lines = listToArray( arguments.output, char( 10 ) ).map( ( one ) => trim( one ) ).filter( ( one ) => len( one ) > 0 );
+		if ( !lines.len() ) return "it does not compile";
+		var named = lines.filter( ( one ) => find( "/build/plugin/", one ) > 0 || find( "plugin/", one ) > 0 );
+		var text = named.len() && named[ 1 ] != lines[ 1 ] ? lines[ 1 ] & " " & named[ 1 ] : lines[ 1 ];
+		return left( replace( replace( text, "/build/plugin/", "", "all" ), "/build/", "", "all" ), 400 );
+	}
+
+	/**
+	 * A text that changes when a file is replaced.
+	 *
+	 * @param path The file.
+	 *
+	 * @return Its path, size and time.
+	 */
+	private function stampOf( path ) {
+		var file = createObject( "java", "java.io.File" ).init( arguments.path );
+		return arguments.path & file.length() & "-" & file.lastModified();
+	}
+
+	/**
+	 * A text that changes when BxOS's classes for plugins change.
+	 *
+	 * @return The stamp.
+	 */
+	private function runtimeStamp() {
+		var out = [];
+		for ( var file in directoryList( variables.runtime, false, "path", "*.bx" ) ) out.append( file & hash( fileRead( file ) ) );
+		out.sort( "text" );
+		return hash( out.toList( "|" ) );
+	}
+
+}

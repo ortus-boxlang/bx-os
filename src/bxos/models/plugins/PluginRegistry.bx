@@ -1,7 +1,7 @@
 /**
  * Which plugins are installed and which are on: ~/.config/bxos/plugins.json, the folders under ~/.local/share/bxos/plugins, and the kept reviews.
  *
- * The service reads the same file (bxos.plugins.PluginHost). Works with: Plugins, PluginReview, BarSettings (the widgets on the bar).
+ * The service reads the same file (bxos.manager.PluginManager). Works with: Plugins, PluginReview, BarSettings (the widgets on the bar).
  */
 class extends="bxos.core.BaseModel" {
 
@@ -75,8 +75,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Every known plugin.
 	 *
-	 * @return A struct of name to { enabled, folder, developed, address, commit, fingerprint, title, views }, and where they apply: paused (turned off with all
-	 *   others), previous { version, commit } (the version before the last update) and left (the version the user went back from).
+	 * @return A struct of name to { enabled, folder, developed, address, commit, fingerprint, title, views, allowed (the permissions the user gave; missing before it was on, and for a linked folder, which may do all it asks for) }, and where they apply: paused (turned off with all
+	 *   others), previous { version, commit } (the version before the last update), undecided (permissions that are new since an update, until the user allows or blocks them) and left (the version the user went back from).
 	 */
 	function all() {
 		var saved = variables.store.load( file(), {} );
@@ -148,6 +148,33 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The file with the last use of each permission.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function usesFile( name ) {
+		return variables.env.state( "plugins/uses/" & arguments.name & ".json" );
+	}
+
+	/**
+	 * When a plugin last used its permissions. Folders are never in it: the sandbox shows them without asking BxOS.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return A struct of permission to seconds since 1970.
+	 */
+	function uses( name ) {
+		var known = variables.store.load( usesFile( arguments.name ), {} );
+		var out = {};
+		for ( var permission in isStruct( known ) ? structKeyArray( known ) : [] )
+			if ( val( known[ permission ].last ?: 0 ) > 0 )
+				out[ permission ] = val( known[ permission ].last );
+		return out;
+	}
+
+	/**
 	 * Saves one plugin's entry.
 	 *
 	 * @param name The plugin's name.
@@ -174,8 +201,9 @@ class extends="bxos.core.BaseModel" {
 			".previous"
 		] )
 			forgetReview( arguments.name & kept );
-		if ( fileExists( contactsFile( arguments.name ) ) )
-			fileDelete( contactsFile( arguments.name ) );
+		for ( var file in [ contactsFile( arguments.name ), usesFile( arguments.name ) ] )
+			if ( fileExists( file ) )
+				fileDelete( file );
 		clearStopped( arguments.name );
 		saveAvailable( name = arguments.name, isRemoved = true );
 	}
@@ -397,7 +425,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return The fingerprint, or an empty string when the folder cannot be read.
 	 */
 	function fingerprint( folder ) {
-		var script = new bxos.util.Res().text( "templates/events/bxos/plugins/fingerprint.sh" );
+		var script = new bxos.util.Res().text( "templates/events/bxos/manager/fingerprint.sh" );
 		var result = variables.proc.exec(
 			[
 				"sh",

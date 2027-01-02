@@ -13,6 +13,8 @@ description: BoxLang and MatchBox pitfalls hit while writing BxOS CLI classes, p
 - A `#` in a string starts an interpolation in BoxLang. Write `##` for a literal hash (`"##00ff78"`, `"##!/bin/sh"`). A lone `#` passes MatchBox but fails `boxlang check`, which CI runs. A class needs no name (`class {`): `class Name {` makes an annotation.
 - Do not write `a ?: function() {...}`: the BoxLang JVM rejects a function literal after `?:`. Put the function in a variable first.
 - The Luau structural test counts the word `do` (even as a field name) as a block opener. Do not use it as a field name in `.luau`.
+- Do not name a variable `does`, `contains` or another operator word. BoxLang 1.20 reads `does` as "does not contain" and fails only when the line runs; 1.21 accepts it.
+- CI and users run the services on the released BoxLang. Test with that one too, not only with the snapshot.
 - Indent with tabs. `scripts/format.sh` rewrites and `--check` enforces tabs and trailing newlines.
 - In MatchBox, `new Neighbour()` for a class in the same package can fail with "Can only instantiate classes" (seen inside `try` in `Plugins.bx`). Write the full path: `new bxos.models.plugins.PluginFolder()`.
 - MatchBox regular expressions have no look-ahead or look-behind.

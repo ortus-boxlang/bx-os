@@ -19,3 +19,7 @@ Not yet: displays-screens and force-quit (need Hyprland), media-big and media-mi
 Not capturable with this setup: pictures that need clicks (wizard pages beyond the first, security pages, quick-edit), a connected service (vpn-*, media-*), or the floating panel windows (panel-window-*, which come out as a small window on a wide wallpaper). Clips: `scripts/capture-clips.sh` records the typed panel clips with `wf-recorder` (launcher-panel, keys-viewer, menu-panel, quick-settings, theme-switcher); `scripts/capture-terminal-clips.sh` records eight terminal and Control Center clips (accessibility-page, ai-boxlang-page, boxlang-modules-page, devtools-cli, fonts-look, launcher-cli, servers-page, tasks-page). The click-through walkthroughs and the clips that need agents, models, a scheduler, VPN or calendars are still the old ones.
 
 The whole procedure, for every release, is the skill `.agents/custom-skills/bxos-site-captures/SKILL.md`. `scripts/capture-session-start.sh` starts the headless desktop.
+
+## Plugin screens
+
+`plugins-tab`, `plugins-review`, `plugins-permissions`, `plugins-new-permission`, `plugins-restart`, `plugins-update`, `plugins-back` and the clips `plugins-turn-on` and `plugins-allow` come from the real System panel in Noctalia, 2x, with a pretend `bxos` that answers with example plugins. The pictures are cropped to the panel. How to click and record there: `.agents/custom-skills/bxos-site-captures/SKILL.md`, section 3d.
