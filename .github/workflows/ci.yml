@@ -8,6 +8,11 @@ on:
     branches: [development]
     paths: ['**', '!website/**', 'website/docs/reference/cli.json', 'website/docs/reference/groups.json', '!bxsites.yaml', '!*.md', '!.agents/**', '!.claude/**', '!tools/site_apps.bxs', '!tools/SiteApps.bx', '!tests/site_apps_test.bxs']
   workflow_dispatch:
+    inputs:
+      rebuild_packages:
+        description: Build every package in job 7 from scratch (do not use the package cache)
+        type: boolean
+        default: false
 permissions:
   contents: read
 # One group per branch or pull request, one run at a time: a new push cancels the older run of the same pull request or branch, so a
@@ -523,13 +528,51 @@ jobs:
           else
             echo "IMAGE=archlinux:latest" >> "$GITHUB_ENV"
           fi
+      # A package whose files did not change is taken from the cache (scripts/build-packages.sh, BXOS_PACKAGE_CACHE): each one has its own
+      # cache, keyed by a hash of its files and the week, so everything is built again at least once a week. main (a stable release) and
+      # a run by hand with rebuild_packages build everything from scratch. bxos-hyprbars is always built (it follows today's Hyprland).
+      - name: Package cache key
+        id: cache
+        run: |
+          use=true
+          [[ "$GITHUB_REF" == refs/heads/main || "${{ inputs.rebuild_packages }}" == true ]] && use=false
+          echo "use=$use" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          mkdir -p pkg-cache
+      - name: Cache limine-snapper-sync
+        if: steps.cache.outputs.use == 'true'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/limine-snapper-sync
+          key: pkg-${{ matrix.arch }}-limine-snapper-sync-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/limine-snapper-sync/**', 'scripts/build-packages.sh') }}
+      - name: Cache bxos-face
+        if: steps.cache.outputs.use == 'true'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/bxos-face
+          key: pkg-${{ matrix.arch }}-bxos-face-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/bxos-face/**', 'scripts/get-matchbox.sh', 'box.json', 'scripts/build-packages.sh') }}
+      - name: Cache ghostty
+        if: steps.cache.outputs.use == 'true' && matrix.arch == 'aarch64'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/ghostty
+          key: pkg-${{ matrix.arch }}-ghostty-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/ghostty/**', 'scripts/build-packages.sh') }}
+      - name: Cache bxos-xremap-hypr
+        if: steps.cache.outputs.use == 'true' && matrix.arch == 'aarch64'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/bxos-xremap-hypr
+          key: pkg-${{ matrix.arch }}-bxos-xremap-hypr-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/bxos-xremap-hypr/**', 'scripts/build-packages.sh') }}
       - name: Build every package for this CPU with makepkg (not as root)
+        env:
+          USE_CACHE: ${{ steps.cache.outputs.use }}
         run: |
           set -euo pipefail
           mkdir -p pkgs
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/pkgs:/out" "$IMAGE" \
+          cache=(); [[ "$USE_CACHE" == true ]] && cache=(-v "$PWD/pkg-cache:/cache" -e BXOS_PACKAGE_CACHE=/cache)
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/pkgs:/out" "${cache[@]}" "$IMAGE" \
             bash -c 'cp -r /src /bx && cd /bx && bash scripts/build-packages.sh /out'
-          sudo chown -R "$(id -u)" pkgs
+          sudo chown -R "$(id -u)" pkgs pkg-cache
           ls -l pkgs
           # the plugin must sit where `bxos appearance windows chrome` looks (loading it needs a running Hyprland, which CI has not)
           tar -tf pkgs/bxos-hyprbars-*.pkg.tar.zst | grep -x 'usr/lib/bxos/hyprbars.so' >/dev/null
