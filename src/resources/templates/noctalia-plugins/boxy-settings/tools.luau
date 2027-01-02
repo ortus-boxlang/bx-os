@@ -90,7 +90,6 @@ function M.view(ctx)
 	for _, item in ipairs({
 		{ "cleanInput", "Check what comes in", "Flags text that tries to give Boxy new orders." },
 		{ "checkAnswers", "Check answers", "Hides keys and card numbers in replies." },
-		{ "askJudge", "Ask a judge model", "A second model checks each answer. Costs time and tokens." },
 		{ "flightRecorder", "Record each run", "Keeps a replayable record of what Boxy did." },
 	}) do
 		table.insert(protection, ui2.switch(item[1], item[2], item[3], ctx.value(item[1], data[item[1]]), function(on)

@@ -22,13 +22,17 @@ function M.view(ctx)
 		ui2.switch("notes", "Keep notes about you", "Things you ask Boxy to remember.", ctx.value("notesOn", data.notesOn), function(on)
 			ctx.change("notesOn", on, data.notesOn)
 		end),
-		ui2.switch("forget", "Ask before forgetting", "", ctx.value("approveForget", data.approveForget), function(on)
-			ctx.change("approveForget", on, data.approveForget)
-		end),
 		ui2.switch("count", "Count the tokens used", "Shown under Activity and usage.", ctx.value("countTokens", data.countTokens), function(on)
 			ctx.change("countTokens", on, data.countTokens)
 		end),
 	}
+
+	-- only with notes on: saving how notes are forgotten is what turns notes on
+	if ctx.value("notesOn", data.notesOn) then
+		table.insert(memory, 3, ui2.switch("forget", "Ask before forgetting", "", ctx.value("approveForget", data.approveForget), function(on)
+			ctx.change("approveForget", on, data.approveForget)
+		end))
+	end
 
 	local notes = data.notes or {}
 	local noteKids = { ui2.row(#notes == 1 and "1 note" or (str(#notes) .. " notes"), "", ui.row({ gap = 6 }, {

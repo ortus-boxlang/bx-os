@@ -13,6 +13,8 @@ cat > "$tmp/bxAgents" <<'FAKE'
 args=(); for a in "$@"; do [[ "$a" == --projectRoot=* ]] || args+=("$a"); done
 set -- "${args[@]}"
 echo "$*" >> "$LOG"
+# a value of a setting arrives on standard input
+[[ "$*" == *"settings set "*--stdin* ]] && echo "value: $(cat)" >> "$LOG"
 case "$*" in
 *"settings list --changed"*) echo '{"values":{"profile":"boxy-cloud","profiles.boxy-cloud.model":"m","profiles.bxos.model":"gemma"},"sources":{"profile":"agent","profiles.boxy-cloud.model":"agent","profiles.bxos.model":"global"}}' ;;
 *"settings list"*) echo '{"file":"/x/Agent.yml","scope":"agent","layers":[{"layer":"project","path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware":[{"humanInTheLoop":{"tools":["theme_set"],"mode":"web"}}]},"sources":{},"hidden":[]}' ;;
@@ -56,7 +58,7 @@ bx look get --json | jq -e '.data.name != null and (.data.outfits | length) > 0'
 [[ "$(code "$binary" boxy settings model set --key=params.temperature --value=0.3)" == 2 ]] || fail 'set without --yes is a plan (exit 2)'
 grep -q 'settings set' "$LOG" && fail 'a plan must not write'
 bx model set --key=params.temperature --value=0.3 --yes --json | jq -e '.ok and .data.backup == "Agent.yml.20270101-093015"' >/dev/null || fail 'set --yes reports the backup'
-grep -q 'settings set params.temperature --value=0.3' "$LOG" || fail "the write goes to bxAgents settings set: $(cat "$LOG")"
+grep -q 'settings set params.temperature --stdin' "$LOG" && grep -qx 'value: 0.3' "$LOG" || fail "the write goes to bxAgents settings set, the value on stdin: $(cat "$LOG")"
 [[ "$(code "$binary" boxy settings model set --key=params.bad --value=1 --yes)" == 6 ]] || fail 'a refused write is exit 6'
 [[ "$(code "$binary" boxy settings model set --key=profiles.x.apiKey --value=abc --yes)" == 2 ]] || fail 'a key that holds a secret is refused'
 [[ "$(code "$binary" boxy settings model set --key=profile --value=sk-abcdefghijklmnop --yes)" == 2 ]] || fail 'a value that looks like a key is refused'

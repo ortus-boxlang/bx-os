@@ -186,6 +186,78 @@ testkit.check(
 	!find( "abc123", hidden ) && !find( "sk-abc", hidden ) && find( "model: gemma", hidden )
 );
 
+// ---- folders come with the tools that read them ----
+folders = panelMap.compose(
+	"tools",
+	{ allowedPaths: [ "~/Documents", "/srv/data" ] },
+	{ "tools": [ "now@bxai" ] },
+	{ home: "/home/ann" }
+);
+testkit.check(
+	"folders: ~ is the home folder, and the reading tools are added beside the person's own",
+	folders.ok && folders.sets[ 1 ].key == "toolOptions.bxai.allowedPaths" &&
+						folders.sets[ 1 ].value.toList() == "/home/ann/Documents,/srv/data" &&
+					folders.sets[ 2 ].key == "tools+" &&
+				folders.sets[ 2 ].value[ 1 ] == "now@bxai" &&
+			arrayFind( folders.sets[ 2 ].value, "readFile@bxai" ) &&
+		!arrayFind( folders.sets[ 2 ].value, "writeFile@bxai" )
+);
+for ( none in [ [], {} ] ) {
+	emptied = panelMap.compose(
+		"tools",
+		{ allowedPaths: none },
+		{ "tools": panelMap.folderTools() },
+		{ home: "/home/ann" }
+	);
+	testkit.check(
+		"folders: none left takes out both keys, never an empty list",
+		emptied.ok && !emptied.sets.len() && emptied.unsets.toList() == "toolOptions.bxai.allowedPaths,tools+"
+	);
+}
+testkit.check(
+	"folders: a relative name is refused",
+	!panelMap.compose(
+		"tools",
+		{ allowedPaths: [ "Documents" ] },
+		{},
+		{ home: "/home/ann" }
+	).ok
+);
+
+// ---- ask before forgetting never turns notes on ----
+testkit.check(
+	"notes off: how it forgets is refused, not written",
+	!panelMap.compose(
+		"memory",
+		{ approveForget: false },
+		{}
+	).ok
+);
+leaving = panelMap.compose(
+	"memory",
+	{
+		approveForget: false,
+		notesOn: false
+	},
+	{ "notes.approveForget": true }
+);
+testkit.check(
+	"notes going off: nothing is written that would bring them back",
+	leaving.ok && !leaving.sets.len() && leaving.unsets.toList() == "notes"
+);
+starting = panelMap.compose(
+	"memory",
+	{
+		approveForget: false,
+		notesOn: true
+	},
+	{}
+);
+testkit.check(
+	"notes going on with asking off: one write, and it is false",
+	starting.sets.len() == 1 && starting.sets[ 1 ].key == "notes.approveForget" && !starting.sets[ 1 ].value
+);
+
 // ---- the fake bx-agents ----
 calls = [];
 inputs = [];

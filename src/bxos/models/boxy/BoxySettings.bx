@@ -317,7 +317,7 @@ class extends="bxos.core.BaseModel" {
 	 * Writes one setting.
 	 *
 	 * The look and the local voice go to BxOS's own files. Everything else goes to `bxAgents settings set KEY VALUE`, which backs the
-	 * file up first and keeps comments and order. A key that would hold a secret, or a value that looks like one, is refused.
+	 * file up first and keeps comments and order. The value goes on standard input (`--stdin`). A key that would hold a secret, or a value that looks like one, is refused.
 	 *
 	 * @param key The setting: a dotted key such as "params.temperature", or for the look one of name, color, outfit, holidays, birthday.
 	 * @param value The new value (a string, number or boolean; an array or struct is written as JSON).
@@ -345,13 +345,17 @@ class extends="bxos.core.BaseModel" {
 				error: checked.error,
 				hint: ""
 			};
+		// on standard input, never `--value=`: bx-agents reads `--value=true` as the bare flag and says a value is missing
 		var result = variables.client.call(
 			[
 				"settings",
 				"set",
 				arguments.key,
-				"--value=" & variables.map.valueText( arguments.value )
-			]
+				"--stdin"
+			],
+			"",
+			60,
+			variables.map.valueText( arguments.value )
 		);
 		var data = isStruct( result.data ) ? result.data : {};
 		return {
@@ -985,7 +989,7 @@ class extends="bxos.core.BaseModel" {
 	 * Writes a BxOS-owned setting of the look or the voice through the existing Boxy model.
 	 *
 	 * @param area look or voice.
-	 * @param key The setting: name, color, outfit, holidays or birthday for the look; for a speech server url, model, voice, key or format; for local speech lang, accent, speed or voice.
+	 * @param key The setting: name, color, outfit, holidays or birthday for the look; for a speech server url, model, voice, key or format; for local speech lang, accent, speed, voice, voiceEn or voiceEs (a voice for one language, which leaves `lang` as it is).
 	 * @param value The new value. A list of holidays may be an array: it is written as the comma list or "none" that the look takes.
 	 *
 	 * @return { ok, key, backup, error, hint }; backup is always "" here (BxOS's own file is written by the config service, which keeps its own backup).
@@ -1011,7 +1015,9 @@ class extends="bxos.core.BaseModel" {
 				"format",
 				"lang",
 				"accent",
-				"speed"
+				"speed",
+				"voiceEn",
+				"voiceEs"
 			];
 		if ( !arrayFind( allowed, arguments.key ) )
 			return {
@@ -1041,27 +1047,16 @@ class extends="bxos.core.BaseModel" {
 			outcome = ownBoxy().changeLook( given );
 		} else {
 			var current = ownBoxy().config().voice;
-			var local = arrayFind(
-					[
-						"lang",
-						"accent",
-						"speed",
-						"voice"
-					],
-					arguments.key
-				) &&
+			var localOnly = [
+				"lang",
+				"accent",
+				"speed",
+				"voiceEn",
+				"voiceEs"
+			];
+			var local = ( arguments.key == "voice" || arrayFind( localOnly, arguments.key ) ) &&
 				current.engine == "bx-audio";
-			if (
-				arrayFind(
-						[
-							"lang",
-							"accent",
-							"speed"
-						],
-						arguments.key
-					) &&
-					current.engine != "bx-audio"
-			)
+			if ( arrayFind( localOnly, arguments.key ) && current.engine != "bx-audio" )
 				return {
 					ok: false,
 					key: arguments.key,
@@ -1077,7 +1072,11 @@ class extends="bxos.core.BaseModel" {
 					error: "speech is local: a server setting would switch it off. Switch on purpose with bxos boxy voice set",
 					hint: ""
 				};
-			given[ arguments.key ] = text;
+			if ( arguments.key == "voiceEn" || arguments.key == "voiceEs" ) {
+				given.voice = text;
+				given.voiceFor = lCase( right( arguments.key, 2 ) );
+			} else
+				given[ arguments.key ] = text;
 			if ( local ) {
 				// the local handler keeps the engine; a voice name belongs to the language being set
 				given.yes = true;

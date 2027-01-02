@@ -37,32 +37,38 @@ function M.view(ctx)
 			table.insert(kids, ui2.row("Language", "", ui2.segment("lang", { { "auto", "Automatic" }, { "en", "English" }, { "es", "Spanish" } }, lang, function(id)
 				ctx.change("lang", id, data.lang)
 			end)))
-			local which = lang == "es" and "es" or "en"
-			local names = (data.choices or {})[which] or {}
-			if #names > 0 then
-				local options = {}
-				for _, name in ipairs(names) do
-					table.insert(options, { name, name })
+			-- each language keeps its own voice, and Automatic speaks both
+			local languages = lang == "auto" and { "en", "es" } or { lang }
+			for _, which in ipairs(languages) do
+				local names = (data.choices or {})[which] or {}
+				local key = which == "es" and "voiceEs" or "voiceEn"
+				local label = #languages == 1 and "VOICE" or (which == "es" and "SPANISH VOICE" or "ENGLISH VOICE")
+				if #names > 0 then
+					local options = {}
+					for _, name in ipairs(names) do
+						table.insert(options, { name, name })
+					end
+					local current = (data.voices or {})[which]
+					table.insert(kids, kit.dropdown({
+						key = "voice-list-" .. which,
+						label = label,
+						value = ctx.value(key, current),
+						options = options,
+						open = scratch.voices == which,
+						onToggle = function(open)
+							scratch.voices = open and which or nil
+							ctx.render()
+						end,
+						onSelect = function(id)
+							ctx.change(key, id, current)
+						end,
+					}))
+				else
+					table.insert(kids, ui2.note("bx-audio did not list any voices."))
 				end
-				table.insert(kids, kit.dropdown({
-					key = "voice-list",
-					label = "VOICE",
-					value = ctx.value("voice", data.voice ~= "" and data.voice or (data.voices or {})[which]),
-					options = options,
-					open = scratch.voices == true,
-					onToggle = function(open)
-						scratch.voices = open
-						ctx.render()
-					end,
-					onSelect = function(id)
-						ctx.change("voice", id, data.voice)
-					end,
-				}))
-			else
-				table.insert(kids, ui2.note("bx-audio did not list any voices."))
 			end
-			if which == "es" then
-				table.insert(kids, ui2.row("Spanish accent", "", ui2.segment("accent", { { "latam", "Latin America" }, { "es", "Spain" } }, ctx.value("accent", data.accent), function(id)
+			if lang ~= "en" then
+				table.insert(kids, ui2.row("Spanish accent", "", ui2.segment("accent", { { "latam", "Latin America" }, { "castilian", "Spain" } }, ctx.value("accent", data.accent), function(id)
 					ctx.change("accent", id, data.accent)
 				end)))
 			end
@@ -89,12 +95,22 @@ function M.view(ctx)
 		end
 		if localEngine then
 			table.insert(kids, ui2.button("use-server", "Use this server", "world", function()
+				-- what the fields show is what is sent, typed just now or saved before
 				local args = { "boxy", "voice", "set" }
+				local sent = {}
 				for _, field in ipairs(labels) do
-					local typed = scratch["server-" .. field[1]]
-					if typed and typed ~= "" then
-						table.insert(args, "--" .. field[1] .. "=" .. typed)
+					local name = field[1]
+					local shown = str(scratch["server-" .. name] or ctx.value(name, fields[name]))
+					sent[name] = shown
+					-- an emptied key name is sent too: it means "no key"
+					if shown ~= "" or (name == "key" and str(fields.key) ~= "") then
+						table.insert(args, "--" .. name .. "=" .. shown)
 					end
+				end
+				-- without these, switching would turn local speech off for a server that cannot be used
+				if str(sent.url) == "" or str(sent.model) == "" then
+					ctx.toast("Type the server address and model first.")
+					return
 				end
 				ctx.run(args, "Boxy uses the server")
 			end, "primary"))

@@ -1,0 +1,234 @@
+// The Boxy settings changes against the REAL bx-agents CLI: what BxOS sends is what bx-agents accepts, and Boxy still builds afterwards.
+// The other Boxy tests use a fake runner, which accepts any words. Skipped, and it says so, only where bx-agents is not installed
+// (`bxos ai agents install`, or BXOS_BXAGENTS names the program). Everything is written under a scratch HOME.
+// Run from src/: (cd src && matchbox ../tests/boxy_bxagents_test.bxs)
+testkit = new lib.Check( "boxy bx-agents" );
+environment = new bxos.util.Env();
+launcher = new bxos.models.ai.AiAgentHub().launcher();
+try {
+	found = systemExecute(
+			launcher,
+			[ "--version" ],
+			120,
+			true
+		).exitCode !=
+		127;
+} catch ( any e ) {
+	found = false;
+}
+if ( !found ) {
+	println(
+		"SKIPPED boxy bx-agents: bx-agents is not installed here (" & launcher & " did not start)"
+	);
+	exit( 0 );
+}
+
+home = testkit.tmp();
+boxlangHome = environment.get(
+	"BOXLANG_HOME",
+	environment.get( "HOME", "" ) & "/.boxlang"
+);
+project = home & "/Agents/Boxy";
+testkit.text(
+	project & "/Agent.yml",
+	fileRead(
+		expandPath( "resources/templates/agents/boxy/Agent.yml" )
+	)
+);
+testkit.text( project & "/instructions.md", "You are Boxy." );
+// the profile `bxos ai agents install` writes, on the mock provider so no model is needed
+testkit.text(
+	home & "/.bxagents/Agent.yml",
+	"profiles:" & char( 10 ) & "  bxos:" & char( 10 ) & "    provider: mock" & char(
+		10
+	) & "    model: test-model" & char( 10 )
+);
+
+/**
+ * Runs a program with the scratch folder as the home, so bx-agents reads and writes nothing of the person's.
+ *
+ * @param argv The program and its arguments.
+ * @param timeout Seconds to wait.
+ * @param input Text for standard input, "" for none.
+ *
+ * @return What systemExecute gives: exitCode and output.
+ */
+function scratchRun(
+	argv,
+	timeout,
+	input = ""
+) {
+	var words = [
+		"HOME=" & home,
+		"BOXLANG_HOME=" & boxlangHome,
+		"JAVA_TOOL_OPTIONS=-Duser.home=" & home
+	];
+	words.append( arguments.argv, true );
+	return systemExecute(
+		"env",
+		words,
+		max( arguments.timeout, 180 ),
+		true,
+		project,
+		"",
+		"",
+		true,
+		{},
+		false,
+		arguments.input
+	);
+}
+
+client = new bxos.models.boxy.BxAgentsClient(
+	scratchRun,
+	launcher,
+	project
+);
+listed = client.call( [ "settings", "list" ] );
+// nothing is written unless bx-agents says it writes under the scratch home
+if (
+	!testkit.check(
+		"bx-agents uses the scratch home: " & ( listed.data.file ?: listed.error ),
+		find( home, listed.data.file ?: "" )
+	)
+)
+	testkit.done();
+panel = new bxos.models.boxy.BoxyPanel(
+	client,
+	scratchRun,
+	{
+		restartIfRunning: function( name ) {
+			return false;
+		}
+	}
+);
+
+/**
+ * Applies one page's changes for real, as the panel does.
+ *
+ * @param area The page.
+ * @param changes A struct of panel key to value.
+ *
+ * @return The recorded result (code, message, data).
+ */
+function apply( area, changes ) {
+	return panel.change(
+		arguments.area,
+		arguments.changes,
+		false,
+		true
+	);
+}
+
+/**
+ * The settings Boxy would run with now.
+ *
+ * @return The flat values of `settings list --json`.
+ */
+function values() {
+	return client.call( [ "settings", "list" ] ).data.values;
+}
+
+/**
+ * Builds Boxy, then asks it one thing: the build checks the settings, and starting gives the agent its tools.
+ *
+ * @return A struct { ok, output }.
+ */
+function starts() {
+	var built = scratchRun(
+		[
+			launcher,
+			"build",
+			"--projectRoot=" & project
+		],
+		300
+	);
+	if ( built.exitCode != 0 || !find( "Build succeeded", built.output ) )
+		return {
+			ok: false,
+			output: built.output
+		};
+	var ran = scratchRun(
+		[
+			launcher,
+			"invoke",
+			"--message=hello",
+			"--projectRoot=" & project
+		],
+		300
+	);
+	return {
+		ok: ran.exitCode == 0 && find( "Mock response", ran.output ) > 0,
+		output: ran.output
+	};
+}
+
+// ---- booleans that are true, numbers, and values that start with a dash ----
+done = apply(
+	"memory",
+	{
+		maxMessages: 30,
+		skillsSave: true,
+		skillsAutoApprove: true,
+		countTokens: true,
+		notesOn: true
+	}
+);
+now = values();
+testkit.check(
+	"every switch can be turned on: " & ( done.message ?: "" ),
+	done.code == "ok" && now[ "usage" ] && now[ "skills.agentCanSave" ] && now[ "skills.autoApprove" ] &&
+			now[ "memory.maxMessages" ] == 30 &&
+		now[ "notes.approveForget" ]
+);
+testkit.check(
+	"ask before forgetting goes off and notes stay on",
+	apply( "memory", { approveForget: false } ).code == "ok" && !values()[ "notes.approveForget" ]
+);
+apply( "memory", { notesOn: false } );
+refused = false;
+try {
+	apply( "memory", { approveForget: false } );
+} catch ( any e ) {
+	refused = e.type == "BxOS.Usage";
+}
+testkit.check(
+	"with notes off, ask before forgetting writes nothing",
+	refused && !structKeyExists( values(), "notes.approveForget" )
+);
+
+// ---- folders ----
+added = apply( "tools", { allowedPaths: [ "~/Documents" ] } );
+started = starts();
+testkit.check(
+	"a folder can be added and Boxy still starts, with the reading tools: " & ( started.ok ? "" : started.output ),
+	added.code == "ok" && arrayFind( values()[ "tools" ], "readFile@bxai" ) && started.ok
+);
+removed = apply( "tools", { allowedPaths: [] } );
+started = starts();
+testkit.check(
+	"removing the last folder leaves no empty list and Boxy still starts: " & ( started.ok ? "" : started.output ),
+	removed.code == "ok" && !structKeyExists( values(), "toolOptions.bxai.allowedPaths" ) &&
+			!structKeyExists( values(), "tools" ) &&
+		started.ok
+);
+
+// ---- a write bx-agents refuses ----
+partly = apply(
+	"model",
+	{
+		"params.temperature": 0.5,
+		profile: "nope"
+	}
+);
+testkit.check(
+	"a refused write names what was not saved and what was",
+	partly.code == "failed" && find( "Could not save profile:", partly.message ) &&
+			find( "not saved: profile", partly.message ) &&
+		find(
+			"already saved: params.temperature",
+			partly.message
+		)
+);
+
+testkit.done();

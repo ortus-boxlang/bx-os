@@ -106,7 +106,13 @@ flat = {
 	"agentApi.rateLimit.perSeconds": 30,
 	"routines.maxRoutines": 20
 };
-fake = function( argv, timeout ) {
+inputs = [];
+fake = function(
+	argv,
+	timeout,
+	input = ""
+) {
+	inputs.append( input );
 	words = replace(
 		argv.toList( " " ),
 		" --projectRoot=/h/Agents/Boxy",
@@ -666,14 +672,14 @@ testkit.check(
 // ---- writes ----
 w = settings.write( "params.temperature", 0.5 );
 testkit.check(
-	"write: the value goes as --value=, with --agent, and the backup comes back as a name",
+	"write: the value goes on standard input, with --agent, and the backup comes back as a name",
 	w.ok && w.backup == "Agent.yml.20270101-093015" &&
-		calls[ calls.len() ] == "bxAgents settings set params.temperature --value=0.5 --agent=Boxy --json"
+			calls[ calls.len() ] == "bxAgents settings set params.temperature --stdin --agent=Boxy --json" &&
+		inputs[ inputs.len() ] == "0.5"
 );
 testkit.check(
 	"write: a value that starts with a dash is not taken for a flag",
-	settings.write( "params.temperature", -1 ).ok &&
-		calls[ calls.len() ] == "bxAgents settings set params.temperature --value=-1 --agent=Boxy --json"
+	settings.write( "params.temperature", -1 ).ok && inputs[ inputs.len() ] == "-1"
 );
 testkit.check(
 	"write: a null backup (no file yet) is an empty name",
@@ -1294,7 +1300,7 @@ p = settings.run(
 );
 testkit.check(
 	"run set without --yes: a plan, nothing written",
-	p.code == "plan" && !find( "--value=0.4", calls.toList( "|" ) )
+	p.code == "plan" && !find( "settings set", calls[ calls.len() ] )
 );
 y = settings.run(
 	"model",
@@ -1307,7 +1313,7 @@ y = settings.run(
 );
 testkit.check(
 	"run set --yes: written, backup reported",
-	y.code == "ok" && y.data.backup == "Agent.yml.20270101-093015" && find( "--value=0.4", calls[ calls.len() ] )
+	y.code == "ok" && y.data.backup == "Agent.yml.20270101-093015" && inputs[ inputs.len() ] == "0.4"
 );
 f = settings.run(
 	"model",
@@ -1653,6 +1659,23 @@ own.write(
 	1.25,
 	"voice"
 );
+// the panel names the language of a voice, so Automatic stays Automatic
+fakeBoxy.voiceState.lang = "auto";
+picked = [];
+fakeBoxy.voiceState.engine = "bx-audio";
+before = seen.len();
+named = own.write(
+	"voiceEs",
+	"alex",
+	"voice"
+);
+testkit.check(
+	"voice: a voice for one language says which, and leaves the Language setting alone",
+	named.ok && find( "voice local", seen[ before + 1 ] ) && find( """voiceFor"":""es""", seen[ before + 1 ] ) &&
+		!find( """lang""", seen[ before + 1 ] )
+);
+seen.deleteAt( seen.len() );
+fakeBoxy.voiceState.lang = "es";
 testkit.check(
 	"voice: a local edit goes to the local handler with the language, and never to set",
 	find( "voice local", seen[ 1 ] ) && find( """voice"":""dora""", seen[ 1 ] ) &&

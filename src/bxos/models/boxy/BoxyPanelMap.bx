@@ -33,7 +33,8 @@ class {
 	 * @param area The page: model, tools, memory, routines or activity.
 	 * @param changes A struct of panel key to new value.
 	 * @param values The flat values of `settings list --json`: the current settings.
-	 * @param defaults A struct { askTools, redactors } used when a feature is turned on and the settings do not say how.
+	 * @param defaults A struct { askTools, redactors } used when a feature is turned on and the settings do not say how,
+	 *		and home, the folder a leading `~` in a folder name stands for.
 	 *
 	 * @return A struct { ok, error, sets, unsets }: sets is an array of { key, value } for `settings set`, unsets an array of keys for `settings unset`.
 	 */
@@ -79,12 +80,14 @@ class {
 			}
 			switch ( arguments.area & "." & key ) {
 				case "tools.allowedPaths":
-					out.sets.append(
-						{
-							key: "toolOptions.bxai.allowedPaths",
-							value: value
-						}
+					var refused = composeFolders(
+						out,
+						value,
+						arguments.values,
+						arguments.defaults.home ?: ""
 					);
+					if ( len( refused ) )
+						return failure( refused );
 					break;
 				case "memory.maxMessages":
 					out.sets.append( {
@@ -93,15 +96,28 @@ class {
 					} );
 					break;
 				case "memory.notesOn":
-					if ( truthy( value ) )
+					if ( !truthy( value ) )
+						out.unsets.append( "notes" );
+					else if (
+						!notesOn( arguments.values ) && !structKeyExists( arguments.changes, "approveForget" )
+					)
 						out.sets.append( {
 							key: "notes.approveForget",
 							value: true
 						} );
-					else
-						out.unsets.append( "notes" );
 					break;
 				case "memory.approveForget":
+					// writing any notes.* key creates the notes block, which is what turns notes on
+					var notesAfter = structKeyExists( arguments.changes, "notesOn" )
+						? truthy( arguments.changes.notesOn )
+						: notesOn( arguments.values );
+					if ( !notesAfter ) {
+						if ( structKeyExists( arguments.changes, "notesOn" ) )
+							break;
+						return failure(
+							"Turn Keep notes about you on before changing how it forgets"
+						);
+					}
 					out.sets.append(
 						{
 							key: "notes.approveForget",
@@ -178,6 +194,107 @@ class {
 				value: list
 			} );
 		return out;
+	}
+
+	/**
+	 * Says whether the settings have a notes block, which is what keeps notes.
+	 *
+	 * @param values The flat values of `settings list --json`.
+	 *
+	 * @return True when there is a `notes` value or any `notes.` key.
+	 */
+	private boolean function notesOn( required struct values ) {
+		for ( var key in arguments.values )
+			if ( key == "notes" || left( key, 6 ) == "notes." )
+				return true;
+		return false;
+	}
+
+	/**
+	 * The bx-ai file tools that only read: what an agent needs to use its `allowedPaths`.
+	 *
+	 * @return The `tools` entries, as item@module.
+	 */
+	array function folderTools() {
+		return [
+			"readFile@bxai",
+			"readMultipleFiles@bxai",
+			"listDirectory@bxai",
+			"directoryTree@bxai",
+			"searchFiles@bxai",
+			"fileMetadata@bxai",
+			"pathExists@bxai"
+		];
+	}
+
+	/**
+	 * Adds the writes for "Folders Boxy can read". bx-agents refuses to build `toolOptions.bxai` without a bx-ai tool in `tools`, and
+	 * refuses an empty `allowedPaths`, so folders come with the reading tools (added in `tools+`) and no folder means no key at all.
+	 *
+	 * @param out The compose() result; its sets and unsets are added to.
+	 * @param value The folders: an array, a comma separated text, or an empty struct (how an emptied list can arrive).
+	 * @param values The flat values of `settings list --json`.
+	 * @param home What a leading `~` stands for.
+	 *
+	 * @return "" when done, else why not.
+	 */
+	private string function composeFolders(
+		required struct out,
+		required any value,
+		required struct values,
+		required string home
+	) {
+		var folders = [];
+		for ( var folder in isStruct( arguments.value ) && structIsEmpty( arguments.value )
+			? []
+			: asList( arguments.value ) ) {
+			if ( len( arguments.home ) && ( folder == "~" || left( folder, 2 ) == "~/" ) )
+				folder = arguments.home & mid(
+					folder,
+					2,
+					len( folder )
+				);
+			// `tmp` and `cwd` are bx-agents' own names; anything else has to be a full path
+			if ( left( folder, 1 ) != "/" && folder != "tmp" && folder != "cwd" )
+				return folder & " is not a full path: write it as /home/you/Documents or ~/Documents";
+			folders.append( folder );
+		}
+		var have = asList( arguments.values[ "tools" ] ?: [] );
+		var keep = have.filter(
+			function( tool ) {
+				return !arrayFind( folderTools(), tool );
+			}
+		);
+		if ( folders.len() ) {
+			arguments
+				.out
+				.sets
+				.append(
+					{
+						key: "toolOptions.bxai.allowedPaths",
+						value: folders
+					}
+				);
+			keep.append( folderTools(), true );
+		} else
+			arguments
+				.out
+				.unsets
+				.append( "toolOptions.bxai.allowedPaths" );
+		if ( keep.len() )
+			arguments
+				.out
+				.sets
+				.append( {
+					key: "tools+",
+					value: keep
+				} );
+		else
+			arguments
+				.out
+				.unsets
+				.append( "tools+" );
+		return "";
 	}
 
 	/**
