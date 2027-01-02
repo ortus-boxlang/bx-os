@@ -348,8 +348,8 @@ mb_builds_bxos() {
 }
 # The other half of the capability check: does MatchBox compile each class file once? MatchBox's "Compile and store each class
 # once" fix (commit e7812e6) is on develop, but a snapshot or release built before it has bif-tui and still explodes on BxOS's ~200 classes:
-# minutes, >50 GB and a 1.2 GB binary instead of ~20 MB. Two cross-referencing class files make a fixed compiler report
-# "Circular class reference" quickly; the unfixed one recurses until it overflows the stack. Copy of scripts/lib/matchbox-ref.sh:
+# minutes, >50 GB and a 1.2 GB binary instead of ~20 MB. A fixed compiler builds two cross-referencing class files
+# quickly (or reports "Circular class reference"); the unfixed one recurses until it overflows the stack. Copy of scripts/lib/matchbox-ref.sh:
 # this script ships alone in the install bundle and cannot source that file.
 mb_shares_class_files() {
 	local mb="$1" dir out rc=0
@@ -365,7 +365,7 @@ mb_shares_class_files() {
 		out="$(cd "$dir" && ulimit -c 0 && ulimit -v 2097152 && "$mb" --build --output probe.bxb main.bxs </dev/null 2>&1)" || rc=1
 	fi
 	rm -rf "$dir"
-	(( rc != 0 )) && [[ "$out" == *"Circular class reference"* ]]
+	(( rc == 0 )) || [[ "$out" == *"Circular class reference"* ]]
 }
 mb_can_compile_bxos() { mb_builds_bxos "$1" && mb_shares_class_files "$1"; }
 mb_cannot_compile_message() {  # the active MatchBox version

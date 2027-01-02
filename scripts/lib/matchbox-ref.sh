@@ -70,8 +70,8 @@ mb_builds_bxos() {
 # mb_shares_class_files BINARY: does this MatchBox compile each class file once instead of once per reference?
 # MatchBox's "Compile and store each class once" fix (commit e7812e6) is on develop, but a snapshot or release built before it lacks it.
 # Without it, BxOS's ~200 classes are recompiled at every `new`, taking minutes and >50 GB and embedding one class ~15000 times
-# (a 1.2 GB binary instead of ~20 MB). The probe compiles two class files that refer to each other: a fixed compiler reports
-# "Circular class reference" and exits 1; the unfixed one recurses until it overflows the stack. It is a bytecode compile, so it is
+# (a 1.2 GB binary instead of ~20 MB). The probe compiles two class files that refer to each other: a fixed compiler builds them
+# (or reports "Circular class reference"); the unfixed one recurses until it overflows the stack. It is a bytecode compile, so it is
 # fast either way. (bootstrap/install.sh has the same probe: it ships alone in the install bundle and cannot source this file.)
 mb_shares_class_files() {
 	local mb="$1" dir out rc=0
@@ -88,7 +88,7 @@ mb_shares_class_files() {
 		out="$(cd "$dir" && ulimit -c 0 && ulimit -v 2097152 && "$mb" --build --output probe.bxb main.bxs </dev/null 2>&1)" || rc=1
 	fi
 	rm -rf "$dir"
-	(( rc != 0 )) && [[ "$out" == *"Circular class reference"* ]]
+	(( rc == 0 )) || [[ "$out" == *"Circular class reference"* ]]
 }
 # mb_require_bxos_capable BINARY: returns 0, or prints why this MatchBox cannot compile BxOS and returns 1. Never switches to another MatchBox.
 mb_require_bxos_capable() {
