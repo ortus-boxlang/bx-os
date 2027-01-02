@@ -9,7 +9,23 @@
  */
 class {
 	/** Apple's SoC ids (the device tree's apple,tNNNN) and the chip each one is. */
-	variables.CHIPS = { "t8103": "M1", "t6000": "M1 Pro", "t6001": "M1 Max", "t6002": "M1 Ultra", "t8112": "M2", "t6020": "M2 Pro", "t6021": "M2 Max", "t6022": "M2 Ultra", "t8122": "M3", "t6030": "M3 Pro", "t6031": "M3 Max", "t6034": "M3 Max", "t8132": "M4", "t6040": "M4 Pro", "t6041": "M4 Max" };
+	variables.CHIPS = {
+		"t8103": "M1",
+		"t6000": "M1 Pro",
+		"t6001": "M1 Max",
+		"t6002": "M1 Ultra",
+		"t8112": "M2",
+		"t6020": "M2 Pro",
+		"t6021": "M2 Max",
+		"t6022": "M2 Ultra",
+		"t8122": "M3",
+		"t6030": "M3 Pro",
+		"t6031": "M3 Max",
+		"t6034": "M3 Max",
+		"t8132": "M4",
+		"t6040": "M4 Pro",
+		"t6041": "M4 Max"
+	};
 
 	/**
 	 * Builds the reader.
@@ -20,7 +36,9 @@ class {
 	 * @return This instance.
 	 */
 	function init( root = "", runner = "" ) {
-		variables.root = len( arguments.root ) ? arguments.root : new bxos.util.Env().get( "BXOS_PLATFORM_ROOT", "" );
+		variables.root = len( arguments.root )
+			? arguments.root
+			: new bxos.util.Env().get( "BXOS_PLATFORM_ROOT", "" );
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
 	}
@@ -66,10 +84,16 @@ class {
 			if ( find( "apple," & lCase( id ) & ",", text ) ) {
 				var chip = variables.CHIPS[ id ];
 				var family = listFirst( chip, " " );
-				return { chip: chip, support: listFind( "M1,M2", family ) ? "full" : ( family == "M3" ? "partial" : "none" ) };
+				return {
+					chip: chip,
+					support: listFind( "M1,M2", family ) ? "full" : ( family == "M3" ? "partial" : "none" )
+				};
 			}
 		}
-		return { chip: "", support: "none" };
+		return {
+			chip: "",
+			support: "none"
+		};
 	}
 
 	/**
@@ -81,7 +105,11 @@ class {
 	 *
 	 * @return True when the [asahi-alarm] repository is configured, linux-asahi is installed, or the kernel release names asahi.
 	 */
-	boolean function asahiFrom( required string pacmanConf, string kernelRelease = "", boolean kernelPackage = false ) {
+	boolean function asahiFrom(
+		required string pacmanConf,
+		string kernelRelease = "",
+		boolean kernelPackage = false
+	) {
 		for ( var line in listToArray( arguments.pacmanConf, char( 10 ) ) ) {
 			if ( trim( line ) == "[asahi-alarm]" )
 				return true;
@@ -113,7 +141,11 @@ class {
 		var dir = variables.root & "/var/lib/pacman/local";
 		if ( !directoryExists( dir ) )
 			return false;
-		for ( var name in directoryList( dir, false, "name" ) ) {
+		for ( var name in directoryList(
+			dir,
+			false,
+			"name"
+		) ) {
 			if ( reFind( "^linux-asahi-[0-9]", name ) )
 				return true;
 		}
@@ -144,7 +176,12 @@ class {
 		var hw = new bxos.models.installer.InstallerHardware();
 		var a = arch();
 		var cpu = hw.parseCpu( readSystem( "/proc/cpuinfo" ) );
-		var compatible = replace( readSystem( "/proc/device-tree/compatible" ), char( 0 ), ",", "all" );
+		var compatible = replace(
+			readSystem( "/proc/device-tree/compatible" ),
+			char( 0 ),
+			",",
+			"all"
+		);
 		var sysVendor = trim( readSystem( "/sys/class/dmi/id/sys_vendor" ) );
 		// the T2 bridge only matters on an Intel Mac, so lspci runs only there (the same reader as the installer's hardware page)
 		var t2 = false;
@@ -152,16 +189,42 @@ class {
 			var lspci = variables.proc.exec( [ "lspci", "-nnk" ], 20 );
 			t2 = hw.parseLspci( lspci.exitCode == 0 ? lspci.output : "" ).t2;
 		}
-		var profile = hw.profileFor( a, cpu.vendor, sysVendor, compatible, t2 );
-		var model = trim( replace( readSystem( "/proc/device-tree/model" ), char( 0 ), "", "all" ) );
-		var out = { profile: profile, arch: a, model: model, chip: "", support: "", asahi: false, loader: loader(), notes: [] };
+		var profile = hw.profileFor(
+			a,
+			cpu.vendor,
+			sysVendor,
+			compatible,
+			t2
+		);
+		var model = trim(
+			replace(
+				readSystem( "/proc/device-tree/model" ),
+				char( 0 ),
+				"",
+				"all"
+			)
+		);
+		var out = {
+			profile: profile,
+			arch: a,
+			model: model,
+			chip: "",
+			support: "",
+			asahi: false,
+			loader: loader(),
+			notes: []
+		};
 		if ( profile != "apple-silicon" )
 			return out;
 		var c = chipFor( compatible );
 		var release = variables.proc.exec( [ "uname", "-r" ], 10 );
 		out.chip = c.chip;
 		out.support = c.support;
-		out.asahi = asahiFrom( readSystem( "/etc/pacman.conf" ), release.exitCode == 0 ? trim( release.output ) : "", kernelPackage() );
+		out.asahi = asahiFrom(
+			readSystem( "/etc/pacman.conf" ),
+			release.exitCode == 0 ? trim( release.output ) : "",
+			kernelPackage()
+		);
 		out.notes = notesFor( out );
 		return out;
 	}
@@ -178,12 +241,22 @@ class {
 		if ( arguments.p.profile != "apple-silicon" )
 			return notes;
 		if ( !arguments.p.asahi )
-			notes.append( "This Apple Silicon Mac does not run Asahi Alarm. Install Asahi Alarm from macOS first, then BxOS on top of it." );
+			notes.append(
+				"This Apple Silicon Mac does not run Asahi Alarm. Install Asahi Alarm from macOS first, then BxOS on top of it."
+			);
 		if ( arguments.p.support == "partial" )
-			notes.append( "Asahi supports the " & arguments.p.chip & " only in part: the GPU and some devices are still in progress." );
+			notes.append(
+				"Asahi supports the " & arguments.p.chip & " only in part: the GPU and some devices are still in progress."
+			);
 		else if ( arguments.p.support == "none" )
-			notes.append( "Asahi does not support " & ( len( arguments.p.chip ) ? "the " & arguments.p.chip : "this chip" ) & " yet." );
-		notes.append( "No TPM, no Touch ID, and external displays over USB-C are still in progress on Asahi." );
+			notes.append(
+				"Asahi does not support " & (
+					len( arguments.p.chip ) ? "the " & arguments.p.chip : "this chip"
+				) & " yet."
+			);
+		notes.append(
+			"No TPM, no Touch ID, and external displays over USB-C are still in progress on Asahi."
+		);
 		return notes;
 	}
 
@@ -198,6 +271,18 @@ class {
 		var p = arguments.given.count() ? arguments.given : data();
 		if ( p.profile != "apple-silicon" )
 			return "";
-		return "Apple Silicon" & ( len( p.chip ) ? " (" & p.chip & ")" : "" ) & ( p.asahi ? " on Asahi Alarm" : ", without Asahi Alarm" ) & ( p.loader != "unknown" ? ", " & ( { limine: "Limine", grub: "GRUB", "systemd-boot": "systemd-boot" }[ p.loader ] ) : "" );
+		return "Apple Silicon" & ( len( p.chip ) ? " (" & p.chip & ")" : "" ) & (
+			p.asahi ? " on Asahi Alarm" : ", without Asahi Alarm"
+		) & (
+			p.loader != "unknown"
+				? ", " & (
+					{
+						limine: "Limine",
+						grub: "GRUB",
+						"systemd-boot": "systemd-boot"
+					}[ p.loader ]
+				)
+				: ""
+		);
 	}
 }

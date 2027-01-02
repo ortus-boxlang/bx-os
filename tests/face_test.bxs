@@ -6,42 +6,166 @@ lf = char( 10 );
 // a runner where bxos-face is on the PATH and answers status with an IR camera; every other program is missing
 fake = function( argv, timeout ) {
 	if ( argv[ 1 ] == "sh" )
-		return { exitCode: argv[ 5 ] == "bxos-face" ? 0 : 1, output: "", timeout: false };
+		return {
+			exitCode: argv[ 5 ] == "bxos-face" ? 0 : 1,
+			output: "",
+			timeout: false
+		};
 	if ( argv.len() >= 4 && argv[ 3 ] == "bxos-face" && argv[ 4 ] == "status" )
-		return { exitCode: 0, output: "{""camera"":{""present"":true,""name"":""IR Cam"",""device"":""/dev/video2"",""ir"":true,""emitter"":false},""models"":{""installed"":false,""version"":"""",""size_mb"":0},""users"":[{""user"":""sam"",""poses"":5}]}", timeout: false };
-	return { exitCode: 127, output: "", timeout: false };
+		return {
+			exitCode: 0,
+			output: "{""camera"":{""present"":true,""name"":""IR Cam"",""device"":""/dev/video2"",""ir"":true,""emitter"":false},""models"":{""installed"":false,""version"":"""",""size_mb"":0},""users"":[{""user"":""sam"",""poses"":5}]}",
+			timeout: false
+		};
+	return {
+		exitCode: 127,
+		output: "",
+		timeout: false
+	};
 };
 face = new bxos.models.security.Face( fake );
 
 // ---- the PAM line ----
 original = "##%PAM-1.0" & lf & lf & "auth       required     pam_securetty.so" & lf & "auth       include      system-local-login" & lf & "account    include      system-local-login" & lf;
 added = face.addLine( original );
-lines = listToArray( added, lf, true );
-testkit.check( "addLine: our line before the first auth line", lines[ 3 ] == "auth sufficient pam_bxos_face.so services=greetd timeout=5 ##" & " bxos face" && lines[ 4 ] == "auth       required     pam_securetty.so" );
-testkit.check( "addLine: twice is once", face.addLine( added ) == added );
-testkit.check( "addLine: no auth line gives nothing", face.addLine( "account include x" & lf ) == "" );
-testkit.check( "removeLine: back byte for byte", face.removeLine( added ) == original );
-testkit.check( "hasOurs: the fingerprint line is not ours", !face.hasOurs( "auth sufficient pam_fprintd.so ##" & " bxos fingerprint" ) );
+lines = listToArray(
+	added,
+	lf,
+	true
+);
+testkit.check(
+	"addLine: our line before the first auth line",
+	lines[ 3 ] == "auth sufficient pam_bxos_face.so services=greetd timeout=5 ##" & " bxos face" &&
+		lines[ 4 ] == "auth       required     pam_securetty.so"
+);
+testkit.check(
+	"addLine: twice is once",
+	face.addLine( added ) == added
+);
+testkit.check(
+	"addLine: no auth line gives nothing",
+	face.addLine( "account include x" & lf ) == ""
+);
+testkit.check(
+	"removeLine: back byte for byte",
+	face.removeLine( added ) == original
+);
+testkit.check(
+	"hasOurs: the fingerprint line is not ours",
+	!face.hasOurs(
+		"auth sufficient pam_fprintd.so ##" & " bxos fingerprint"
+	)
+);
 
 // ---- the camera ----
-testkit.check( "camera: bxos-face's IR camera wins", face.mergeCamera( { present: false, name: "" }, { present: true, name: "IR Cam", device: "/dev/video2", ir: true, emitter: true } ).device == "/dev/video2" );
-plain = face.mergeCamera( { present: false, name: "" }, { present: true, name: "Webcam", device: "/dev/video0", ir: false, emitter: false } );
-testkit.check( "camera: a plain webcam is not enough", !plain.present && !plain.ir && plain.device == "" );
-hw = face.mergeCamera( { present: true, name: "Integrated IR Camera" }, {} );
-testkit.check( "camera: the installer's check alone counts", hw.present && hw.ir && hw.name == "Integrated IR Camera" && !hw.emitter );
+testkit.check(
+	"camera: bxos-face's IR camera wins",
+	face.mergeCamera(
+			{
+				present: false,
+				name: ""
+			},
+			{
+				present: true,
+				name: "IR Cam",
+				device: "/dev/video2",
+				ir: true,
+				emitter: true
+			}
+		).device ==
+		"/dev/video2"
+);
+plain = face.mergeCamera(
+	{
+		present: false,
+		name: ""
+	},
+	{
+		present: true,
+		name: "Webcam",
+		device: "/dev/video0",
+		ir: false,
+		emitter: false
+	}
+);
+testkit.check(
+	"camera: a plain webcam is not enough",
+	!plain.present && !plain.ir && plain.device == ""
+);
+hw = face.mergeCamera(
+	{
+		present: true,
+		name: "Integrated IR Camera"
+	},
+	{}
+);
+testkit.check(
+	"camera: the installer's check alone counts",
+	hw.present && hw.ir && hw.name == "Integrated IR Camera" && !hw.emitter
+);
 
 // ---- bxos-face's JSON ----
-testkit.check( "lastJson: the result after the progress lines", face.lastJson( "{""step"":""look straight""}" & lf & "{""user"":""sam"",""poses"":5}" & lf ).poses == 5 );
-testkit.check( "lastJson: none gives an empty struct", structCount( face.lastJson( "oops" ) ) == 0 );
-testkit.check( "validUser: names useradd takes", face.validUser( "sam" ) && face.validUser( "_build-1" ) && !face.validUser( "Sam" ) && !face.validUser( "a;b" ) && !face.validUser( "" ) );
+testkit.check(
+	"lastJson: the result after the progress lines",
+	face.lastJson(
+			"{""step"":""look straight""}" & lf & "{""user"":""sam"",""poses"":5}" & lf
+		).poses ==
+		5
+);
+testkit.check(
+	"lastJson: none gives an empty struct",
+	structCount( face.lastJson( "oops" ) ) == 0
+);
+testkit.check(
+	"validUser: names useradd takes",
+	face.validUser( "sam" ) && face.validUser( "_build-1" ) && !face.validUser( "Sam" ) &&
+			!face.validUser( "a;b" ) &&
+		!face.validUser( "" )
+);
 
 // ---- results with the fake runner ----
 s = face.summary();
-testkit.check( "summary: installed, the IR camera, models missing, sam enrolled", s.installed && s.read && s.camera.present && s.camera.name == "IR Cam" && !s.models.installed && s.users[ 1 ].user == "sam" && !s.service.running );
-testkit.check( "posesOf: 5 for sam, 0 for others", face.posesOf( s.users, "sam" ) == 5 && face.posesOf( s.users, "dev" ) == 0 );
-plan = face.enroll( "sam", false, false );
-testkit.check( "enroll: a plan that downloads the models first", plan.code == "plan" && find( "models fetch", plan.data.commands[ 1 ] ) > 0 && find( "enroll sam", plan.data.commands[ 2 ] ) > 0 );
-testkit.check( "enroll: a bad user name is usage", face.enroll( "a;b", true, false ).code == "usage" );
-testkit.check( "onOff: an unknown place is usage", face.onOff( true, "sudo", true, false ).code == "usage" );
-testkit.check( "places: only the login screen", face.places().toList() == "login" );
+testkit.check(
+	"summary: installed, the IR camera, models missing, sam enrolled",
+	s.installed && s.read && s.camera.present && s.camera.name == "IR Cam" && !s.models.installed &&
+			s.users[ 1 ].user == "sam" &&
+		!s.service.running
+);
+testkit.check(
+	"posesOf: 5 for sam, 0 for others",
+	face.posesOf( s.users, "sam" ) == 5 && face.posesOf( s.users, "dev" ) == 0
+);
+plan = face.enroll(
+	"sam",
+	false,
+	false
+);
+testkit.check(
+	"enroll: a plan that downloads the models first",
+	plan.code == "plan" && find( "models fetch", plan.data.commands[ 1 ] ) > 0 &&
+		find( "enroll sam", plan.data.commands[ 2 ] ) > 0
+);
+testkit.check(
+	"enroll: a bad user name is usage",
+	face.enroll(
+			"a;b",
+			true,
+			false
+		).code ==
+		"usage"
+);
+testkit.check(
+	"onOff: an unknown place is usage",
+	face.onOff(
+			true,
+			"sudo",
+			true,
+			false
+		).code ==
+		"usage"
+);
+testkit.check(
+	"places: only the login screen",
+	face.places().toList() == "login"
+);
 testkit.done( "face tests passed" );

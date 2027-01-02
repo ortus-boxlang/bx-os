@@ -68,9 +68,22 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function parseCapture( text ) {
 		var out = [];
-		var chunks = listToArray( replace( arguments.text, "member=Notify", char( 1 ), "all" ), char( 1 ), true );
+		var chunks = listToArray(
+			replace(
+				arguments.text,
+				"member=Notify",
+				char( 1 ),
+				"all"
+			),
+			char( 1 ),
+			true
+		);
 		for ( var i = 2; i <= chunks.len(); i++ ) {
-			var lines = listToArray( chunks[ i ], char( 10 ), true );
+			var lines = listToArray(
+				chunks[ i ],
+				char( 10 ),
+				true
+			);
 			// the first line is the rest of the header; the arguments follow it
 			var args = [];
 			var j = 2;
@@ -82,19 +95,54 @@ class extends="bxos.core.BaseModel" {
 				continue;
 			var str = function( l ) {
 				var t = trim( l );
-				return reFind( "^string """, t ) ? reReplace( mid( t, 9, len( t ) ), """$", "" ) : "";
+				return reFind( "^string """, t )
+					? reReplace(
+						mid(
+							t,
+							9,
+							len( t )
+						),
+						"""$",
+						""
+					)
+					: "";
 			};
 			var body = [];
 			for ( var k = 5; k <= args.len(); k++ )
 				body.append( k == 5 ? str( args[ k ] ) : args[ k ] );
 			var bodyText = body.toList( char( 10 ) );
 			if ( args.len() > 5 )
-				bodyText = reReplace( bodyText, """\s*$", "" );
+				bodyText = reReplace(
+					bodyText,
+					"""\s*$",
+					""
+				);
 			var urgency = 1;
-			var u = reFind( "string ""urgency""\s+variant\s+byte ([0-9])", chunks[ i ], 1, true );
+			var u = reFind(
+				"string ""urgency""\s+variant\s+byte ([0-9])",
+				chunks[ i ],
+				1,
+				true
+			);
 			if ( u.pos[ 1 ] > 0 )
-				urgency = int( val( mid( chunks[ i ], u.pos[ 2 ], 1 ) ) );
-			out.append( { app: str( args[ 1 ] ), summary: str( args[ 4 ] ), body: bodyText, urgency: urgency, icon: str( args[ 3 ] ) } );
+				urgency = int(
+					val(
+						mid(
+							chunks[ i ],
+							u.pos[ 2 ],
+							1
+						)
+					)
+				);
+			out.append(
+				{
+					app: str( args[ 1 ] ),
+					summary: str( args[ 4 ] ),
+					body: bodyText,
+					urgency: urgency,
+					icon: str( args[ 3 ] )
+				}
+			);
 		}
 		return out;
 	}
@@ -117,7 +165,19 @@ class extends="bxos.core.BaseModel" {
 			var app = len( n.app ) ? n.app : "Other";
 			if ( arrayFindNoCase( muted, app ) )
 				continue;
-			log.append( { id: next, app: app, summary: n.summary, body: n.body, urgency: n.urgency, icon: n.icon ?: "", time: epochNow(), dismissed: false, pinned: false } );
+			log.append(
+				{
+					id: next,
+					app: app,
+					summary: n.summary,
+					body: n.body,
+					urgency: n.urgency,
+					icon: n.icon ?: "",
+					time: epochNow(),
+					dismissed: false,
+					pinned: false
+				}
+			);
 			next++;
 			added++;
 		}
@@ -135,7 +195,11 @@ class extends="bxos.core.BaseModel" {
 			log.deleteAt( i );
 			over--;
 		}
-		variables.store.write( "notifications", logFile(), log );
+		variables.store.write(
+			"notifications",
+			logFile(),
+			log
+		);
 		return added;
 	}
 
@@ -164,7 +228,20 @@ class extends="bxos.core.BaseModel" {
 	 * @return Epoch seconds.
 	 */
 	function epochNow() {
-		return int( dateDiff( "s", createDateTime( 1970, 1, 1, 0, 0, 0 ), now( "UTC" ) ) );
+		return int(
+			dateDiff(
+				"s",
+				createDateTime(
+					1970,
+					1,
+					1,
+					0,
+					0,
+					0
+				),
+				now( "UTC" )
+			)
+		);
 	}
 
 	/**
@@ -177,7 +254,15 @@ class extends="bxos.core.BaseModel" {
 	function capture( seconds ) {
 		if ( !variables.proc.has( "dbus-monitor" ) )
 			return -1;
-		var r = variables.proc.exec( [ "timeout", toString( arguments.seconds ), "dbus-monitor", "interface='org.freedesktop.Notifications',member='Notify'" ], arguments.seconds + 10 );
+		var r = variables.proc.exec(
+			[
+				"timeout",
+				toString( arguments.seconds ),
+				"dbus-monitor",
+				"interface='org.freedesktop.Notifications',member='Notify'"
+			],
+			arguments.seconds + 10
+		);
 		return record( parseCapture( r.output ) );
 	}
 
@@ -193,8 +278,18 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.mode == "once" ) {
 			var n = capture( max( 1, min( 3600, arguments.seconds ) ) );
 			if ( n < 0 )
-				return variables.out.say( "precondition", { error: "dbus-monitor was not found" }, false, [ "error: dbus-monitor was not found (install dbus)" ] );
-			return variables.out.say( "ok", { logged: n }, false, [ "Logged " & n & " notification" & ( n == 1 ? "" : "s" ) & "." ] );
+				return variables.out.say(
+					"precondition",
+					{ error: "dbus-monitor was not found" },
+					false,
+					[ "error: dbus-monitor was not found (install dbus)" ]
+				);
+			return variables.out.say(
+				"ok",
+				{ logged: n },
+				false,
+				[ "Logged " & n & " notification" & ( n == 1 ? "" : "s" ) & "." ]
+			);
 		}
 		if ( arguments.mode == "loop" ) {
 			// the service: round after round, until it is stopped
@@ -203,20 +298,69 @@ class extends="bxos.core.BaseModel" {
 		}
 		var up = variables.systemd.isActive( "bxos-notify-watch.service", true );
 		if ( arguments.mode == "status" )
-			return variables.out.say( "ok", { running: up }, false, [ "Notification watcher: " & ( up ? "running" : "not running" ) ] );
+			return variables.out.say(
+				"ok",
+				{ running: up },
+				false,
+				[ "Notification watcher: " & ( up ? "running" : "not running" ) ]
+			);
 		if ( arguments.mode == "stop" ) {
 			variables.systemd.stop( "bxos-notify-watch.service", true );
-			return variables.out.say( "ok", { running: false }, false, [ "Notification watcher stopped." ] );
+			return variables.out.say(
+				"ok",
+				{ running: false },
+				false,
+				[ "Notification watcher stopped." ]
+			);
 		}
 		if ( up )
-			return variables.out.say( "ok", { running: true, started: false }, false, [ "Notification watcher is already running." ] );
+			return variables.out.say(
+				"ok",
+				{
+					running: true,
+					started: false
+				},
+				false,
+				[ "Notification watcher is already running." ]
+			);
 		if ( !variables.proc.has( "systemd-run" ) )
-			return variables.out.say( "precondition", { error: "systemd-run was not found" }, false, [ "error: systemd-run was not found (the watcher needs a systemd user session)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "systemd-run was not found" },
+				false,
+				[ "error: systemd-run was not found (the watcher needs a systemd user session)" ]
+			);
 		var self = variables.environ.get( "BXOS_SELF", "bxos" );
-		var t = variables.proc.exec( [ "systemd-run", "--user", "--quiet", "--unit=bxos-notify-watch", "--property=Restart=always", self, "notify", "watch", "--loop" ], 30 );
+		var t = variables.proc.exec(
+			[
+				"systemd-run",
+				"--user",
+				"--quiet",
+				"--unit=bxos-notify-watch",
+				"--property=Restart=always",
+				self,
+				"notify",
+				"watch",
+				"--loop"
+			],
+			30
+		);
 		if ( t.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( t.output ) }, false, [ "error: could not start the watcher: " & trim( t.output ) ] );
-		return variables.out.say( "ok", { running: true, started: true }, false, [ "Notification watcher started." ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( t.output ) },
+				false,
+				[ "error: could not start the watcher: " & trim( t.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			{
+				running: true,
+				started: true
+			},
+			false,
+			[ "Notification watcher started." ]
+		);
 	}
 
 	/**
@@ -245,18 +389,33 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function list() {
 		var muted = mutedApps();
-		var live = readLog().filter( function( n ) {
-			return n.dismissed != true && !arrayFindNoCase( muted, n.app );
-		} );
+		var live = readLog().filter(
+			function( n ) {
+				return n.dismissed != true && !arrayFindNoCase( muted, n.app );
+			}
+		);
 		var icons = {};
-		var names = [ "low", "normal", "critical" ];
+		var names = [
+			"low",
+			"normal",
+			"critical"
+		];
 		var byApp = {};
 		var order = [];
 		var pinned = [];
 		var total = 0;
 		for ( var i = live.len(); i >= 1; i-- ) {
 			var n = live[ i ];
-			var item = { id: n.id, app: n.app, summary: n.summary, body: n.body, urgency: names[ max( 0, min( 2, int( val( n.urgency ?: 1 ) ) ) ) + 1 ], icon: iconOf( n, icons ), pinned: n.pinned == true, time: n.time };
+			var item = {
+				id: n.id,
+				app: n.app,
+				summary: n.summary,
+				body: n.body,
+				urgency: names[ max( 0, min( 2, int( val( n.urgency ?: 1 ) ) ) ) + 1 ],
+				icon: iconOf( n, icons ),
+				pinned: n.pinned == true,
+				time: n.time
+			};
 			if ( item.pinned ) {
 				pinned.append( item );
 				continue;
@@ -268,23 +427,48 @@ class extends="bxos.core.BaseModel" {
 			byApp[ n.app ].append( item );
 			total++;
 		}
-		var groups = order.map( function( a ) {
-			return { app: a, count: byApp[ a ].len(), items: byApp[ a ] };
-		} );
-		var lines = groups.map( function( g ) {
-			return g.app & " (" & g.count & ")" & char( 10 ) & g.items.map( function( x ) {
-				return "  " & x.id & "  " & x.summary;
-			} ).toList( char( 10 ) );
-		} );
+		var groups = order.map(
+			function( a ) {
+				return {
+					app: a,
+					count: byApp[ a ].len(),
+					items: byApp[ a ]
+				};
+			}
+		);
+		var lines = groups.map(
+			function( g ) {
+				return g.app & " (" & g.count & ")" & char( 10 ) & g
+					.items
+					.map(
+						function( x ) {
+							return "  " & x.id & "  " & x.summary;
+						}
+					)
+					.toList( char( 10 ) );
+			}
+		);
 		if ( pinned.len() )
 			lines.prepend(
-				"Pinned" & char( 10 ) & pinned.map( function( x ) {
-					return "  " & x.id & "  " & x.summary;
-				} ).toList( char( 10 ) )
+				"Pinned" & char( 10 ) & pinned.map(
+					function( x ) {
+						return "  " & x.id & "  " & x.summary;
+					}
+				).toList( char( 10 ) )
 			);
 		if ( !lines.len() )
 			lines = [ "No recent notifications." ];
-		return variables.out.say( "ok", { total: total, groups: groups, pinned: pinned, muted: muted }, false, lines );
+		return variables.out.say(
+			"ok",
+			{
+				total: total,
+				groups: groups,
+				pinned: pinned,
+				muted: muted
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -296,9 +480,18 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The exit code; 4 when nothing was named.
 	 */
-	function dismiss( id, app, all ) {
+	function dismiss(
+		id,
+		app,
+		all
+	) {
 		if ( arguments.id < 1 && !len( arguments.app ) && !arguments.all )
-			return variables.out.say( "precondition", { error: "name an id, --app or --all" }, false, [ "error: name an id, --app APP or --all" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "name an id, --app or --all" },
+				false,
+				[ "error: name an id, --app APP or --all" ]
+			);
 		var log = readLog();
 		var count = 0;
 		for ( var n in log ) {
@@ -317,10 +510,19 @@ class extends="bxos.core.BaseModel" {
 				count++;
 			}
 		}
-		variables.store.write( "notifications", logFile(), log );
+		variables.store.write(
+			"notifications",
+			logFile(),
+			log
+		);
 		if ( arguments.all && variables.proc.has( "noctalia" ) )
 			msg( [ "notification-clear-active" ] );
-		return variables.out.say( "ok", { dismissed: count }, false, [ "Dismissed " & count & "." ] );
+		return variables.out.say(
+			"ok",
+			{ dismissed: count },
+			false,
+			[ "Dismissed " & count & "." ]
+		);
 	}
 
 	/**
@@ -340,9 +542,26 @@ class extends="bxos.core.BaseModel" {
 				hit = true;
 			}
 		if ( !hit )
-			return variables.out.say( "precondition", { error: "no notification " & arguments.id }, false, [ "error: no notification " & arguments.id & " (bxos notify list)" ] );
-		variables.store.write( "notifications", logFile(), log );
-		return variables.out.say( "ok", { id: arguments.id, pinned: arguments.on }, false, [ ( arguments.on ? "Pinned " : "Unpinned " ) & arguments.id & "." ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "no notification " & arguments.id },
+				false,
+				[ "error: no notification " & arguments.id & " (bxos notify list)" ]
+			);
+		variables.store.write(
+			"notifications",
+			logFile(),
+			log
+		);
+		return variables.out.say(
+			"ok",
+			{
+				id: arguments.id,
+				pinned: arguments.on
+			},
+			false,
+			[ ( arguments.on ? "Pinned " : "Unpinned " ) & arguments.id & "." ]
+		);
 	}
 
 	/**
@@ -355,7 +574,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function mute( app, on ) {
 		if ( !len( trim( arguments.app ) ) )
-			return variables.out.say( "precondition", { error: "name an app" }, false, [ "error: name an app, for example: bxos notify mute Slack" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "name an app" },
+				false,
+				[ "error: name an app, for example: bxos notify mute Slack" ]
+			);
 		var target = lCase( arguments.app );
 		var muted = mutedApps().filter( function( a ) {
 			return lCase( a ) != target;
@@ -366,10 +590,26 @@ class extends="bxos.core.BaseModel" {
 			for ( var n in log )
 				if ( n.app == arguments.app && n.pinned != true )
 					n.dismissed = true;
-			variables.store.write( "notifications", logFile(), log );
+			variables.store.write(
+				"notifications",
+				logFile(),
+				log
+			);
 		}
-		variables.store.write( "notifications-muted", mutedFile(), muted );
-		return variables.out.say( "ok", { app: arguments.app, muted: arguments.on }, false, [ ( arguments.on ? "Muted " : "Unmuted " ) & arguments.app & "." ] );
+		variables.store.write(
+			"notifications-muted",
+			mutedFile(),
+			muted
+		);
+		return variables.out.say(
+			"ok",
+			{
+				app: arguments.app,
+				muted: arguments.on
+			},
+			false,
+			[ ( arguments.on ? "Muted " : "Unmuted " ) & arguments.app & "." ]
+		);
 	}
 
 	/**
@@ -385,26 +625,78 @@ class extends="bxos.core.BaseModel" {
 			return x.id == want;
 		} );
 		if ( !hit.len() )
-			return variables.out.say( "precondition", { error: "no notification " & arguments.id }, false, [ "error: no notification " & arguments.id & " (bxos notify list)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "no notification " & arguments.id },
+				false,
+				[ "error: no notification " & arguments.id & " (bxos notify list)" ]
+			);
 		var n = hit[ 1 ];
 		var text = n.summary & " " & n.body;
-		var u = reFind( "https?://[^\s]+", text, 1, true );
+		var u = reFind(
+			"https?://[^\s]+",
+			text,
+			1,
+			true
+		);
 		if ( u.pos[ 1 ] > 0 ) {
-			var url = reReplace( mid( text, u.pos[ 1 ], u.len[ 1 ] ), "[.,;:)>""']+$", "" );
+			var url = reReplace(
+				mid(
+					text,
+					u.pos[ 1 ],
+					u.len[ 1 ]
+				),
+				"[.,;:)>""']+$",
+				""
+			);
 			var o = variables.proc.exec( [ "xdg-open", url ], 30 );
 			if ( o.exitCode == 0 )
-				return variables.out.say( "ok", { opened: "link", target: url }, false, [ "Opened " & url ] );
+				return variables.out.say(
+					"ok",
+					{
+						opened: "link",
+						target: url
+					},
+					false,
+					[ "Opened " & url ]
+				);
 		}
 		var app = lCase( n.app );
 		if ( variables.proc.has( "hyprctl" ) ) {
-			var c = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 20 );
+			var c = variables.proc.exec(
+				[
+					"hyprctl",
+					"clients",
+					"-j"
+				],
+				20
+			);
 			var txt = trim( c.output );
 			if ( c.exitCode == 0 && left( txt, 1 ) == "[" ) {
 				for ( var w in jsonDeserialize( txt ) ) {
 					var cls = lCase( w.class ?: "" );
-					if ( ( len( cls ) && find( app, cls ) > 0 ) || ( len( cls ) && find( cls, app ) > 0 ) || find( app, lCase( w.title ?: "" ) ) > 0 ) {
-						variables.proc.exec( [ "hyprctl", "dispatch", "focuswindow", "address:" & w.address ], 20 );
-						return variables.out.say( "ok", { opened: "window", target: w.address }, false, [ "Focused " & n.app & "." ] );
+					if (
+						( len( cls ) && find( app, cls ) > 0 ) || ( len( cls ) && find( cls, app ) > 0 ) ||
+							find( app, lCase( w.title ?: "" ) ) > 0
+					) {
+						variables.proc.exec(
+							[
+								"hyprctl",
+								"dispatch",
+								"focuswindow",
+								"address:" & w.address
+							],
+							20
+						);
+						return variables.out.say(
+							"ok",
+							{
+								opened: "window",
+								target: w.address
+							},
+							false,
+							[ "Focused " & n.app & "." ]
+						);
 					}
 				}
 			}
@@ -412,9 +704,22 @@ class extends="bxos.core.BaseModel" {
 		if ( variables.proc.has( "gtk-launch" ) ) {
 			var g = variables.proc.exec( [ "gtk-launch", app ], 30 );
 			if ( g.exitCode == 0 )
-				return variables.out.say( "ok", { opened: "app", target: app }, false, [ "Started " & n.app & "." ] );
+				return variables.out.say(
+					"ok",
+					{
+						opened: "app",
+						target: app
+					},
+					false,
+					[ "Started " & n.app & "." ]
+				);
 		}
-		return variables.out.say( "precondition", { error: "nothing to open for " & n.app }, false, [ "error: no link, window or app found for " & n.app ] );
+		return variables.out.say(
+			"precondition",
+			{ error: "nothing to open for " & n.app },
+			false,
+			[ "error: no link, window or app found for " & n.app ]
+		);
 	}
 
 	/**
@@ -442,11 +747,28 @@ class extends="bxos.core.BaseModel" {
 		var t = lCase( trim( arguments.text ) );
 		if ( !len( t ) )
 			return 1800;
-		var m = reFind( "^([0-9]+)([smh]?)$", t, 1, true );
+		var m = reFind(
+			"^([0-9]+)([smh]?)$",
+			t,
+			1,
+			true
+		);
 		if ( !m.pos[ 1 ] )
 			return 0;
-		var n = val( mid( t, m.pos[ 2 ], m.len[ 2 ] ) );
-		var unit = m.len[ 3 ] ? mid( t, m.pos[ 3 ], m.len[ 3 ] ) : "m";
+		var n = val(
+			mid(
+				t,
+				m.pos[ 2 ],
+				m.len[ 2 ]
+			)
+		);
+		var unit = m.len[ 3 ]
+			? mid(
+				t,
+				m.pos[ 3 ],
+				m.len[ 3 ]
+			)
+			: "m";
 		return n * ( unit == "h" ? 3600 : ( unit == "s" ? 1 : 60 ) );
 	}
 
@@ -459,13 +781,37 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function dnd( action ) {
 		if ( !variables.proc.has( "noctalia" ) )
-			return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
-		var words = arguments.action == "status" ? [ "notification-dnd-status" ] : ( arguments.action == "toggle" ? [ "notification-dnd-toggle" ] : [ "notification-dnd-set", arguments.action ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "noctalia was not found" },
+				false,
+				[ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ]
+			);
+		var words = arguments.action == "status"
+			? [ "notification-dnd-status" ]
+			: (
+				arguments.action == "toggle"
+					? [ "notification-dnd-toggle" ]
+					: [ "notification-dnd-set", arguments.action ]
+			);
 		var r = msg( words );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: " & trim( r.output ) ]
+			);
 		var out = trim( r.output );
-		return variables.out.say( "ok", { action: arguments.action, output: out }, false, [ arguments.action == "status" ? "Do Not Disturb: " & out : "Do Not Disturb: " & arguments.action ] );
+		return variables.out.say(
+			"ok",
+			{
+				action: arguments.action,
+				output: out
+			},
+			false,
+			[ arguments.action == "status" ? "Do Not Disturb: " & out : "Do Not Disturb: " & arguments.action ]
+		);
 	}
 
 	/**
@@ -477,24 +823,67 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function snooze( duration ) {
 		if ( !variables.proc.has( "noctalia" ) )
-			return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "noctalia was not found" },
+				false,
+				[ "error: noctalia was not found" ]
+			);
 		if ( lCase( arguments.duration ) == "off" ) {
 			variables.systemd.stop( "bxos-snooze.timer", true );
 			return dnd( "off" );
 		}
 		var secs = seconds( arguments.duration );
 		if ( secs < 1 )
-			return variables.out.say( "precondition", { error: "bad duration " & arguments.duration }, false, [ "error: bad duration " & arguments.duration & " (use 30m, 2h, 90s or minutes)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "bad duration " & arguments.duration },
+				false,
+				[ "error: bad duration " & arguments.duration & " (use 30m, 2h, 90s or minutes)" ]
+			);
 		if ( !variables.proc.has( "systemd-run" ) )
-			return variables.out.say( "precondition", { error: "systemd-run was not found" }, false, [ "error: systemd-run was not found (snooze needs a systemd user session)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "systemd-run was not found" },
+				false,
+				[ "error: systemd-run was not found (snooze needs a systemd user session)" ]
+			);
 		variables.systemd.stop( "bxos-snooze.timer", true );
 		var on = msg( [ "notification-dnd-set", "on" ] );
 		if ( on.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( on.output ) }, false, [ "error: " & trim( on.output ) ] );
-		var t = variables.proc.exec( [ "systemd-run", "--user", "--quiet", "--unit=bxos-snooze", "--on-active=" & secs & "s", "noctalia", "msg", "notification-dnd-set", "off" ], 30 );
+			return variables.out.say(
+				"failed",
+				{ error: trim( on.output ) },
+				false,
+				[ "error: " & trim( on.output ) ]
+			);
+		var t = variables.proc.exec(
+			[
+				"systemd-run",
+				"--user",
+				"--quiet",
+				"--unit=bxos-snooze",
+				"--on-active=" & secs & "s",
+				"noctalia",
+				"msg",
+				"notification-dnd-set",
+				"off"
+			],
+			30
+		);
 		if ( t.exitCode != 0 )
-			return variables.out.say( "failed", { error: "could not start the timer: " & trim( t.output ) }, false, [ "error: could not start the timer: " & trim( t.output ) ] );
-		return variables.out.say( "ok", { snooze_seconds: secs }, false, [ "Do Not Disturb for " & secs & " seconds. Cancel: bxos notify snooze off" ] );
+			return variables.out.say(
+				"failed",
+				{ error: "could not start the timer: " & trim( t.output ) },
+				false,
+				[ "error: could not start the timer: " & trim( t.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			{ snooze_seconds: secs },
+			false,
+			[ "Do Not Disturb for " & secs & " seconds. Cancel: bxos notify snooze off" ]
+		);
 	}
 
 	/**
@@ -506,13 +895,32 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function clear( history ) {
 		if ( !variables.proc.has( "noctalia" ) )
-			return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "noctalia was not found" },
+				false,
+				[ "error: noctalia was not found" ]
+			);
 		var r = msg( [ "notification-clear-active" ] );
 		if ( r.exitCode == 0 && arguments.history )
 			r = msg( [ "notification-clear-history" ] );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
-		return variables.out.say( "ok", { cleared: arguments.history ? "active and history" : "active" }, false, [ "Cleared " & ( arguments.history ? "the visible notifications and the history." : "the visible notifications." ) ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: " & trim( r.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			{ cleared: arguments.history ? "active and history" : "active" },
+			false,
+			[
+				"Cleared " & (
+					arguments.history ? "the visible notifications and the history." : "the visible notifications."
+				)
+			]
+		);
 	}
 
 	// ---- settings ----
@@ -522,7 +930,67 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of structs { key, kind (choice|bool|number), choices, min, max, step, text }.
 	 */
 	function settingDefs() {
-		return [ { key: "position", kind: "choice", choices: [ "top_right", "top_left", "top_center", "bottom_right", "bottom_left", "bottom_center" ], text: "Where notifications appear" }, { key: "max_visible", kind: "number", min: 1, max: 8, step: 1, text: "How many show at once" }, { key: "width", kind: "number", min: 280, max: 560, step: 10, text: "Width of a notification in pixels" }, { key: "group_by_app", kind: "bool", text: "Stack notifications from the same app" }, { key: "newest_on_edge", kind: "bool", text: "Put the newest notification at the screen edge" }, { key: "show_app_name", kind: "bool", text: "Show the app name" }, { key: "show_actions", kind: "bool", text: "Show action buttons" }, { key: "border", kind: "bool", text: "Draw a border" }, { key: "colorize_icons", kind: "bool", text: "Tint icons with the theme color" } ];
+		return [
+			{
+				key: "position",
+				kind: "choice",
+				choices: [
+					"top_right",
+					"top_left",
+					"top_center",
+					"bottom_right",
+					"bottom_left",
+					"bottom_center"
+				],
+				text: "Where notifications appear"
+			},
+			{
+				key: "max_visible",
+				kind: "number",
+				min: 1,
+				max: 8,
+				step: 1,
+				text: "How many show at once"
+			},
+			{
+				key: "width",
+				kind: "number",
+				min: 280,
+				max: 560,
+				step: 10,
+				text: "Width of a notification in pixels"
+			},
+			{
+				key: "group_by_app",
+				kind: "bool",
+				text: "Stack notifications from the same app"
+			},
+			{
+				key: "newest_on_edge",
+				kind: "bool",
+				text: "Put the newest notification at the screen edge"
+			},
+			{
+				key: "show_app_name",
+				kind: "bool",
+				text: "Show the app name"
+			},
+			{
+				key: "show_actions",
+				kind: "bool",
+				text: "Show action buttons"
+			},
+			{
+				key: "border",
+				kind: "bool",
+				text: "Draw a border"
+			},
+			{
+				key: "colorize_icons",
+				kind: "bool",
+				text: "Tint icons with the theme color"
+			}
+		];
 	}
 
 	/**
@@ -539,7 +1007,12 @@ class extends="bxos.core.BaseModel" {
 	function settings( key = "", value = "" ) {
 		var cmd = "notify settings";
 		if ( !variables.proc.has( "noctalia" ) )
-			return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "noctalia was not found" },
+				false,
+				[ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ]
+			);
 		var defs = settingDefs();
 		var rows = [];
 		var lines = [];
@@ -549,23 +1022,69 @@ class extends="bxos.core.BaseModel" {
 			var row = duplicate( d );
 			if ( len( arguments.value ) ) {
 				var v = lCase( arguments.value );
-				var okv = d.kind == "choice" ? arrayFind( d.choices, v ) > 0 : ( d.kind == "bool" ? arrayFind( [ "on", "off", "true", "false" ], v ) > 0 : ( isNumeric( v ) && val( v ) >= d.min && val( v ) <= d.max ) );
+				var okv = d.kind == "choice"
+					? arrayFind( d.choices, v ) > 0
+					: (
+						d.kind == "bool"
+							? arrayFind(
+									[
+										"on",
+										"off",
+										"true",
+										"false"
+									],
+									v
+								) >
+								0
+							: ( isNumeric( v ) && val( v ) >= d.min && val( v ) <= d.max )
+					);
 				if ( !okv )
-					return variables.out.say( "usage", { error: "bad value for " & d.key }, false, [ "error: bad value " & arguments.value & " for " & d.key ] );
+					return variables.out.say(
+						"usage",
+						{ error: "bad value for " & d.key },
+						false,
+						[ "error: bad value " & arguments.value & " for " & d.key ]
+					);
 				var send = d.kind == "bool" ? ( arrayFind( [ "on", "true" ], v ) ? "true" : "false" ) : v;
-				var w = msg( [ "config-set", "notification." & d.key, send ] );
+				var w = msg( [
+					"config-set",
+					"notification." & d.key,
+					send
+				] );
 				if ( w.exitCode != 0 )
-					return variables.out.say( "failed", { error: trim( w.output ) }, false, [ "error: " & trim( w.output ) ] );
+					return variables.out.say(
+						"failed",
+						{ error: trim( w.output ) },
+						false,
+						[ "error: " & trim( w.output ) ]
+					);
 			}
 			var r = msg( [ "config-get", "notification." & d.key ] );
-			var raw = reReplace( trim( r.output ), "^'|'$", "", "all" );
-			row.value = d.kind == "bool" ? ( raw == "true" ) : ( d.kind == "number" && isNumeric( raw ) ? val( raw ) : raw );
+			var raw = reReplace(
+				trim( r.output ),
+				"^'|'$",
+				"",
+				"all"
+			);
+			row.value = d.kind == "bool"
+				? ( raw == "true" )
+				: ( d.kind == "number" && isNumeric( raw ) ? val( raw ) : raw );
 			rows.append( row );
 			lines.append( d.key & ": " & raw );
 		}
 		if ( !rows.len() )
-			return variables.out.say( "usage", { error: "unknown setting " & arguments.key }, false, [ "error: unknown setting " & arguments.key ] );
-		return variables.out.say( "ok", { settings: rows }, false, lines );
+			return variables.out.say(
+				"usage",
+				{ error: "unknown setting " & arguments.key },
+				false,
+				[ "error: unknown setting " & arguments.key ]
+			);
+		return variables.out.say(
+			"ok",
+			{ settings: rows },
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -579,14 +1098,24 @@ class extends="bxos.core.BaseModel" {
 		var out = [];
 		if ( !directoryExists( arguments.dir ) )
 			return out;
-		for ( var n in directoryList( arguments.dir, false, "name" ) ) {
+		for ( var n in directoryList(
+			arguments.dir,
+			false,
+			"name"
+		) ) {
 			if ( left( n, 3 ) != "BAT" )
 				continue;
 			var cap = arguments.dir & "/" & n & "/capacity";
 			if ( !fileExists( cap ) )
 				continue;
 			var st = arguments.dir & "/" & n & "/status";
-			out.append( { name: n, percent: int( val( trim( fileRead( cap ) ) ) ), state: fileExists( st ) ? trim( fileRead( st ) ) : "Unknown" } );
+			out.append(
+				{
+					name: n,
+					percent: int( val( trim( fileRead( cap ) ) ) ),
+					state: fileExists( st ) ? trim( fileRead( st ) ) : "Unknown"
+				}
+			);
 		}
 		return out;
 	}
@@ -599,9 +1128,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The percent and state of each battery, for example "64% (discharging)", joined by commas; "" when there is no battery.
 	 */
 	function batteryText( dir = "/sys/class/power_supply" ) {
-		var rows = batteries( arguments.dir ).map( function( b ) {
-			return b.percent & "% (" & lCase( b.state ) & ")";
-		} );
+		var rows = batteries( arguments.dir ).map(
+			function( b ) {
+				return b.percent & "% (" & lCase( b.state ) & ")";
+			}
+		);
 		return rows.toList( ", " );
 	}
 
@@ -614,7 +1145,15 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { exitCode, output, timeout }.
 	 */
 	function notice( title, body ) {
-		return variables.proc.exec( [ "notify-send", "--app-name=bxos", arguments.title, arguments.body ], 15 );
+		return variables.proc.exec(
+			[
+				"notify-send",
+				"--app-name=bxos",
+				arguments.title,
+				arguments.body
+			],
+			15
+		);
 	}
 
 	/**
@@ -627,7 +1166,12 @@ class extends="bxos.core.BaseModel" {
 	function show( what ) {
 		var cmd = "notify " & arguments.what;
 		if ( !variables.proc.has( "notify-send" ) )
-			return variables.out.say( "precondition", { error: "notify-send was not found" }, false, [ "error: notify-send was not found (install libnotify)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "notify-send was not found" },
+				false,
+				[ "error: notify-send was not found (install libnotify)" ]
+			);
 		var title = "";
 		var body = "";
 		if ( arguments.what == "time" ) {
@@ -637,19 +1181,47 @@ class extends="bxos.core.BaseModel" {
 		} else if ( arguments.what == "battery" ) {
 			body = batteryText();
 			if ( !len( body ) )
-				return variables.out.say( "precondition", { error: "no battery found" }, false, [ "error: no battery found (this is not a laptop)" ] );
+				return variables.out.say(
+					"precondition",
+					{ error: "no battery found" },
+					false,
+					[ "error: no battery found (this is not a laptop)" ]
+				);
 			title = "Battery";
 		} else if ( arguments.what == "weather" ) {
 			var w = new bxos.util.Http( variables.proc ).get( "https://wttr.in/?format=3", 15 );
 			if ( !w.ok || !len( trim( w.output ) ) )
-				return variables.out.say( "failed", { error: "could not read the weather" }, false, [ "error: could not read the weather (no network?)" ] );
+				return variables.out.say(
+					"failed",
+					{ error: "could not read the weather" },
+					false,
+					[ "error: could not read the weather (no network?)" ]
+				);
 			title = "Weather";
 			body = trim( w.output );
 		} else
-			return variables.out.say( "usage", { error: "unknown notice" }, false, [ "error: notify time|battery|weather" ] );
+			return variables.out.say(
+				"usage",
+				{ error: "unknown notice" },
+				false,
+				[ "error: notify time|battery|weather" ]
+			);
 		var r = notice( title, body );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
-		return variables.out.say( "ok", { title: title, text: body }, false, [ title & ": " & body ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: " & trim( r.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			{
+				title: title,
+				text: body
+			},
+			false,
+			[ title & ": " & body ]
+		);
 	}
 }

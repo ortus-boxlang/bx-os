@@ -29,69 +29,176 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result, with { id, added, same, both, replaced, skipped, failed, to }.
 	 */
-	function bring( id, paths, options ) {
+	function bring(
+		id,
+		paths,
+		options
+	) {
 		var missing = variables.data.needRestic();
 		if ( structCount( missing ) )
 			return missing;
 		if ( !reFind( "^([a-f0-9]{4,64}|latest)$", arguments.id ) || !arguments.paths.len() )
-			usageError( "ID is from bxos backup data list, with one or more paths" );
-		if ( !arrayFind( [ "both", "replace", "skip" ], arguments.options.existing ) )
+			usageError(
+				"ID is from bxos backup data list, with one or more paths"
+			);
+		if (
+			!arrayFind(
+				[
+					"both",
+					"replace",
+					"skip"
+				],
+				arguments.options.existing
+			)
+		)
 			usageError( "--existing is both, replace or skip" );
 		var home = variables.environ.home();
 		var folder = arguments.options.to;
 		if ( left( folder, 1 ) == "~" )
-			folder = home & mid( folder, 2, len( folder ) );
+			folder = home & mid(
+				folder,
+				2,
+				len( folder )
+			);
 		if ( len( folder ) && ( left( folder, 1 ) != "/" || find( "/../", folder & "/" ) ) )
 			usageError( "--to is the whole path of a folder" );
 		var chosen = withoutInner( arguments.paths );
 		for ( var path in chosen ) {
 			if ( left( path, 1 ) != "/" || find( "/../", path & "/" ) || path == "/" )
-				usageError( "PATH is the whole path, as it was when it was saved" );
+				usageError(
+					"PATH is the whole path, as it was when it was saved"
+				);
 			if ( !len( folder ) && left( path, len( home ) + 1 ) != home & "/" )
-				return fail( "precondition", path & " is not in your home folder. Choose a folder for it with --to=FOLDER" );
+				return fail(
+					"precondition",
+					path & " is not in your home folder. Choose a folder for it with --to=FOLDER"
+				);
 		}
 		var settings = variables.data.readAll();
 		var place = variables.data.pickTarget( settings, arguments.options.target );
 		if ( structKeyExists( place, "error" ) )
 			return fail( "precondition", place.error );
 		if ( !arguments.options.yes || arguments.options.dry )
-			return plan( "bring back " & chosen.toList( ", " ), { "id": arguments.id, "paths": chosen, "to": folder }, arguments.options.dry, [ "  To: " & ( len( folder ) ? folder : "where they were" ), "  A file that is here already: " & ( arguments.options.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.options.existing == "replace" ? "the one from the backup replaces it" : "it stays" ) ) ] );
+			return plan(
+				"bring back " & chosen.toList( ", " ),
+				{
+					"id": arguments.id,
+					"paths": chosen,
+					"to": folder
+				},
+				arguments.options.dry,
+				[
+					"  To: " & ( len( folder ) ? folder : "where they were" ),
+					"  A file that is here already: " & (
+						arguments.options.existing == "both"
+							? "both are kept, the one from the backup gets its date in the name"
+							: (
+								arguments.options.existing == "replace"
+									? "the one from the backup replaces it"
+									: "it stays"
+							)
+					)
+				]
+			);
 		var environment = variables.data.envFor( place.name, place.target );
-		var about = variables.data.restic( environment, arguments.id == "latest" ? [ "snapshots", "--json", "--tag", "bxos", "--latest", "1" ] : [ "snapshots", "--json", arguments.id ], 120 );
+		var about = variables.data.restic(
+			environment,
+			arguments.id == "latest"
+				? [
+					"snapshots",
+					"--json",
+					"--tag",
+					"bxos",
+					"--latest",
+					"1"
+				]
+				: [
+					"snapshots",
+					"--json",
+					arguments.id
+				],
+			120
+		);
 		var date = "";
 		try {
 			var rows = jsonDeserialize( about.output );
 			date = left( rows[ rows.len() ].time, 10 );
 		} catch ( any e ) {
-			return fail( "failed", "could not read the backup: " & variables.proc.why( about ) );
+			return fail(
+				"failed",
+				"could not read the backup: " & variables.proc.why( about )
+			);
 		}
 		// on the same disk as your home, so the files only move
 		var work = variables.environ.state( "machine-restore/files-" & createUUID() );
 		try {
-			variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1""", "sh", work ], 10 );
-			var argv = [ "restore", arguments.id, "--target", work ];
+			variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					"umask 077; mkdir -p ""$1""",
+					"sh",
+					work
+				],
+				10
+			);
+			var argv = [
+				"restore",
+				arguments.id,
+				"--target",
+				work
+			];
 			if ( arguments.id == "latest" )
 				argv.append( [ "--tag", "bxos" ], true );
 			for ( var path in chosen ) {
 				argv.append( "--include" );
 				argv.append( variables.data.patternOf( path ) );
 			}
-			var run = variables.data.restic( environment, argv, 43200 );
+			var run = variables.data.restic(
+				environment,
+				argv,
+				43200
+			);
 			if ( run.exitCode != 0 )
-				return fail( "failed", "could not read all of it, so nothing was changed: " & variables.proc.why( run ) );
+				return fail(
+					"failed",
+					"could not read all of it, so nothing was changed: " & variables.proc.why( run )
+				);
 			// all of them first: nothing is changed when one is missing
 			for ( var path in chosen )
 				if ( !fileExists( work & path ) && !directoryExists( work & path ) )
-					return fail( "precondition", path & " is not in that backup, so nothing was changed" );
-			var merge = new bxos.models.backup.FileMerge( arguments.options.existing, date, variables.runner );
+					return fail(
+						"precondition",
+						path & " is not in that backup, so nothing was changed"
+					);
+			var merge = new bxos.models.backup.FileMerge(
+				arguments.options.existing,
+				date,
+				variables.runner
+			);
 			for ( var path in chosen )
-				merge.put( work & path, len( folder ) ? folder & "/" & listLast( path, "/" ) : path );
+				merge.put(
+					work & path,
+					len( folder ) ? folder & "/" & listLast( path, "/" ) : path
+				);
 			var done = merge.result();
 			done.id = arguments.id;
 			done.to = folder;
-			return say( done.failed.len() ? "failed" : "ok", done, [ words( done ) ] );
+			return say(
+				done.failed.len() ? "failed" : "ok",
+				done,
+				[ words( done ) ]
+			);
 		} finally {
-			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
+			variables.proc.exec(
+				[
+					"rm",
+					"-rf",
+					"--",
+					work
+				],
+				600
+			);
 		}
 	}
 
@@ -105,17 +212,31 @@ class extends="bxos.core.BaseModel" {
 	private function withoutInner( paths ) {
 		var clean = [];
 		for ( var path in arguments.paths ) {
-			var tidy = reReplace( reReplace( path, "(/\.?)+/", "/", "all" ), "/\.?$", "" );
+			var tidy = reReplace(
+				reReplace(
+					path,
+					"(/\.?)+/",
+					"/",
+					"all"
+				),
+				"/\.?$",
+				""
+			);
 			if ( !len( tidy ) )
 				tidy = "/";
 			if ( !arrayFind( clean, tidy ) )
 				clean.append( tidy );
 		}
-		return clean.filter( function( path ) {
-			return !clean.some( function( other ) {
-				return len( path ) > len( other ) && compare( left( path, len( other ) + 1 ), other & "/" ) == 0;
-			} );
-		} );
+		return clean.filter(
+			function( path ) {
+				return !clean.some(
+					function( other ) {
+						return len( path ) > len( other ) &&
+							compare( left( path, len( other ) + 1 ), other & "/" ) == 0;
+					}
+				);
+			}
+		);
 	}
 
 	/**
@@ -130,15 +251,29 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.done.added )
 			found.append( arguments.done.added & " brought back" );
 		if ( arguments.done.both )
-			found.append( arguments.done.both & " next to yours, with the date in the name" );
+			found.append(
+				arguments.done.both & " next to yours, with the date in the name"
+			);
 		if ( arguments.done.replaced )
 			found.append( arguments.done.replaced & " replaced" );
 		if ( arguments.done.same )
 			found.append( arguments.done.same & " the same as now" );
 		if ( arguments.done.skipped )
-			found.append( arguments.done.skipped & " left out because you have another one" );
-		if ( arguments.done.failed.len() )
-			found.append( "could not be written: " & arguments.done.failed.toList( ", " ) );
+			found.append(
+				arguments.done.skipped & " left out because you have another one"
+			);
+		if (
+			arguments
+				.done
+				.failed
+				.len()
+		)
+			found.append(
+				"could not be written: " & arguments
+					.done
+					.failed
+					.toList( ", " )
+			);
 		return ( found.len() ? found.toList( ", " ) : "Nothing to bring back" ) & ".";
 	}
 }

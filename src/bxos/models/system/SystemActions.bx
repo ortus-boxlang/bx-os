@@ -27,7 +27,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array: lock, suspend, logout, reboot, shutdown.
 	 */
 	function verbs() {
-		return [ "lock", "suspend", "logout", "reboot", "shutdown" ];
+		return [
+			"lock",
+			"suspend",
+			"logout",
+			"reboot",
+			"shutdown"
+		];
 	}
 
 	/**
@@ -38,7 +44,15 @@ class extends="bxos.core.BaseModel" {
 	 * @return True for logout, reboot and shutdown.
 	 */
 	function needsYes( verb ) {
-		return arrayFind( [ "logout", "reboot", "shutdown" ], arguments.verb ) > 0;
+		return arrayFind(
+				[
+					"logout",
+					"reboot",
+					"shutdown"
+				],
+				arguments.verb
+			) >
+			0;
 	}
 
 	/**
@@ -52,16 +66,41 @@ class extends="bxos.core.BaseModel" {
 		var v = arguments.verb;
 		var hypr = new bxos.util.Desktop().inHyprland();
 		if ( hypr && variables.proc.has( "noctalia" ) )
-			return { argv: [ "noctalia", "msg", "session", v ], via: "noctalia" };
+			return {
+				argv: [
+					"noctalia",
+					"msg",
+					"session",
+					v
+				],
+				via: "noctalia"
+			};
 		if ( v == "lock" )
-			return variables.proc.has( "loginctl" ) ? { argv: [ "loginctl", "lock-session" ], via: "systemd" } : {};
+			return variables.proc.has( "loginctl" )
+				? {
+					argv: [ "loginctl", "lock-session" ],
+					via: "systemd"
+				}
+				: {};
 		if ( v == "logout" ) {
 			var sid = new bxos.util.Env().named( "xdgSessionId", "" );
-			return variables.proc.has( "loginctl" ) && len( sid ) ? { argv: [ "loginctl", "terminate-session", sid ], via: "systemd" } : {};
+			return variables.proc.has( "loginctl" ) && len( sid )
+				? {
+					argv: [
+						"loginctl",
+						"terminate-session",
+						sid
+					],
+					via: "systemd"
+				}
+				: {};
 		}
 		if ( !variables.systemd.available() )
 			return {};
-		return { argv: variables.systemd.powerArgv( v ), via: "systemd" };
+		return {
+			argv: variables.systemd.powerArgv( v ),
+			via: "systemd"
+		};
 	}
 
 	/**
@@ -74,18 +113,54 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The exit code: 0 done, 2 plan or unknown action, 4 nothing can do it here, 6 the command failed.
 	 */
-	function perform( verb, yes, dryRun ) {
+	function perform(
+		verb,
+		yes,
+		dryRun
+	) {
 		if ( !arrayFind( verbs(), arguments.verb ) )
-			return variables.out.say( "usage", { error: "unknown action " & arguments.verb }, false, [ new bxos.models.help.CommandSpec().usage( "system" ) ] );
+			return variables.out.say(
+				"usage",
+				{ error: "unknown action " & arguments.verb },
+				false,
+				[ new bxos.models.help.CommandSpec().usage( "system" ) ]
+			);
 		var c = command( arguments.verb );
 		if ( structIsEmpty( c ) )
-			return variables.out.say( "precondition", { error: "nothing here can do " & arguments.verb }, false, [ "error: " & arguments.verb & " needs Noctalia (in Hyprland) or systemd (loginctl, systemctl), and neither was found" ] );
-		var data = { action: arguments.verb, via: c.via, command: c.argv.toList( " " ) };
+			return variables.out.say(
+				"precondition",
+				{ error: "nothing here can do " & arguments.verb },
+				false,
+				[
+					"error: " & arguments.verb & " needs Noctalia (in Hyprland) or systemd (loginctl, systemctl), and neither was found"
+				]
+			);
+		var data = {
+			action: arguments.verb,
+			via: c.via,
+			command: c.argv.toList( " " )
+		};
 		if ( arguments.dryRun || ( needsYes( arguments.verb ) && !arguments.yes ) ) {
 			var dry = arguments.dryRun;
-			return variables.out.plan( arguments.verb & " with `" & data.command & "`" & ( needsYes( arguments.verb ) ? " (ends your session)" : "" ), data, false, dry );
+			return variables.out.plan(
+				arguments.verb & " with `" & data.command & "`" & (
+					needsYes( arguments.verb ) ? " (ends your session)" : ""
+				),
+				data,
+				false,
+				dry
+			);
 		}
 		var r = variables.proc.exec( c.argv, 30 );
-		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", data, false, [ r.exitCode == 0 ? arguments.verb & ": done" : "error: " & arguments.verb & " failed: " & trim( r.output ) ] );
+		return variables.out.say(
+			r.exitCode == 0 ? "ok" : "failed",
+			data,
+			false,
+			[
+				r.exitCode == 0
+					? arguments.verb & ": done"
+					: "error: " & arguments.verb & " failed: " & trim( r.output )
+			]
+		);
 	}
 }

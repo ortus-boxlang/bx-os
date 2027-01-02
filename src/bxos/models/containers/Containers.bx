@@ -40,8 +40,18 @@ class extends="bxos.core.BaseModel" {
 	 * @param fix The fix (default "").
 	 * @return The result.
 	 */
-	function check( id, ok, detail, fix = "" ) {
-		return { id: arguments.id, ok: arguments.ok, detail: arguments.detail, fix: arguments.fix };
+	function check(
+		id,
+		ok,
+		detail,
+		fix = ""
+	) {
+		return {
+			id: arguments.id,
+			ok: arguments.ok,
+			detail: arguments.detail,
+			fix: arguments.fix
+		};
 	}
 
 	/**
@@ -52,29 +62,110 @@ class extends="bxos.core.BaseModel" {
 	function doctor() {
 		var rows = [];
 		var podman = variables.proc.has( "podman" );
-		rows.append( check( "podman", podman, podman ? "installed" : "not installed", "bxos profile-install containers" ) );
+		rows.append(
+			check(
+				"podman",
+				podman,
+				podman ? "installed" : "not installed",
+				"bxos profile-install containers"
+			)
+		);
 		if ( podman ) {
-			var rl = variables.proc.exec( [ "podman", "info", "--format", "{{.Host.Security.Rootless}}" ], 30 );
+			var rl = variables.proc.exec(
+				[
+					"podman",
+					"info",
+					"--format",
+					"{{.Host.Security.Rootless}}"
+				],
+				30
+			);
 			var rootless = trim( rl.output ) == "true";
-			rows.append( check( "rootless", rootless, rootless ? "running without root" : "podman is not rootless for this user" ) );
+			rows.append(
+				check(
+					"rootless",
+					rootless,
+					rootless ? "running without root" : "podman is not rootless for this user"
+				)
+			);
 			var user = new bxos.util.Env().user();
 			var etc = new bxos.util.Env().named( "etc", "/etc" );
-			var subs = variables.proc.exec( [ "sh", "-c", "grep -q ""^$1:"" ""$2/subuid"" && grep -q ""^$1:"" ""$2/subgid""", "_", user, etc ], 10 ).exitCode == 0;
-			rows.append( check( "subuid", subs, subs ? "subuid and subgid entries exist" : "no subuid/subgid range for " & user, "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 " & user ) );
+			var subs = variables.proc.exec(
+					[
+						"sh",
+						"-c",
+						"grep -q ""^$1:"" ""$2/subuid"" && grep -q ""^$1:"" ""$2/subgid""",
+						"_",
+						user,
+						etc
+					],
+					10
+				).exitCode ==
+				0;
+			rows.append(
+				check(
+					"subuid",
+					subs,
+					subs ? "subuid and subgid entries exist" : "no subuid/subgid range for " & user,
+					"sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 " & user
+				)
+			);
 			var compose = variables.proc.has( "podman-compose" ) || variables.proc.has( "docker-compose" );
-			rows.append( check( "compose", compose, compose ? "a compose tool is installed" : "no compose tool", "bxos containers docker-compat" ) );
+			rows.append(
+				check(
+					"compose",
+					compose,
+					compose ? "a compose tool is installed" : "no compose tool",
+					"bxos containers docker-compat"
+				)
+			);
 			var sock = variables.systemd.isActive( "podman.socket", true );
-			rows.append( check( "socket", sock, sock ? "the user socket is active" : "the user socket is not active (tools that expect the Docker API need it)", "bxos containers socket enable" ) );
-			var shim = variables.proc.has( "docker" ) && find( "podman", lcase( variables.proc.exec( [ "docker", "--version" ], 10 ).output ) ) > 0;
-			rows.append( check( "docker-shim", shim, shim ? "`docker` runs Podman" : "no docker command that runs Podman", "bxos containers docker-compat" ) );
+			rows.append(
+				check(
+					"socket",
+					sock,
+					sock
+						? "the user socket is active"
+						: "the user socket is not active (tools that expect the Docker API need it)",
+					"bxos containers socket enable"
+				)
+			);
+			var shim = variables.proc.has( "docker" ) &&
+				find(
+						"podman",
+						lcase(
+							variables.proc.exec( [ "docker", "--version" ], 10 ).output
+						)
+					) >
+					0;
+			rows.append(
+				check(
+					"docker-shim",
+					shim,
+					shim ? "`docker` runs Podman" : "no docker command that runs Podman",
+					"bxos containers docker-compat"
+				)
+			);
 		}
 		var bad = rows.filter( function( r ) {
 			return !r.ok;
 		} );
-		var lines = rows.map( function( r ) {
-			return ( r.ok ? "ok    " : "FIX   " ) & r.id & ": " & r.detail & ( !r.ok && len( r.fix ) ? "   -> " & r.fix : "" );
-		} );
-		return variables.out.say( bad.len() ? "precondition" : "ok", { ok: !bad.len(), checks: rows }, false, lines );
+		var lines = rows.map(
+			function( r ) {
+				return ( r.ok ? "ok    " : "FIX   " ) & r.id & ": " & r.detail & (
+					!r.ok && len( r.fix ) ? "   -> " & r.fix : ""
+				);
+			}
+		);
+		return variables.out.say(
+			bad.len() ? "precondition" : "ok",
+			{
+				ok: !bad.len(),
+				checks: rows
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -85,15 +176,42 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function socketEnable( yes ) {
 		var argv = variables.systemd.enableArgv( "podman.socket", true );
-		var host = "unix://" & new bxos.util.Env().named( "xdgRuntimeDir", "/run/user/1000" ) & "/podman/podman.sock";
+		var host = "unix://" & new bxos.util.Env().named(
+			"xdgRuntimeDir",
+			"/run/user/1000"
+		) & "/podman/podman.sock";
 		if ( !variables.proc.has( "podman" ) )
-			return variables.out.say( "precondition", { error: "Podman is not installed" }, false, [ "error: Podman is not installed. Install it: bxos profile-install containers" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "Podman is not installed" },
+				false,
+				[ "error: Podman is not installed. Install it: bxos profile-install containers" ]
+			);
 		if ( !arguments.yes )
-			return variables.out.plan( argv.toList( " " ), { command: argv, docker_host: host }, false, false, [ "Then tools that speak the Docker API use DOCKER_HOST=" & host ] );
+			return variables.out.plan(
+				argv.toList( " " ),
+				{
+					command: argv,
+					docker_host: host
+				},
+				false,
+				false,
+				[ "Then tools that speak the Docker API use DOCKER_HOST=" & host ]
+			);
 		var r = variables.proc.exec( argv, 30 );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
-		return variables.out.say( "ok", { docker_host: host }, false, [ "The Podman socket is active.", "Point Docker-API tools at it: export DOCKER_HOST=" & host ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: " & trim( r.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			{ docker_host: host },
+			false,
+			[ "The Podman socket is active.", "Point Docker-API tools at it: export DOCKER_HOST=" & host ]
+		);
 	}
 
 	/**
@@ -104,20 +222,52 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function dockerCompat( yes ) {
 		if ( variables.pacman.isInstalled( "docker" ) )
-			return variables.out.say( "precondition", { error: "docker is installed" }, false, [ "error: the docker package is installed and conflicts with podman-docker. Remove it first, or keep using real Docker (bxos db engine docker)." ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "docker is installed" },
+				false,
+				[
+					"error: the docker package is installed and conflicts with podman-docker. Remove it first, or keep using real Docker (bxos db engine docker)."
+				]
+			);
 		var pkgs = [];
 		for ( var p in [ "podman-docker", "podman-compose" ] )
 			if ( !variables.pacman.isInstalled( p ) )
 				pkgs.append( p );
 		var data = { packages: pkgs };
 		if ( !pkgs.len() )
-			return variables.out.say( "ok", data, false, [ "Already in place: `docker` runs Podman and podman-compose is installed." ] );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "Already in place: `docker` runs Podman and podman-compose is installed." ]
+			);
 		if ( !arguments.yes )
-			return variables.out.plan( variables.pacman.installLine( pkgs ), data, false, false, [ "After it, `docker ...` and `docker compose ...` run on Podman." ] );
+			return variables.out.plan(
+				variables.pacman.installLine( pkgs ),
+				data,
+				false,
+				false,
+				[ "After it, `docker ...` and `docker compose ...` run on Podman." ]
+			);
 		var r = variables.proc.exec( variables.pacman.installArgv( pkgs ), 1800 );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not install " & pkgs.toList( ", " ) & ": " & trim( r.output ) ] );
-		return variables.out.say( "ok", data, false, [ "Installed " & pkgs.toList( ", " ) & ". `docker` now runs Podman. Optional: bxos containers socket enable" ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: could not install " & pkgs.toList( ", " ) & ": " & trim( r.output ) ]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[
+				"Installed " & pkgs.toList(
+					", "
+				) & ". `docker` now runs Podman. Optional: bxos containers socket enable"
+			]
+		);
 	}
 
 	// ---- containers on the configured engine ----
@@ -167,12 +317,33 @@ class extends="bxos.core.BaseModel" {
 	function hostPorts( text ) {
 		var out = [];
 		for ( var part in listToArray( arguments.text, "," ) ) {
-			var m = reFind( "([0-9]+)(-[0-9]+)?->", part, 1, true );
+			var m = reFind(
+				"([0-9]+)(-[0-9]+)?->",
+				part,
+				1,
+				true
+			);
 			if ( m.pos[ 1 ] == 0 )
 				continue;
-			var found = [ int( mid( part, m.pos[ 2 ], m.len[ 2 ] ) ) ];
+			var found = [
+				int(
+					mid(
+						part,
+						m.pos[ 2 ],
+						m.len[ 2 ]
+					)
+				)
+			];
 			if ( m.pos.len() >= 3 && m.pos[ 3 ] > 0 )
-				found.append( int( mid( part, m.pos[ 3 ] + 1, m.len[ 3 ] - 1 ) ) );
+				found.append(
+					int(
+						mid(
+							part,
+							m.pos[ 3 ] + 1,
+							m.len[ 3 ] - 1
+						)
+					)
+				);
 			for ( var port in found )
 				if ( !arrayFind( out, port ) )
 					out.append( port );
@@ -203,11 +374,25 @@ class extends="bxos.core.BaseModel" {
 	function parseList( text ) {
 		var rows = [];
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			var parts = listToArray( trim( line ), "|", true );
+			var parts = listToArray(
+				trim( line ),
+				"|",
+				true
+			);
 			if ( parts.len() < 3 || !len( parts[ 1 ] ) )
 				continue;
 			var ports = parts.len() >= 4 ? parts[ 4 ] : "";
-			rows.append( { name: parts[ 1 ], image: parts[ 2 ], state: lcase( parts[ 3 ] ), ports: hostPorts( ports ), ports_text: ports, created: parts.len() >= 5 ? parts[ 5 ] : "", kind: kindOf( parts[ 1 ] ) } );
+			rows.append(
+				{
+					name: parts[ 1 ],
+					image: parts[ 2 ],
+					state: lcase( parts[ 3 ] ),
+					ports: hostPorts( ports ),
+					ports_text: ports,
+					created: parts.len() >= 5 ? parts[ 5 ] : "",
+					kind: kindOf( parts[ 1 ] )
+				}
+			);
 		}
 		return rows;
 	}
@@ -218,8 +403,20 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result.
 	 */
 	function noEngine() {
-		var msg = engineCli() & " was not found" & ( engineCli() == "podman" ? " (install it with: bxos profile-install containers; or choose Docker with: bxos db engine docker)" : "" );
-		return variables.out.say( "precondition", { error: msg, engine: engineCli() }, false, [ "error: " & msg ] );
+		var msg = engineCli() & " was not found" & (
+			engineCli() == "podman"
+				? " (install it with: bxos profile-install containers; or choose Docker with: bxos db engine docker)"
+				: ""
+		);
+		return variables.out.say(
+			"precondition",
+			{
+				error: msg,
+				engine: engineCli()
+			},
+			false,
+			[ "error: " & msg ]
+		);
 	}
 
 	/**
@@ -230,16 +427,45 @@ class extends="bxos.core.BaseModel" {
 	function list() {
 		if ( !engineAvailable() )
 			return noEngine();
-		var r = engineExec( [ "ps", "-a", "--format", "{{.Names}}|{{.Image}}|{{.State}}|{{.Ports}}|{{.CreatedAt}}" ], 30 );
+		var r = engineExec(
+			[
+				"ps",
+				"-a",
+				"--format",
+				"{{.Names}}|{{.Image}}|{{.State}}|{{.Ports}}|{{.CreatedAt}}"
+			],
+			30
+		);
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: variables.proc.why( r ), engine: engineCli() }, false, [ "error: " & variables.proc.why( r ) ] );
+			return variables.out.say(
+				"failed",
+				{
+					error: variables.proc.why( r ),
+					engine: engineCli()
+				},
+				false,
+				[ "error: " & variables.proc.why( r ) ]
+			);
 		var rows = parseList( r.output );
-		var lines = rows.map( function( c ) {
-			return left( c.name & repeatString( " ", 28 ), 28 ) & " " & left( c.state & repeatString( " ", 8 ), 8 ) & " " & c.image & ( len( c.ports_text ) ? "  " & c.ports_text : "" );
-		} );
+		var lines = rows.map(
+			function( c ) {
+				return left( c.name & repeatString( " ", 28 ), 28 ) & " " & left(
+					c.state & repeatString( " ", 8 ),
+					8
+				) & " " & c.image & ( len( c.ports_text ) ? "  " & c.ports_text : "" );
+			}
+		);
 		if ( !rows.len() )
 			lines.append( "No containers on " & engineCli() & "." );
-		return variables.out.say( "ok", { engine: engineCli(), containers: rows }, false, lines );
+		return variables.out.say(
+			"ok",
+			{
+				engine: engineCli(),
+				containers: rows
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -250,7 +476,16 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function stateOf( name ) {
 		try {
-			var r = engineExec( [ "container", "inspect", "--format", "{{.State.Status}}", arguments.name ], 30 );
+			var r = engineExec(
+				[
+					"container",
+					"inspect",
+					"--format",
+					"{{.State.Status}}",
+					arguments.name
+				],
+				30
+			);
 			return r.exitCode == 0 ? lcase( trim( r.output ) ) : "";
 		} catch ( any e ) {
 			return "";
@@ -266,22 +501,75 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function act( verb, name ) {
 		if ( !new bxos.util.Names().valid( "engine-container", arguments.name ) )
-			return variables.out.fail( "usage", "Bad container name " & arguments.name, false );
+			return variables.out.fail(
+				"usage",
+				"Bad container name " & arguments.name,
+				false
+			);
 		if ( !engineAvailable() )
 			return noEngine();
 		var state = stateOf( arguments.name );
 		if ( !len( state ) )
-			return variables.out.fail( "precondition", arguments.name & " does not exist (bxos containers list)", false );
-		var data = { name: arguments.name, engine: engineCli() };
+			return variables.out.fail(
+				"precondition",
+				arguments.name & " does not exist (bxos containers list)",
+				false
+			);
+		var data = {
+			name: arguments.name,
+			engine: engineCli()
+		};
 		if ( arguments.verb == "start" && state == "running" )
-			return variables.out.say( "ok", variables.text.merge( data, { state: "running", already: true } ), false, [ arguments.name & " is already running" ] );
+			return variables.out.say(
+				"ok",
+				variables.text.merge(
+					data,
+					{
+						state: "running",
+						already: true
+					}
+				),
+				false,
+				[ arguments.name & " is already running" ]
+			);
 		if ( arguments.verb == "stop" && state != "running" && state != "paused" )
-			return variables.out.say( "ok", variables.text.merge( data, { state: state, already: true } ), false, [ arguments.name & " is not running" ] );
-		var r = engineExec( [ arguments.verb, arguments.name ], arguments.verb == "start" ? 120 : 240 );
-		var done = { start: "Started ", stop: "Stopped ", restart: "Restarted " };
+			return variables.out.say(
+				"ok",
+				variables.text.merge(
+					data,
+					{
+						state: state,
+						already: true
+					}
+				),
+				false,
+				[ arguments.name & " is not running" ]
+			);
+		var r = engineExec(
+			[ arguments.verb, arguments.name ],
+			arguments.verb == "start" ? 120 : 240
+		);
+		var done = {
+			start: "Started ",
+			stop: "Stopped ",
+			restart: "Restarted "
+		};
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", variables.text.merge( data, { error: variables.proc.why( r ) } ), false, [ "error: " & variables.proc.why( r ) ] );
-		return variables.out.say( "ok", variables.text.merge( data, { state: arguments.verb == "stop" ? "exited" : "running" } ), false, [ done[ arguments.verb ] & arguments.name ] );
+			return variables.out.say(
+				"failed",
+				variables.text.merge( data, { error: variables.proc.why( r ) } ),
+				false,
+				[ "error: " & variables.proc.why( r ) ]
+			);
+		return variables.out.say(
+			"ok",
+			variables.text.merge(
+				data,
+				{ state: arguments.verb == "stop" ? "exited" : "running" }
+			),
+			false,
+			[ done[ arguments.verb ] & arguments.name ]
+		);
 	}
 
 	/**
@@ -293,18 +581,53 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function logs( name, lines ) {
 		if ( !new bxos.util.Names().valid( "engine-container", arguments.name ) )
-			return variables.out.fail( "usage", "Bad container name " & arguments.name, false );
+			return variables.out.fail(
+				"usage",
+				"Bad container name " & arguments.name,
+				false
+			);
 		var n = len( arguments.lines ) ? arguments.lines : 200;
 		if ( !isNumeric( n ) || int( n ) != n || n < 1 || n > 10000 )
-			return variables.out.fail( "usage", "--lines must be a whole number from 1 to 10000", false );
+			return variables.out.fail(
+				"usage",
+				"--lines must be a whole number from 1 to 10000",
+				false
+			);
 		n = int( n );
 		if ( !engineAvailable() )
 			return noEngine();
 		if ( !len( stateOf( arguments.name ) ) )
-			return variables.out.fail( "precondition", arguments.name & " does not exist (bxos containers list)", false );
-		var r = engineExec( [ "logs", "--tail", n & "", arguments.name ], 60 );
+			return variables.out.fail(
+				"precondition",
+				arguments.name & " does not exist (bxos containers list)",
+				false
+			);
+		var r = engineExec(
+			[
+				"logs",
+				"--tail",
+				n & "",
+				arguments.name
+			],
+			60
+		);
 		// a container writes to both streams and `logs` passes them on separately: show both
-		var text = r.exitCode == 0 ? reReplace( r.output & ( structKeyExists( r, "error" ) && len( r.error & "" ) ? char( 10 ) & r.error : "" ), "[\r\n]+$", "" ) : variables.proc.why( r );
-		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { name: arguments.name, lines: n, logs: text }, false, [ text ] );
+		var text = r.exitCode == 0
+			? reReplace(
+				r.output & ( structKeyExists( r, "error" ) && len( r.error & "" ) ? char( 10 ) & r.error : "" ),
+				"[\r\n]+$",
+				""
+			)
+			: variables.proc.why( r );
+		return variables.out.say(
+			r.exitCode == 0 ? "ok" : "failed",
+			{
+				name: arguments.name,
+				lines: n,
+				logs: text
+			},
+			false,
+			[ text ]
+		);
 	}
 }

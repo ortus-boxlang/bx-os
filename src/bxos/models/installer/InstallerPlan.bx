@@ -56,13 +56,45 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { base, profile, kernel_options }: base is what every install gets, profile what this machine adds.
 	 */
-	struct function packagesFor( required string profile, required struct hw, array unlock = [] ) {
-		var kernel = arguments.profile == "intel-mac-t2" ? "linux-t2" : ( arguments.profile == "arm-uefi" ? "linux-aarch64" : "linux" );
-		var base = [ "base", kernel, "linux-firmware", "mkinitcpio", "btrfs-progs", "cryptsetup", "limine", "efibootmgr", "snapper", "networkmanager", "sudo" ];
+	struct function packagesFor(
+		required string profile,
+		required struct hw,
+		array unlock = []
+	) {
+		var kernel = arguments.profile == "intel-mac-t2"
+			? "linux-t2"
+			: ( arguments.profile == "arm-uefi" ? "linux-aarch64" : "linux" );
+		var base = [
+			"base",
+			kernel,
+			"linux-firmware",
+			"mkinitcpio",
+			"btrfs-progs",
+			"cryptsetup",
+			"limine",
+			"efibootmgr",
+			"snapper",
+			"networkmanager",
+			"sudo"
+		];
 		var extra = [];
 		var options = [];
-		if ( len( arguments.hw.cpu.microcode ?: "" ) && arguments.profile != "arm-uefi" )
-			extra.append( arguments.hw.cpu.microcode );
+		if (
+			len(
+					arguments
+							.hw
+							.cpu
+							.microcode ?:
+						""
+				) &&
+				arguments.profile != "arm-uefi"
+		)
+			extra.append(
+				arguments
+					.hw
+					.cpu
+					.microcode
+			);
 		var gpuVendors = ( arguments.hw.gpus ?: [] ).map( function( g ) {
 			return g.vendor;
 		} );
@@ -82,14 +114,29 @@ class extends="bxos.core.BaseModel" {
 		)
 			extra.append( "broadcom-wl" );
 		if ( arguments.profile == "intel-mac-t2" ) {
-			extra.append( [ "linux-t2-headers", "apple-t2-audio-config", "t2fanrd" ], true );
-			options = [ "intel_iommu=on", "iommu=pt", "pm_async=off" ];
+			extra.append(
+				[
+					"linux-t2-headers",
+					"apple-t2-audio-config",
+					"t2fanrd"
+				],
+				true
+			);
+			options = [
+				"intel_iommu=on",
+				"iommu=pt",
+				"pm_async=off"
+			];
 		}
 		if ( arrayFind( arguments.unlock, "tpm2" ) )
 			extra.append( "tpm2-tss" );
 		if ( arrayFind( arguments.unlock, "fido2" ) )
 			extra.append( "libfido2" );
-		return { base: base, profile: extra, kernel_options: options };
+		return {
+			base: base,
+			profile: extra,
+			kernel_options: options
+		};
 	}
 
 	/**
@@ -103,25 +150,125 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return An array of { id, title, destructive }.
 	 */
-	array function steps( required boolean encrypted, required boolean enroll, boolean shrink = false, boolean remove = false, boolean offline = false ) {
+	array function steps(
+		required boolean encrypted,
+		required boolean enroll,
+		boolean shrink = false,
+		boolean remove = false,
+		boolean offline = false
+	) {
 		var list = [];
 		if ( arguments.shrink )
-			list.append( { id: "shrink", title: "Shrink a partition to make room", destructive: true } );
+			list.append(
+				{
+					id: "shrink",
+					title: "Shrink a partition to make room",
+					destructive: true
+				}
+			);
 		if ( arguments.remove )
-			list.append( { id: "delete", title: "Delete partitions", destructive: true } );
-		list.append( [ { id: "partition", title: "Partition the disk", destructive: true }, { id: "format", title: "Format the new partitions", destructive: true } ], true );
+			list.append(
+				{
+					id: "delete",
+					title: "Delete partitions",
+					destructive: true
+				}
+			);
+		list.append(
+			[
+				{
+					id: "partition",
+					title: "Partition the disk",
+					destructive: true
+				},
+				{
+					id: "format",
+					title: "Format the new partitions",
+					destructive: true
+				}
+			],
+			true
+		);
 		if ( arguments.encrypted )
-			list.append( { id: "encrypt", title: "Encrypt the root partition (LUKS2)", destructive: true } );
-		list.append( { id: "mount", title: "Mount the new system", destructive: false } );
+			list.append(
+				{
+					id: "encrypt",
+					title: "Encrypt the root partition (LUKS2)",
+					destructive: true
+				}
+			);
+		list.append(
+			{
+				id: "mount",
+				title: "Mount the new system",
+				destructive: false
+			}
+		);
 		if ( arguments.offline ) {
-			list.append( { id: "copy", title: "Copy the live system (the rest of BxOS installs when you are online)", destructive: false } );
+			list.append(
+				{
+					id: "copy",
+					title: "Copy the live system (the rest of BxOS installs when you are online)",
+					destructive: false
+				}
+			);
 		} else {
-			list.append( [ { id: "base", title: "Install the base system", destructive: false }, { id: "install", title: "Install BxOS", destructive: false }, { id: "skel", title: "Set up the desktop", destructive: false } ], true );
+			list.append(
+				[
+					{
+						id: "base",
+						title: "Install the base system",
+						destructive: false
+					},
+					{
+						id: "install",
+						title: "Install BxOS",
+						destructive: false
+					},
+					{
+						id: "skel",
+						title: "Set up the desktop",
+						destructive: false
+					}
+				],
+				true
+			);
 		}
-		list.append( { id: "bootloader", title: "Install the Limine boot loader", destructive: false } );
+		list.append(
+			{
+				id: "bootloader",
+				title: "Install the Limine boot loader",
+				destructive: false
+			}
+		);
 		if ( arguments.encrypted && arguments.enroll )
-			list.append( { id: "enroll", title: "Add the TPM, security key and recovery key", destructive: false } );
-		list.append( [ { id: "account", title: "Create your account", destructive: false }, { id: "finish", title: "Finish", destructive: false }, { id: "unmount", title: "Unmount", destructive: false } ], true );
+			list.append(
+				{
+					id: "enroll",
+					title: "Add the TPM, security key and recovery key",
+					destructive: false
+				}
+			);
+		list.append(
+			[
+				{
+					id: "account",
+					title: "Create your account",
+					destructive: false
+				},
+				{
+					id: "finish",
+					title: "Finish",
+					destructive: false
+				},
+				{
+					id: "unmount",
+					title: "Unmount",
+					destructive: false
+				}
+			],
+			true
+		);
 		return list;
 	}
 
@@ -133,7 +280,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return { ok: false, code: "precondition", message }.
 	 */
 	struct function refuse( required string message ) {
-		return { ok: false, code: "precondition", message: arguments.message };
+		return {
+			ok: false,
+			code: "precondition",
+			message: arguments.message
+		};
 	}
 
 	/**
@@ -145,8 +296,23 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The entry, with every field filled in.
 	 */
-	struct function entry( required struct p, required string action, required string role ) {
-		return { number: arguments.p.number, device: arguments.p.device ?: "", role: arguments.role, start_bytes: arguments.p.start_bytes, size_bytes: arguments.p.size_bytes, fstype: arguments.p.fstype ?: "", encrypted: arguments.p.encrypted ?: false, keep: arguments.action != "create", action: arguments.action, from_size_bytes: arguments.p.from_size_bytes ?: "" };
+	struct function entry(
+		required struct p,
+		required string action,
+		required string role
+	) {
+		return {
+			number: arguments.p.number,
+			device: arguments.p.device ?: "",
+			role: arguments.role,
+			start_bytes: arguments.p.start_bytes,
+			size_bytes: arguments.p.size_bytes,
+			fstype: arguments.p.fstype ?: "",
+			encrypted: arguments.p.encrypted ?: false,
+			keep: arguments.action != "create",
+			action: arguments.action,
+			from_size_bytes: arguments.p.from_size_bytes ?: ""
+		};
 	}
 
 	/**
@@ -158,13 +324,22 @@ class extends="bxos.core.BaseModel" {
 	 * @return [{ start_bytes, size_bytes }], each start rounded up to 1 MiB.
 	 */
 	array function gapsAfter( required struct disk, required array remaining ) {
-		var gaps = new bxos.models.installer.InstallerDisks().freeGaps( arguments.disk.size_bytes, arguments.remaining );
+		var gaps = new bxos.models.installer.InstallerDisks().freeGaps(
+			arguments.disk.size_bytes,
+			arguments.remaining
+		);
 		var aligned = [];
 		for ( var g in gaps ) {
 			var start = ceiling( g.start_bytes / variables.ALIGN ) * variables.ALIGN;
-			var size = int( ( g.start_bytes + g.size_bytes - start ) / variables.ALIGN ) * variables.ALIGN;
+			var size = int(
+					( g.start_bytes + g.size_bytes - start ) / variables.ALIGN
+				) *
+				variables.ALIGN;
 			if ( size >= variables.ALIGN )
-				aligned.append( { start_bytes: start, size_bytes: size } );
+				aligned.append( {
+					start_bytes: start,
+					size_bytes: size
+				} );
 		}
 		return aligned;
 	}
@@ -181,14 +356,24 @@ class extends="bxos.core.BaseModel" {
 		var pick = 0;
 		for ( var i = 1; i <= arguments.gaps.len(); i++ ) {
 			var g = arguments.gaps[ i ];
-			if ( arguments.size == 0 ? ( !pick || g.size_bytes > arguments.gaps[ pick ].size_bytes ) : ( !pick && g.size_bytes >= arguments.size ) )
+			if (
+				arguments.size == 0
+					? ( !pick || g.size_bytes > arguments.gaps[ pick ].size_bytes )
+					: ( !pick && g.size_bytes >= arguments.size )
+			)
 				pick = i;
 		}
 		if ( !pick )
-			return { start_bytes: -1, size_bytes: 0 };
+			return {
+				start_bytes: -1,
+				size_bytes: 0
+			};
 		var gap = arguments.gaps[ pick ];
 		var size = arguments.size == 0 ? gap.size_bytes : arguments.size;
-		var got = { start_bytes: gap.start_bytes, size_bytes: size };
+		var got = {
+			start_bytes: gap.start_bytes,
+			size_bytes: size
+		};
 		gap.start_bytes += size;
 		gap.size_bytes -= size;
 		return got;
@@ -218,24 +403,47 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { ok: true, part, to } (to rounded down to 1 MiB) or a refusal.
 	 */
-	struct function shrinkCheck( required struct disk, required string device, required numeric toBytes ) {
+	struct function shrinkCheck(
+		required struct disk,
+		required string device,
+		required numeric toBytes
+	) {
 		var want = arguments.device;
-		var found = arguments.disk.partitions.filter( function( p ) {
-			return p.device == want;
-		} );
+		var found = arguments
+			.disk
+			.partitions
+			.filter( function( p ) {
+				return p.device == want;
+			} );
 		if ( !found.len() )
-			return refuse( "no partition " & arguments.device & " on " & arguments.disk.device );
+			return refuse(
+				"no partition " & arguments.device & " on " & arguments.disk.device
+			);
 		var part = found[ 1 ];
 		if ( len( part.resize_blocked ?: "" ) )
-			return refuse( arguments.device & " cannot shrink: " & part.resize_blocked );
+			return refuse(
+				arguments.device & " cannot shrink: " & part.resize_blocked
+			);
 		if ( !isNumeric( part.resizable_to_bytes ?: "" ) )
-			return refuse( "how far " & arguments.device & " can shrink is not known (the installer measures it as root on the live system)" );
+			return refuse(
+				"how far " & arguments.device & " can shrink is not known (the installer measures it as root on the live system)"
+			);
 		var to = int( arguments.toBytes / variables.ALIGN ) * variables.ALIGN;
 		if ( to >= part.size_bytes )
-			return refuse( "shrinking " & arguments.device & " needs a size smaller than it is now" );
+			return refuse(
+				"shrinking " & arguments.device & " needs a size smaller than it is now"
+			);
 		if ( to < part.resizable_to_bytes )
-			return refuse( arguments.device & " can shrink to " & ceiling( part.resizable_to_bytes / 1073741824 ) & " GiB at the least" );
-		return { ok: true, part: part, to: to };
+			return refuse(
+				arguments.device & " can shrink to " & ceiling(
+					part.resizable_to_bytes / 1073741824
+				) & " GiB at the least"
+			);
+		return {
+			ok: true,
+			part: part,
+			to: to
+		};
 	}
 
 	/**
@@ -250,15 +458,46 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.disk.size_bytes - variables.ESP_BYTES - 2 * variables.ALIGN < variables.MIN_ROOT )
 			return refuse( arguments.disk.device & " is too small" );
 		var rootStart = variables.ALIGN + variables.ESP_BYTES;
-		var parts = [ entry( { number: 1, start_bytes: variables.ALIGN, size_bytes: variables.ESP_BYTES, fstype: "vfat" }, "create", "esp" ), entry( { number: 2, start_bytes: rootStart, size_bytes: arguments.disk.size_bytes - rootStart - variables.ALIGN, fstype: "btrfs", encrypted: arguments.enc }, "create", "root" ) ];
+		var parts = [
+			entry(
+				{
+					number: 1,
+					start_bytes: variables.ALIGN,
+					size_bytes: variables.ESP_BYTES,
+					fstype: "vfat"
+				},
+				"create",
+				"esp"
+			),
+			entry(
+				{
+					number: 2,
+					start_bytes: rootStart,
+					size_bytes: arguments.disk.size_bytes - rootStart - variables.ALIGN,
+					fstype: "btrfs",
+					encrypted: arguments.enc
+				},
+				"create",
+				"root"
+			)
+		];
 		var warnings = [];
 		if (
-			arguments.disk.partitions.some( function( p ) {
-				return len( p.os );
-			} )
+			arguments
+				.disk
+				.partitions
+				.some( function( p ) {
+					return len( p.os );
+				} )
 		)
-			warnings.append( "erases everything on " & arguments.disk.device & ", including the other systems on it" );
-		return { ok: true, parts: parts, warnings: warnings };
+			warnings.append(
+				"erases everything on " & arguments.disk.device & ", including the other systems on it"
+			);
+		return {
+			ok: true,
+			parts: parts,
+			warnings: warnings
+		};
 	}
 
 	/**
@@ -271,11 +510,25 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { ok, parts, warnings } or a refusal.
 	 */
-	struct function alongsideLayout( required struct disk, required struct answer, required boolean enc ) {
+	struct function alongsideLayout(
+		required struct disk,
+		required struct answer,
+		required boolean enc
+	) {
 		var shrinkDev = "";
 		var to = 0;
 		if ( structKeyExists( arguments.answer, "shrink" ) ) {
-			var sc = shrinkCheck( arguments.disk, arguments.answer.shrink.device, arguments.answer.shrink.to_bytes );
+			var sc = shrinkCheck(
+				arguments.disk,
+				arguments
+					.answer
+					.shrink
+					.device,
+				arguments
+					.answer
+					.shrink
+					.to_bytes
+			);
 			if ( !sc.ok )
 				return sc;
 			shrinkDev = sc.part.device;
@@ -290,7 +543,13 @@ class extends="bxos.core.BaseModel" {
 				e.from_size_bytes = p.size_bytes;
 				e.size_bytes = to;
 			}
-			parts.append( entry( e, p.device == shrinkDev ? "shrink" : "keep", "other" ) );
+			parts.append(
+				entry(
+					e,
+					p.device == shrinkDev ? "shrink" : "keep",
+					"other"
+				)
+			);
 			remaining.append( e );
 			used.append( p.number );
 		}
@@ -298,10 +557,41 @@ class extends="bxos.core.BaseModel" {
 		var gaps = gapsAfter( arguments.disk, remaining );
 		var room = take( gaps, 0 );
 		if ( room.size_bytes < need )
-			return refuse( "not enough free space on " & arguments.disk.device & " to install alongside (" & ceiling( need / 1073741824 ) & " GiB needed" & ( len( shrinkDev ) ? ", after shrinking " & shrinkDev : "" ) & ")" );
-		parts.append( entry( { number: nextNumber( used ), start_bytes: room.start_bytes, size_bytes: variables.ESP_BYTES, fstype: "vfat" }, "create", "esp" ) );
-		parts.append( entry( { number: nextNumber( used ), start_bytes: room.start_bytes + variables.ESP_BYTES, size_bytes: room.size_bytes - variables.ESP_BYTES, fstype: "btrfs", encrypted: arguments.enc }, "create", "root" ) );
-		return { ok: true, parts: parts, warnings: [] };
+			return refuse(
+				"not enough free space on " & arguments.disk.device & " to install alongside (" & ceiling(
+					need / 1073741824
+				) & " GiB needed" & ( len( shrinkDev ) ? ", after shrinking " & shrinkDev : "" ) & ")"
+			);
+		parts.append(
+			entry(
+				{
+					number: nextNumber( used ),
+					start_bytes: room.start_bytes,
+					size_bytes: variables.ESP_BYTES,
+					fstype: "vfat"
+				},
+				"create",
+				"esp"
+			)
+		);
+		parts.append(
+			entry(
+				{
+					number: nextNumber( used ),
+					start_bytes: room.start_bytes + variables.ESP_BYTES,
+					size_bytes: room.size_bytes - variables.ESP_BYTES,
+					fstype: "btrfs",
+					encrypted: arguments.enc
+				},
+				"create",
+				"root"
+			)
+		);
+		return {
+			ok: true,
+			parts: parts,
+			warnings: []
+		};
 	}
 
 	/**
@@ -314,17 +604,26 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { ok, parts, warnings } or a refusal.
 	 */
-	struct function manualLayout( required struct disk, required array actions, required boolean enc ) {
+	struct function manualLayout(
+		required struct disk,
+		required array actions,
+		required boolean enc
+	) {
 		var byDevice = {};
 		for ( var a in arguments.actions ) {
 			if ( a.action == "create" )
 				continue;
 			if (
-				!arguments.disk.partitions.some( function( p ) {
-					return p.device == a.device;
-				} )
+				!arguments
+					.disk
+					.partitions
+					.some( function( p ) {
+						return p.device == a.device;
+					} )
 			)
-				return refuse( "no partition " & a.device & " on " & arguments.disk.device );
+				return refuse(
+					"no partition " & a.device & " on " & arguments.disk.device
+				);
 			byDevice[ a.device ] = a;
 		}
 		var parts = [];
@@ -336,36 +635,80 @@ class extends="bxos.core.BaseModel" {
 			var e = duplicate( p );
 			var name = p.device & ( len( p.os ) ? " (" & p.os & ")" : "" );
 			if ( act.action == "delete" ) {
-				parts.append( entry( e, "delete", "other" ) );
+				parts.append(
+					entry(
+						e,
+						"delete",
+						"other"
+					)
+				);
 				if ( len( p.os ) )
 					warnings.append( "deletes " & name );
 				continue;
 			}
 			if ( act.action == "shrink" ) {
-				var sc = shrinkCheck( arguments.disk, p.device, act.to_bytes );
+				var sc = shrinkCheck(
+					arguments.disk,
+					p.device,
+					act.to_bytes
+				);
 				if ( !sc.ok )
 					return sc;
 				e.from_size_bytes = p.size_bytes;
 				e.size_bytes = sc.to;
-				parts.append( entry( e, "shrink", "other" ) );
+				parts.append(
+					entry(
+						e,
+						"shrink",
+						"other"
+					)
+				);
 			} else if ( act.action == "format" ) {
 				if ( p.esp )
-					return refuse( p.device & " is an EFI partition: choose another partition for the root" );
+					return refuse(
+						p.device & " is an EFI partition: choose another partition for the root"
+					);
 				if ( p.size_bytes < variables.MIN_ROOT )
-					return refuse( p.device & " is too small for the root (" & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB needed)" );
+					return refuse(
+						p.device & " is too small for the root (" & ceiling(
+							variables.MIN_ROOT / 1073741824
+						) & " GiB needed)"
+					);
 				e.fstype = "btrfs";
 				e.encrypted = arguments.enc;
-				parts.append( entry( e, "format", "root" ) );
+				parts.append(
+					entry(
+						e,
+						"format",
+						"root"
+					)
+				);
 				warnings.append( "erases " & name & " to install BxOS on it" );
 			} else if ( ( act.role ?: "" ) == "esp" ) {
 				if ( !p.esp || lCase( p.fstype ) != "vfat" )
 					return refuse( p.device & " is not a FAT EFI partition" );
 				if ( p.size_bytes < variables.MIN_KEPT_ESP )
-					return refuse( p.device & " is too small for BxOS's kernels (1 GiB needed): create a new ESP instead" );
-				parts.append( entry( e, "keep", "esp" ) );
-				warnings.append( "BxOS's boot loader goes into the fallback folder (EFI/BOOT) on " & p.device & ", which other systems may use too" );
+					return refuse(
+						p.device & " is too small for BxOS's kernels (1 GiB needed): create a new ESP instead"
+					);
+				parts.append(
+					entry(
+						e,
+						"keep",
+						"esp"
+					)
+				);
+				warnings.append(
+					"BxOS's boot loader goes into the fallback folder (EFI/BOOT) on " & p.device & ", which other systems may use too"
+				);
 			} else {
-				parts.append( entry( e, "keep", "other" ) );
+				parts.append(
+					entry(
+						e,
+						"keep",
+						"other"
+					)
+				);
 			}
 			remaining.append( e );
 			used.append( p.number );
@@ -379,16 +722,42 @@ class extends="bxos.core.BaseModel" {
 				// 0 means "the largest gap", so a size asked for is checked before it can round down to it
 				want = int( want / variables.ALIGN ) * variables.ALIGN;
 				if ( want < variables.MIN_ROOT )
-					return refuse( "the new root needs " & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB at the least" );
+					return refuse(
+						"the new root needs " & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB at the least"
+					);
 			}
 			var got = take( gaps, want );
 			if ( got.start_bytes < 0 || ( c.role == "esp" && got.size_bytes < variables.ESP_BYTES ) )
-				return refuse( "no free space for the new " & ( c.role == "esp" ? "4 GiB ESP" : "root" ) & " on " & arguments.disk.device );
+				return refuse(
+					"no free space for the new " & (
+						c.role == "esp" ? "4 GiB ESP" : "root"
+					) & " on " & arguments.disk.device
+				);
 			if ( c.role == "root" && got.size_bytes < variables.MIN_ROOT )
-				return refuse( "the new root needs " & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB of free space on " & arguments.disk.device );
-			parts.append( entry( { number: nextNumber( used ), start_bytes: got.start_bytes, size_bytes: got.size_bytes, fstype: c.role == "esp" ? "vfat" : "btrfs", encrypted: c.role == "root" && arguments.enc }, "create", c.role ) );
+				return refuse(
+					"the new root needs " & ceiling(
+						variables.MIN_ROOT / 1073741824
+					) & " GiB of free space on " & arguments.disk.device
+				);
+			parts.append(
+				entry(
+					{
+						number: nextNumber( used ),
+						start_bytes: got.start_bytes,
+						size_bytes: got.size_bytes,
+						fstype: c.role == "esp" ? "vfat" : "btrfs",
+						encrypted: c.role == "root" && arguments.enc
+					},
+					"create",
+					c.role
+				)
+			);
 		}
-		return { ok: true, parts: parts, warnings: warnings };
+		return {
+			ok: true,
+			parts: parts,
+			warnings: warnings
+		};
 	}
 
 	/**
@@ -404,13 +773,21 @@ class extends="bxos.core.BaseModel" {
 		for ( var p in arguments.disk.partitions ) {
 			if ( !p.esp || !len( p.partuuid ?: "" ) )
 				continue;
-			var after = arguments.parts.filter( function( x ) {
-				return x.number == p.number && x.action != "delete" && x.action != "create";
-			} );
+			var after = arguments.parts.filter(
+				function( x ) {
+					return x.number == p.number && x.action != "delete" && x.action != "create";
+				}
+			);
 			if ( !after.len() )
 				continue;
 			for ( var l in ( p.loaders ?: [] ) )
-				list.append( { name: l.name, partuuid: p.partuuid, loader: l.path } );
+				list.append(
+					{
+						name: l.name,
+						partuuid: p.partuuid,
+						loader: l.path
+					}
+				);
 		}
 		return list;
 	}
@@ -424,53 +801,92 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { ok: true, plan } or { ok: false, code, message }.
 	 */
-	struct function build( required struct answers, required struct hw, required array disks ) {
+	struct function build(
+		required struct answers,
+		required struct hw,
+		required array disks
+	) {
 		var a = arguments.answers;
 		var profile = a.profile == "auto" ? arguments.hw.profile : a.profile;
 		if ( arguments.hw.firmware == "bios" )
-			return refuse( "this machine started in BIOS mode; BxOS needs UEFI" );
+			return refuse(
+				"this machine started in BIOS mode; BxOS needs UEFI"
+			);
 		if ( profile == "apple-silicon" )
-			return refuse( "Apple Silicon Macs install BxOS from macOS, not from this installer" );
-		var found = arguments.disks.filter( function( d ) {
-			return d.device == a.disk.device;
-		} );
+			return refuse(
+				"Apple Silicon Macs install BxOS from macOS, not from this installer"
+			);
+		var found = arguments.disks.filter(
+			function( d ) {
+				return d.device == a.disk.device;
+			}
+		);
 		if ( !found.len() )
-			return refuse( "no disk " & a.disk.device & " (bxos installer disks lists them)" );
+			return refuse(
+				"no disk " & a.disk.device & " (bxos installer disks lists them)"
+			);
 		var disk = found[ 1 ];
 		if ( !disk.usable )
 			return refuse( disk.device & " cannot be used: " & disk.reason );
 		var enc = a.encryption.enabled;
 		if ( enc && arrayFind( a.encryption.unlock, "tpm2" ) && !arguments.hw.tpm2 )
-			return refuse( "tpm2 unlock was asked for, but this machine has no TPM 2.0" );
+			return refuse(
+				"tpm2 unlock was asked for, but this machine has no TPM 2.0"
+			);
 		var offline = ( a.offline ?: false ) == true;
 		if ( offline && !( arguments.hw.offline_available ?: false ) )
-			return refuse( "an offline install copies the live system, and this one cannot be copied: connect to the internet and install without offline" );
+			return refuse(
+				"an offline install copies the live system, and this one cannot be copied: connect to the internet and install without offline"
+			);
 
-		var lay = a.disk.mode == "erase" ? eraseLayout( disk, enc ) : ( a.disk.mode == "alongside" ? alongsideLayout( disk, a.disk, enc ) : manualLayout( disk, a.disk.partitions, enc ) );
+		var lay = a.disk.mode == "erase"
+			? eraseLayout( disk, enc )
+			: (
+				a.disk.mode == "alongside"
+					? alongsideLayout(
+						disk,
+						a.disk,
+						enc
+					)
+					: manualLayout(
+						disk,
+						a.disk.partitions,
+						enc
+					)
+			);
 		if ( !lay.ok )
 			return lay;
 		var parts = lay.parts;
 		var warnings = lay.warnings;
-		var pk = packagesFor( profile, arguments.hw, enc ? a.encryption.unlock : [] );
+		var pk = packagesFor(
+			profile,
+			arguments.hw,
+			enc ? a.encryption.unlock : []
+		);
 		if ( !enc )
 			pk.base = pk.base.filter( function( p ) {
 				return p != "cryptsetup";
 			} );
-		var enroll = arrayFind( a.encryption.unlock, "tpm2" ) || arrayFind( a.encryption.unlock, "fido2" ) || a.encryption.recovery_key;
+		var enroll = arrayFind( a.encryption.unlock, "tpm2" ) || arrayFind( a.encryption.unlock, "fido2" ) ||
+			a.encryption.recovery_key;
 		if ( !enc )
-			warnings.append( "the disk is not encrypted: anyone with the computer can read it" );
+			warnings.append(
+				"the disk is not encrypted: anyone with the computer can read it"
+			);
 		if ( offline )
-			warnings.append( "offline install: the live system is copied now, and the rest of BxOS (the apps and tools) installs at your first sign-in once you are online" );
+			warnings.append(
+				"offline install: the live system is copied now, and the rest of BxOS (the apps and tools) installs at your first sign-in once you are online"
+			);
 		return {
-			ok  : true,
+			ok: true,
 			plan: {
-				profile         : profile,
-				disk            : disk.device,
-				mode            : a.disk.mode,
-				encrypted       : enc,
-				offline         : offline,
-				unlock          : enc ? a.encryption.unlock : [],
-				steps           : steps(
+				profile: profile,
+				disk: disk.device,
+				mode: a.disk.mode,
+				encrypted: enc,
+				offline: offline,
+				unlock: enc ? a.encryption.unlock : [],
+				steps: steps(
 					enc,
 					enroll,
 					parts.some( function( p ) {
@@ -482,10 +898,13 @@ class extends="bxos.core.BaseModel" {
 					offline
 				),
 				partitions_after: parts,
-				other_os        : otherOs( disk, parts ),
-				packages        : { base: pk.base, profile: pk.profile },
-				kernel_options  : pk.kernel_options,
-				warnings        : warnings
+				other_os: otherOs( disk, parts ),
+				packages: {
+					base: pk.base,
+					profile: pk.profile
+				},
+				kernel_options: pk.kernel_options,
+				warnings: warnings
 			}
 		};
 	}
@@ -500,36 +919,69 @@ class extends="bxos.core.BaseModel" {
 	function planCommand( required string answersPath ) {
 		var read = new bxos.models.installer.InstallerAnswers().read( arguments.answersPath );
 		if ( !read.ok )
-			return variables.out.usage( "the answers file has problems: " & read.errors.toList( "; " ) );
+			return variables.out.usage(
+				"the answers file has problems: " & read.errors.toList( "; " )
+			);
 		if ( !isLive() )
-			return variables.out.precondition( "not a live installer system: start the BxOS installer from its USB stick" );
+			return variables.out.precondition(
+				"not a live installer system: start the BxOS installer from its USB stick"
+			);
 		var hw = new bxos.models.installer.InstallerHardware( variables.runner, variables.root ).detect();
 		var disks = new bxos.models.installer.InstallerDisks( variables.runner ).list();
 		if ( !disks.available )
-			return variables.out.precondition( "lsblk did not answer, so the disks cannot be read" );
-		var built = build( read.answers, hw, disks.disks );
+			return variables.out.precondition(
+				"lsblk did not answer, so the disks cannot be read"
+			);
+		var built = build(
+			read.answers,
+			hw,
+			disks.disks
+		);
 		if ( !built.ok )
 			return variables.out.precondition( built.message );
 		var p = built.plan;
-		var lines = [ "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ( p.encrypted ? ", encrypted" : ", not encrypted" ) & ")" ];
+		var lines = [
+			"Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & (
+				p.encrypted ? ", encrypted" : ", not encrypted"
+			) & ")"
+		];
 		for ( var part in p.partitions_after ) {
 			var gib = int( part.size_bytes / 1073741824 ) & " GiB";
 			if ( part.action == "create" )
-				lines.append( "  new partition " & part.number & ": " & part.role & ", " & gib & ( part.encrypted ? ", LUKS2" : "" ) );
+				lines.append(
+					"  new partition " & part.number & ": " & part.role & ", " & gib & (
+						part.encrypted ? ", LUKS2" : ""
+					)
+				);
 			else if ( part.action == "shrink" )
-				lines.append( "  shrink " & part.device & " from " & int( part.from_size_bytes / 1073741824 ) & " GiB to " & gib );
+				lines.append(
+					"  shrink " & part.device & " from " & int(
+						part.from_size_bytes / 1073741824
+					) & " GiB to " & gib
+				);
 			else if ( part.action == "delete" )
 				lines.append( "  delete " & part.device );
 			else if ( part.action == "format" )
-				lines.append( "  erase " & part.device & " for the root, " & gib & ( part.encrypted ? ", LUKS2" : "" ) );
+				lines.append(
+					"  erase " & part.device & " for the root, " & gib & ( part.encrypted ? ", LUKS2" : "" )
+				);
 		}
 		for ( var o in p.other_os )
 			lines.append( "  boot menu: " & o.name );
 		for ( var s in p.steps )
-			lines.append( "  " & ( s.destructive ? "! " : "- " ) & s.title );
+			lines.append(
+				"  " & ( s.destructive ? "! " : "- " ) & s.title
+			);
 		for ( var w in p.warnings )
 			lines.append( "warning: " & w );
-		lines.append( "Nothing was changed. bxos installer apply --answers=FILE --yes runs it." );
-		return variables.out.say( "ok", p, false, lines );
+		lines.append(
+			"Nothing was changed. bxos installer apply --answers=FILE --yes runs it."
+		);
+		return variables.out.say(
+			"ok",
+			p,
+			false,
+			lines
+		);
 	}
 }

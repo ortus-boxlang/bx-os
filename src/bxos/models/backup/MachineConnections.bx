@@ -26,7 +26,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of NetworkManager connection types.
 	 */
 	private function kinds() {
-		return [ "802-11-wireless", "vpn", "wireguard", "gsm" ];
+		return [
+			"802-11-wireless",
+			"vpn",
+			"wireguard",
+			"gsm"
+		];
 	}
 
 	/**
@@ -35,7 +40,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of setting names.
 	 */
 	private function secretSettings() {
-		return [ "802-11-wireless-security", "802-1x", "vpn", "wireguard", "gsm" ];
+		return [
+			"802-11-wireless-security",
+			"802-1x",
+			"vpn",
+			"wireguard",
+			"gsm"
+		];
 	}
 
 	/**
@@ -47,7 +58,14 @@ class extends="bxos.core.BaseModel" {
 	 * @return The first value of the answer. Throws when there is no answer.
 	 */
 	private function ask( path, call ) {
-		var argv = [ "busctl", "--json=short", "--allow-interactive-authorization=no", "call", "org.freedesktop.NetworkManager", arguments.path ];
+		var argv = [
+			"busctl",
+			"--json=short",
+			"--allow-interactive-authorization=no",
+			"call",
+			"org.freedesktop.NetworkManager",
+			arguments.path
+		];
 		for ( var word in arguments.call )
 			argv.append( word );
 		var run = variables.proc.exec( argv, 15 );
@@ -63,7 +81,10 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function paths() {
 		try {
-			return ask( "/org/freedesktop/NetworkManager/Settings", [ "org.freedesktop.NetworkManager.Settings", "ListConnections" ] );
+			return ask(
+				"/org/freedesktop/NetworkManager/Settings",
+				[ "org.freedesktop.NetworkManager.Settings", "ListConnections" ]
+			);
 		} catch ( any e ) {
 			return [];
 		}
@@ -76,33 +97,66 @@ class extends="bxos.core.BaseModel" {
 	 *   could not be read }.
 	 */
 	function here() {
-		var found = { connections: [], unread: [] };
+		var found = {
+			connections: [],
+			unread: []
+		};
 		for ( var path in paths() ) {
 			var one = {};
 			try {
-				one = ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ] );
+				one = ask(
+					path,
+					[ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ]
+				);
 			} catch ( any e ) {
 				continue;
 			}
-			if ( !arrayFind( kinds(), one.connection.type.data ) )
+			if (
+				!arrayFind(
+					kinds(),
+					one
+						.connection
+						.type
+						.data
+				)
+			)
 				continue;
 			// one setting of a connection can have the password and another one none, so one answer is enough
 			var isAsked = false;
 			var isRead = false;
 			for ( var setting in secretSettings() ) {
 				// owe is an open network that only encrypts
-				if ( !structKeyExists( one, setting ) || ( one[ setting ][ "key-mgmt" ] ?: { data: "" } ).data == "owe" )
+				if (
+					!structKeyExists( one, setting ) ||
+						( one[ setting ][ "key-mgmt" ] ?: { data: "" } ).data == "owe"
+				)
 					continue;
 				isAsked = true;
 				try {
-					join( one, ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSecrets", "s", setting ] ) );
+					join(
+						one,
+						ask(
+							path,
+							[
+								"org.freedesktop.NetworkManager.Settings.Connection",
+								"GetSecrets",
+								"s",
+								setting
+							]
+						)
+					);
 					isRead = true;
 				} catch ( any e ) {
 					continue;
 				}
 			}
 			if ( isAsked && !isRead )
-				found.unread.append( one.connection.id.data );
+				found.unread.append(
+					one
+						.connection
+						.id
+						.data
+				);
 			found.connections.append( one );
 		}
 		return found;
@@ -127,7 +181,13 @@ class extends="bxos.core.BaseModel" {
 				// the preshared key of a WireGuard peer comes in a list of its own
 				for ( var secret in value.data )
 					for ( var peer in arguments.one[ setting ].peers.data )
-						if ( compare( peer[ "public-key" ].data, secret[ "public-key" ].data ) == 0 )
+						if (
+							compare(
+									peer[ "public-key" ].data,
+									secret[ "public-key" ].data
+								) ==
+								0
+						)
 							for ( var part in secret )
 								peer[ part ] = secret[ part ];
 			}
@@ -145,17 +205,38 @@ class extends="bxos.core.BaseModel" {
 		var known = {};
 		for ( var path in paths() )
 			try {
-				var one = ask( path, [ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ] );
-				known[ "id " & one.connection.id.data ] = true;
-				known[ "uuid " & one.connection.uuid.data ] = true;
+				var one = ask(
+					path,
+					[ "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings" ]
+				);
+				known[ "id " & one
+					.connection
+					.id
+					.data ] = true;
+				known[ "uuid " & one
+					.connection
+					.uuid
+					.data ] = true;
 			} catch ( any e ) {
 				continue;
 			}
-		return arguments.saved.filter( function( row ) {
-			var id = structKeyExists( row, "connection" ) ? row.connection.id.data : row.id;
-			var uuid = structKeyExists( row, "connection" ) ? row.connection.uuid.data : row.uuid;
-			return !structKeyExists( known, "id " & id ) && !structKeyExists( known, "uuid " & uuid );
-		} );
+		return arguments.saved.filter(
+			function( row ) {
+				var id = structKeyExists( row, "connection" )
+					? row
+						.connection
+						.id
+						.data
+					: row.id;
+				var uuid = structKeyExists( row, "connection" )
+					? row
+						.connection
+						.uuid
+						.data
+					: row.uuid;
+				return !structKeyExists( known, "id " & id ) && !structKeyExists( known, "uuid " & uuid );
+			}
+		);
 	}
 
 	/**
@@ -167,39 +248,113 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { added, left }.
 	 */
-	function add( connections, memory, oldHome ) {
-		var answer = { added: 0, left: [] };
+	function add(
+		connections,
+		memory,
+		oldHome
+	) {
+		var answer = {
+			added: 0,
+			left: []
+		};
 		if ( !arguments.connections.len() )
 			return answer;
 		if ( !len( arguments.memory ) )
-			return { added: 0, left: [ { "name": "Wi-Fi and VPN", "why": "this system has no folder in memory to put the passwords in" } ] };
-		var folder = variables.environ.named( "nmConnections", "/etc/NetworkManager/system-connections" );
+			return {
+				added: 0,
+				left: [
+					{
+						"name": "Wi-Fi and VPN",
+						"why": "this system has no folder in memory to put the passwords in"
+					}
+				]
+			};
+		var folder = variables.environ.named(
+			"nmConnections",
+			"/etc/NetworkManager/system-connections"
+		);
 		for ( var one in arguments.connections ) {
-			var uuid = one.connection.uuid.data;
-			if ( !reFind( "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", uuid ) )
+			var uuid = one
+				.connection
+				.uuid
+				.data;
+			if (
+				!reFind(
+					"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+					uuid
+				)
+			)
 				continue;
 			// made with mktemp, so nobody else can have put a file or a link there
-			var made = variables.proc.exec( [ "mktemp", arguments.memory & "/bxos-connection-XXXXXXXX" ], 5 );
+			var made = variables.proc.exec(
+				[ "mktemp", arguments.memory & "/bxos-connection-XXXXXXXX" ],
+				5
+			);
 			var file = trim( made.output );
 			try {
 				if ( made.exitCode != 0 )
 					throw( message = variables.proc.why( made ) );
 				fileWrite( file, keyfile( one, arguments.oldHome ) );
-				var run = variables.proc.exec( [ "sudo", "install", "-D", "-m", "600", "-o", "root", "-g", "root", file, folder & "/" & uuid & ".nmconnection" ], 120 );
+				var run = variables.proc.exec(
+					[
+						"sudo",
+						"install",
+						"-D",
+						"-m",
+						"600",
+						"-o",
+						"root",
+						"-g",
+						"root",
+						file,
+						folder & "/" & uuid & ".nmconnection"
+					],
+					120
+				);
 				if ( run.exitCode != 0 )
 					throw( message = variables.proc.why( run ) );
 				answer.added++;
 			} catch ( any e ) {
-				answer.left.append( { "name": one.connection.id.data, "why": e.message, "retry": true } );
+				answer.left.append(
+					{
+						"name": one
+							.connection
+							.id
+							.data,
+						"why": e.message,
+						"retry": true
+					}
+				);
 			} finally {
 				if ( made.exitCode == 0 )
-					variables.proc.exec( [ "rm", "-f", "--", file ], 5 );
+					variables.proc.exec(
+						[
+							"rm",
+							"-f",
+							"--",
+							file
+						],
+						5
+					);
 			}
 		}
 		if ( answer.added ) {
-			var read = variables.proc.exec( [ "sudo", "nmcli", "connection", "reload" ], 30 );
+			var read = variables.proc.exec(
+				[
+					"sudo",
+					"nmcli",
+					"connection",
+					"reload"
+				],
+				30
+			);
 			if ( read.exitCode != 0 )
-				answer.left.append( { "name": "Wi-Fi and VPN", "why": "they are used after a restart" } );
+				answer.left.append(
+					{
+						"name": "Wi-Fi and VPN",
+						"why": "they are used after a restart"
+					}
+				);
 		}
 		return answer;
 	}
@@ -213,8 +368,47 @@ class extends="bxos.core.BaseModel" {
 	 * @return The text of the file.
 	 */
 	function keyfile( one, oldHome = "" ) {
-		var skipped = { "connection": [ "permissions", "timestamp", "read-only", "master", "slave-type", "controller", "port-type" ], "802-11-wireless": [ "mac-address", "seen-bssids", "security", "mac-address-blacklist", "mac-address-denylist" ], "ipv4": [ "addresses", "routes", "dns" ], "ipv6": [ "addresses", "routes", "dns" ], "gsm": [ "device-id", "sim-id", "sim-operator-id" ] };
-		if ( arguments.one.connection.type.data != "wireguard" )
+		var skipped = {
+			"connection": [
+				"permissions",
+				"timestamp",
+				"read-only",
+				"master",
+				"slave-type",
+				"controller",
+				"port-type"
+			],
+			"802-11-wireless": [
+				"mac-address",
+				"seen-bssids",
+				"security",
+				"mac-address-blacklist",
+				"mac-address-denylist"
+			],
+			"ipv4": [
+				"addresses",
+				"routes",
+				"dns"
+			],
+			"ipv6": [
+				"addresses",
+				"routes",
+				"dns"
+			],
+			"gsm": [
+				"device-id",
+				"sim-id",
+				"sim-operator-id"
+			]
+		};
+		if (
+			arguments
+					.one
+					.connection
+					.type
+					.data !=
+				"wireguard"
+		)
 			skipped.connection.append( "interface-name" );
 		var lines = [];
 		for ( var setting in arguments.one ) {
@@ -227,7 +421,10 @@ class extends="bxos.core.BaseModel" {
 					continue;
 				var value = arguments.one[ setting ][ key ];
 				if ( key == "address-data" || key == "route-data" )
-					for ( var line in addresses( key == "address-data" ? "address" : "route", value.data ) )
+					for ( var line in addresses(
+						key == "address-data" ? "address" : "route",
+						value.data
+					) )
 						lines.append( line );
 				else if ( key == "dns-data" )
 					lines.append( "dns=" & joined( value.data ) );
@@ -241,7 +438,9 @@ class extends="bxos.core.BaseModel" {
 						if ( !reFind( "[=\[\]#char( 10 )#]", name ) )
 							rows.append( name & "=" & escaped( value.data[ name ] ) );
 					if ( key == "secrets" )
-						after.append( "[vpn-secrets]" & char( 10 ) & rows.toList( char( 10 ) ) );
+						after.append(
+							"[vpn-secrets]" & char( 10 ) & rows.toList( char( 10 ) )
+						);
 					else
 						for ( var row in rows )
 							lines.append( row );
@@ -319,10 +518,26 @@ class extends="bxos.core.BaseModel" {
 				for ( var number in arguments.value.data )
 					text &= number > 0 && number < 128 ? char( number ) : "";
 				if ( left( text, 7 ) == "file://" ) {
-					var path = mid( text, 8, len( text ) );
-					return escaped( len( arguments.oldHome ) && left( path, len( arguments.oldHome ) + 1 ) == arguments.oldHome & "/" ? variables.environ.home() & mid( path, len( arguments.oldHome ) + 1, len( path ) ) : path );
+					var path = mid(
+						text,
+						8,
+						len( text )
+					);
+					return escaped(
+						len( arguments.oldHome ) &&
+								left( path, len( arguments.oldHome ) + 1 ) == arguments.oldHome & "/"
+							? variables.environ.home() & mid(
+								path,
+								len( arguments.oldHome ) + 1,
+								len( path )
+							)
+							: path
+					);
 				}
-				return arguments.value.data.toList( ";" ) & ";";
+				return arguments
+					.value
+					.data
+					.toList( ";" ) & ";";
 			case "i":
 
 			case "u":
@@ -348,7 +563,12 @@ class extends="bxos.core.BaseModel" {
 	private function joined( values ) {
 		var text = "";
 		for ( var value in arguments.values )
-			text &= replace( escaped( value ), ";", "\;", "all" ) & ";";
+			text &= replace(
+				escaped( value ),
+				";",
+				"\;",
+				"all"
+			) & ";";
 		return text;
 	}
 
@@ -360,8 +580,34 @@ class extends="bxos.core.BaseModel" {
 	 * @return The text with \ for what has a meaning in the file.
 	 */
 	private function escaped( text ) {
-		var safe = replace( arguments.text & "", "\", "\\", "all" );
-		safe = replace( replace( replace( safe, char( 10 ), "\n", "all" ), char( 13 ), "\r", "all" ), char( 9 ), "\t", "all" );
-		return left( safe, 1 ) == " " ? "\s" & mid( safe, 2, len( safe ) ) : safe;
+		var safe = replace(
+			arguments.text & "",
+			"\",
+			"\\",
+			"all"
+		);
+		safe = replace(
+			replace(
+				replace(
+					safe,
+					char( 10 ),
+					"\n",
+					"all"
+				),
+				char( 13 ),
+				"\r",
+				"all"
+			),
+			char( 9 ),
+			"\t",
+			"all"
+		);
+		return left( safe, 1 ) == " "
+			? "\s" & mid(
+				safe,
+				2,
+				len( safe )
+			)
+			: safe;
 	}
 }

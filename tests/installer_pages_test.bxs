@@ -11,13 +11,27 @@ runner = function( argv, timeout ) {
 	for ( k in answers )
 		if ( find( k, line ) && len( k ) > len( best ) )
 			best = k;
-	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 127, timeout: false, output: "" };
+	return len( best )
+		? {
+			exitCode: answers[ best ].code,
+			timeout: false,
+			output: answers[ best ].out
+		}
+		: {
+			exitCode: 127,
+			timeout: false,
+			output: ""
+		};
 };
 // a fake root with the files a machine would have
 function machine( files ) {
 	var root = testkit.tmp();
 	for ( var path in files ) {
-		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( root & path ),
+			true,
+			true
+		);
 		fileWrite( root & path, files[ path ] );
 	}
 	return root;
@@ -26,35 +40,107 @@ nl = char( 10 );
 GB = 1000 * 1000 * 1000;
 
 // ---- hardware: battery, fingerprint reader, infrared camera ----
-laptop = machine( { "/sys/class/power_supply/AC/type": "Mains" & nl, "/sys/class/power_supply/AC/online": "0" & nl, "/sys/class/power_supply/BAT0/type": "Battery" & nl, "/sys/class/power_supply/BAT0/capacity": "18" & nl, "/sys/class/power_supply/BAT0/status": "Discharging" & nl, "/sys/bus/usb/devices/1-1/idVendor": "1d6b" & nl, "/sys/bus/usb/devices/1-1/idProduct": "0002" & nl, "/sys/bus/usb/devices/1-3/idVendor": "06cb" & nl, "/sys/bus/usb/devices/1-3/idProduct": "00bd" & nl, "/sys/class/video4linux/video0/name": "Integrated Camera: Integrated C" & nl, "/sys/class/video4linux/video2/name": "Integrated Camera: Integrated IR Camera" & nl } );
+laptop = machine(
+	{
+		"/sys/class/power_supply/AC/type": "Mains" & nl,
+		"/sys/class/power_supply/AC/online": "0" & nl,
+		"/sys/class/power_supply/BAT0/type": "Battery" & nl,
+		"/sys/class/power_supply/BAT0/capacity": "18" & nl,
+		"/sys/class/power_supply/BAT0/status": "Discharging" & nl,
+		"/sys/bus/usb/devices/1-1/idVendor": "1d6b" & nl,
+		"/sys/bus/usb/devices/1-1/idProduct": "0002" & nl,
+		"/sys/bus/usb/devices/1-3/idVendor": "06cb" & nl,
+		"/sys/bus/usb/devices/1-3/idProduct": "00bd" & nl,
+		"/sys/class/video4linux/video0/name": "Integrated Camera: Integrated C" & nl,
+		"/sys/class/video4linux/video2/name": "Integrated Camera: Integrated IR Camera" & nl
+	}
+);
 hw = new bxos.models.installer.InstallerHardware( runner, laptop );
 bat = hw.battery();
-testkit.check( "battery: present, 18%, not charging", bat.present && bat.percent == 18 && !bat.charging );
-testkit.check( "battery: none on a desktop", !new bxos.models.installer.InstallerHardware( runner, machine( { "/sys/class/power_supply/AC/type": "Mains" } ) ).battery().present );
-charged = new bxos.models.installer.InstallerHardware( runner, machine( { "/sys/class/power_supply/AC/type": "Mains", "/sys/class/power_supply/AC/online": "1", "/sys/class/power_supply/BAT0/type": "Battery", "/sys/class/power_supply/BAT0/capacity": "12", "/sys/class/power_supply/BAT0/status": "Not charging" } ) ).battery();
-testkit.check( "battery: on the charger counts as charging (Not charging at a charge limit)", charged.charging );
+testkit.check(
+	"battery: present, 18%, not charging",
+	bat.present && bat.percent == 18 && !bat.charging
+);
+testkit.check(
+	"battery: none on a desktop",
+	!new bxos.models.installer.InstallerHardware(
+		runner,
+		machine( { "/sys/class/power_supply/AC/type": "Mains" } )
+	).battery().present
+);
+charged = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{
+			"/sys/class/power_supply/AC/type": "Mains",
+			"/sys/class/power_supply/AC/online": "1",
+			"/sys/class/power_supply/BAT0/type": "Battery",
+			"/sys/class/power_supply/BAT0/capacity": "12",
+			"/sys/class/power_supply/BAT0/status": "Not charging"
+		}
+	)
+).battery();
+testkit.check(
+	"battery: on the charger counts as charging (Not charging at a charge limit)",
+	charged.charging
+);
 
 // the format of libfprint's 60-autosuspend-libfprint-2.hwdb (fprint-list-udev-hwdb)
 hwdb = "## SPDX-License-Identifier: LGPL-2.1-or-later" & nl & "## This file has been generated using fprint-list-udev-hwdb with all drivers enabled" & nl & nl & "## Supported by libfprint driver synaptics" & nl & "usb:v06CBp00BD*" & nl & "usb:v06CBp00DF*" & nl & " ID_AUTOSUSPEND=1" & nl & " ID_PERSIST=0" & nl & nl & "## Known unsupported devices" & nl & "usb:v138Ap0090*" & nl;
-hwdb = replace( hwdb, "##", "##", "all" );
+hwdb = replace(
+	hwdb,
+	"##",
+	"##",
+	"all"
+);
 ids = hw.parseFprintHwdb( hwdb );
-testkit.check( "fprint hwdb: the supported ids, lower case", structKeyExists( ids, "06cb:00bd" ) && structKeyExists( ids, "06cb:00df" ) );
-testkit.check( "fprint hwdb: the unsupported section is left out", !structKeyExists( ids, "138a:0090" ) );
+testkit.check(
+	"fprint hwdb: the supported ids, lower case",
+	structKeyExists( ids, "06cb:00bd" ) && structKeyExists( ids, "06cb:00df" )
+);
+testkit.check(
+	"fprint hwdb: the unsupported section is left out",
+	!structKeyExists( ids, "138a:0090" )
+);
 fp = hw.fingerprintReader( hw.usbIds(), ids );
-testkit.check( "fingerprint reader: found by its USB id", fp.present && fp.supported && fp.id == "06cb:00bd" );
-testkit.check( "fingerprint reader: none when no USB id matches", !hw.fingerprintReader( [ "1d6b:0002" ], ids ).present );
+testkit.check(
+	"fingerprint reader: found by its USB id",
+	fp.present && fp.supported && fp.id == "06cb:00bd"
+);
+testkit.check(
+	"fingerprint reader: none when no USB id matches",
+	!hw.fingerprintReader( [ "1d6b:0002" ], ids ).present
+);
 ir = hw.irCamera();
-testkit.check( "infrared camera: found by the video device name, not verified", ir.present && find( "IR Camera", ir.name ) && !ir.verified );
+testkit.check(
+	"infrared camera: found by the video device name, not verified",
+	ir.present && find( "IR Camera", ir.name ) && !ir.verified
+);
 
 // ---- hardware: the checks ----
-base = { arch: "x86_64", profile: "pc", ram_mb: 16000, firmware: "uefi", secure_boot: false, battery: { present: false, percent: "", charging: false } };
+base = {
+	arch: "x86_64",
+	profile: "pc",
+	ram_mb: 16000,
+	firmware: "uefi",
+	secure_boot: false,
+	battery: {
+		present: false,
+		percent: "",
+		charging: false
+	}
+};
 function stateOf( checks, id ) {
 	for ( var c in checks )
 		if ( c.id == id )
 			return c.state;
 	return "missing";
 }
-good = hw.checksFor( base, 512 * GB, 40 * GB );
+good = hw.checksFor(
+	base,
+	512 * GB,
+	40 * GB
+);
 testkit.check(
 	"checks: a good PC is all ok, no power row without a battery",
 	good.every( function( c ) {
@@ -65,17 +151,74 @@ testkit.check(
 );
 small = duplicate( base );
 small.ram_mb = 2000;
-testkit.check( "checks: 2 GB of memory fails", stateOf( hw.checksFor( small, 512 * GB, 40 * GB ), "memory" ) == "fail" );
+testkit.check(
+	"checks: 2 GB of memory fails",
+	stateOf(
+			hw.checksFor(
+				small,
+				512 * GB,
+				40 * GB
+			),
+			"memory"
+		) ==
+		"fail"
+);
 four = duplicate( base );
 four.ram_mb = 3800;
-testkit.check( "checks: a 4 GB machine (MemTotal 3800 MB) passes", stateOf( hw.checksFor( four, 512 * GB, 40 * GB ), "memory" ) == "ok" );
-testkit.check( "checks: no disk of 40 GB fails", stateOf( hw.checksFor( base, 32 * GB, 40 * GB ), "disk" ) == "fail" && stateOf( hw.checksFor( base, 0, 40 * GB ), "disk" ) == "fail" );
+testkit.check(
+	"checks: a 4 GB machine (MemTotal 3800 MB) passes",
+	stateOf(
+			hw.checksFor(
+				four,
+				512 * GB,
+				40 * GB
+			),
+			"memory"
+		) ==
+		"ok"
+);
+testkit.check(
+	"checks: no disk of 40 GB fails",
+	stateOf(
+				hw.checksFor(
+					base,
+					32 * GB,
+					40 * GB
+				),
+				"disk"
+			) ==
+			"fail" &&
+		stateOf(
+				hw.checksFor(
+					base,
+					0,
+					40 * GB
+				),
+				"disk"
+			) ==
+			"fail"
+);
 bios = duplicate( base );
 bios.firmware = "bios";
-testkit.check( "checks: legacy BIOS fails", stateOf( hw.checksFor( bios, 512 * GB, 40 * GB ), "uefi" ) == "fail" );
+testkit.check(
+	"checks: legacy BIOS fails",
+	stateOf(
+			hw.checksFor(
+				bios,
+				512 * GB,
+				40 * GB
+			),
+			"uefi"
+		) ==
+		"fail"
+);
 sb = duplicate( base );
 sb.secure_boot = true;
-sbRows = hw.checksFor( sb, 512 * GB, 40 * GB );
+sbRows = hw.checksFor(
+	sb,
+	512 * GB,
+	40 * GB
+);
 testkit.check(
 	"checks: Secure Boot on is a warning (the install goes on)",
 	stateOf( sbRows, "secure_boot" ) == "warn" &&
@@ -86,150 +229,519 @@ testkit.check(
 m1 = duplicate( base );
 m1.arch = "aarch64";
 m1.profile = "apple-silicon";
-testkit.check( "checks: Apple Silicon fails the cpu check", stateOf( hw.checksFor( m1, 512 * GB, 40 * GB ), "cpu" ) == "fail" );
+testkit.check(
+	"checks: Apple Silicon fails the cpu check",
+	stateOf(
+			hw.checksFor(
+				m1,
+				512 * GB,
+				40 * GB
+			),
+			"cpu"
+		) ==
+		"fail"
+);
 low = duplicate( base );
-low.battery = { present: true, percent: 18, charging: false };
-testkit.check( "checks: a low battery off the charger is a warning", stateOf( hw.checksFor( low, 512 * GB, 40 * GB ), "power" ) == "warn" );
+low.battery = {
+	present: true,
+	percent: 18,
+	charging: false
+};
+testkit.check(
+	"checks: a low battery off the charger is a warning",
+	stateOf(
+			hw.checksFor(
+				low,
+				512 * GB,
+				40 * GB
+			),
+			"power"
+		) ==
+		"warn"
+);
 low.battery.charging = true;
-testkit.check( "checks: a low battery on the charger is ok", stateOf( hw.checksFor( low, 512 * GB, 40 * GB ), "power" ) == "ok" );
+testkit.check(
+	"checks: a low battery on the charger is ok",
+	stateOf(
+			hw.checksFor(
+				low,
+				512 * GB,
+				40 * GB
+			),
+			"power"
+		) ==
+		"ok"
+);
 
 // ---- hardware: the whole machine ----
 lsblk = "{""blockdevices"":[{""name"":""nvme0n1"",""path"":""/dev/nvme0n1"",""model"":""WD SN770"",""size"":512110190592,""tran"":""nvme"",""rm"":false,""type"":""disk"",""fstype"":null,""label"":null,""parttype"":null,""partuuid"":null,""partn"":null,""start"":null,""mountpoints"":[null]}]}";
-answers = { "uname -m": { code: 0, out: "x86_64" & nl }, "lspci -nnk": { code: 0, out: "" }, "mokutil --sb-state": { code: 0, out: "SecureBoot enabled" & nl }, "lsblk": { code: 0, out: lsblk } };
-liveRoot = machine( { "/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i7" & nl, "/proc/meminfo": "MemTotal:       16303428 kB" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/run/archiso/airootfs/usr/bin/env": "", "/sys/class/power_supply/BAT0/type": "Battery", "/sys/class/power_supply/BAT0/capacity": "80", "/sys/class/power_supply/BAT0/status": "Discharging" } );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64" & nl
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: ""
+	},
+	"mokutil --sb-state": {
+		code: 0,
+		out: "SecureBoot enabled" & nl
+	},
+	"lsblk": {
+		code: 0,
+		out: lsblk
+	}
+};
+liveRoot = machine(
+	{
+		"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i7" & nl,
+		"/proc/meminfo": "MemTotal:       16303428 kB" & nl,
+		"/sys/firmware/efi/fw_platform_size": "64",
+		"/run/archiso/airootfs/usr/bin/env": "",
+		"/sys/class/power_supply/BAT0/type": "Battery",
+		"/sys/class/power_supply/BAT0/capacity": "80",
+		"/sys/class/power_supply/BAT0/status": "Discharging"
+	}
+);
 whole = new bxos.models.installer.InstallerHardware( runner, liveRoot ).detect();
-testkit.check( "detect: installable with Secure Boot on (a warning)", whole.installable && stateOf( whole.checks, "secure_boot" ) == "warn" && stateOf( whole.checks, "disk" ) == "ok" );
-testkit.check( "detect: the battery, and an offline install is possible on the live system", whole.battery.present && whole.battery.percent == 80 && whole.offline_available );
-answers.lsblk = { code: 0, out: "{""blockdevices"":[]}" };
+testkit.check(
+	"detect: installable with Secure Boot on (a warning)",
+	whole.installable && stateOf( whole.checks, "secure_boot" ) == "warn" &&
+		stateOf( whole.checks, "disk" ) == "ok"
+);
+testkit.check(
+	"detect: the battery, and an offline install is possible on the live system",
+	whole.battery.present && whole.battery.percent == 80 && whole.offline_available
+);
+answers.lsblk = {
+	code: 0,
+	out: "{""blockdevices"":[]}"
+};
 none = new bxos.models.installer.InstallerHardware( runner, liveRoot ).detect();
-testkit.check( "detect: no disk, not installable", !none.installable && stateOf( none.checks, "disk" ) == "fail" );
+testkit.check(
+	"detect: no disk, not installable",
+	!none.installable && stateOf( none.checks, "disk" ) == "fail"
+);
 cmd = new bxos.models.installer.InstallerHardware( runner, liveRoot ).hardwareCommand();
 testkit.check(
 	"hardware command: says it cannot be installed and why",
 	cmd.code == "ok" &&
-			cmd.lines.some( function( l ) {
-				return find( "cannot be installed", l );
-			} ) &&
+			cmd.lines.some(
+				function( l ) {
+					return find( "cannot be installed", l );
+				}
+			) &&
 		cmd.lines.some( function( l ) {
 			return left( l, 6 ) == "fail: ";
 		} )
 );
-testkit.check( "disks: 40 GB is the smallest disk", new bxos.models.installer.InstallerDisks( runner ).minBytes() == 40 * GB );
+testkit.check(
+	"disks: 40 GB is the smallest disk",
+	new bxos.models.installer.InstallerDisks( runner ).minBytes() == 40 * GB
+);
 
 // ---- locales ----
 loc = new bxos.models.installer.InstallerLocales( runner, "/nonexistent" );
 tab = "## comment" & nl & "US	+404251-0740023	America/New_York	Eastern (most areas)" & nl & "ES	+4024-00341	Europe/Madrid	Spain (mainland)" & nl;
-tab = replace( tab, "##", "##" );
-testkit.check( "zone1970.tab: the zone column, sorted", loc.parseZoneTab( tab ).toList() == "America/New_York,Europe/Madrid" );
-built = loc.build( [ "es_ES", "en_US" ], { es_ES: "Spanish (Spain)", en_US: "" }, { us: { layout: "us", variant: "", label: "English (US)" }, "us-intl": { layout: "us", variant: "intl", label: "English (US, intl., with dead keys)" } }, [ "UTC", "Europe/Madrid" ] );
-testkit.check( "locales: languages by name, the id when there is no name", built.languages[ 1 ].id == "en_US" && built.languages[ 1 ].name == "en_US" && built.languages[ 2 ].name == "Spanish (Spain)" );
-testkit.check( "locales: keyboards carry their layout and variant", built.keyboards.len() == 2 && built.keyboards[ 2 ].id == "us-intl" && built.keyboards[ 2 ].variant == "intl" );
-testkit.check( "locales: time zones sorted", built.timezones.toList() == "Europe/Madrid,UTC" );
+tab = replace(
+	tab,
+	"##",
+	"##"
+);
+testkit.check(
+	"zone1970.tab: the zone column, sorted",
+	loc.parseZoneTab( tab ).toList() == "America/New_York,Europe/Madrid"
+);
+built = loc.build(
+	[ "es_ES", "en_US" ],
+	{
+		es_ES: "Spanish (Spain)",
+		en_US: ""
+	},
+	{
+		us: {
+			layout: "us",
+			variant: "",
+			label: "English (US)"
+		},
+		"us-intl": {
+			layout: "us",
+			variant: "intl",
+			label: "English (US, intl., with dead keys)"
+		}
+	},
+	[ "UTC", "Europe/Madrid" ]
+);
+testkit.check(
+	"locales: languages by name, the id when there is no name",
+	built.languages[ 1 ].id == "en_US" && built.languages[ 1 ].name == "en_US" &&
+		built.languages[ 2 ].name == "Spanish (Spain)"
+);
+testkit.check(
+	"locales: keyboards carry their layout and variant",
+	built.keyboards.len() == 2 && built.keyboards[ 2 ].id == "us-intl" && built.keyboards[ 2 ].variant == "intl"
+);
+testkit.check(
+	"locales: time zones sorted",
+	built.timezones.toList() == "Europe/Madrid,UTC"
+);
 guessTab = "##comment" & nl & "CH,DE	+4723+00832	Europe/Zurich	Swiss time" & nl & "US	+404251-0740023	America/New_York	Eastern (most areas)" & nl & "US	+415100-0873900	America/Chicago	Central" & nl & "ES	+4024-00341	Europe/Madrid	Spain (mainland)" & nl;
-testkit.check( "locales guess: the language's country", loc.countryOf( "en_US.UTF-8" ) == "US" && loc.countryOf( "sr_RS@latin" ) == "RS" && loc.countryOf( "C.UTF-8" ) == "" );
-g1 = loc.guess( "en_US.UTF-8", guessTab, [ "us", "de", "es" ] );
-testkit.check( "locales guess: en_US is the first US zone and the us keyboard", g1.timezone == "America/New_York" && g1.keyboard == "us" );
-g2 = loc.guess( "de_DE.UTF-8", guessTab, [ "us", "de", "es" ] );
-testkit.check( "locales guess: a zone shared by countries (CH,DE), the de keyboard", g2.timezone == "Europe/Zurich" && g2.keyboard == "de" );
-g3 = loc.guess( "pt_BR.UTF-8", guessTab, [ "us" ] );
-testkit.check( "locales guess: an unknown country is UTC and the us keyboard", g3.timezone == "UTC" && g3.keyboard == "us" );
-testkit.check( "locales guess: no country (C.UTF-8) and no zone table", loc.guess( "C.UTF-8" ).timezone == "UTC" && loc.guess( "es_ES.UTF-8" ).timezone == "UTC" );
-answers = { "timedatectl list-timezones": { code: 0, out: "Africa/Abidjan" & nl & "UTC" & nl } };
-testkit.check( "locales: time zones from timedatectl", loc.timezones().toList() == "Africa/Abidjan,UTC" );
+testkit.check(
+	"locales guess: the language's country",
+	loc.countryOf( "en_US.UTF-8" ) == "US" && loc.countryOf( "sr_RS@latin" ) == "RS" &&
+		loc.countryOf( "C.UTF-8" ) == ""
+);
+g1 = loc.guess(
+	"en_US.UTF-8",
+	guessTab,
+	[
+		"us",
+		"de",
+		"es"
+	]
+);
+testkit.check(
+	"locales guess: en_US is the first US zone and the us keyboard",
+	g1.timezone == "America/New_York" && g1.keyboard == "us"
+);
+g2 = loc.guess(
+	"de_DE.UTF-8",
+	guessTab,
+	[
+		"us",
+		"de",
+		"es"
+	]
+);
+testkit.check(
+	"locales guess: a zone shared by countries (CH,DE), the de keyboard",
+	g2.timezone == "Europe/Zurich" && g2.keyboard == "de"
+);
+g3 = loc.guess(
+	"pt_BR.UTF-8",
+	guessTab,
+	[ "us" ]
+);
+testkit.check(
+	"locales guess: an unknown country is UTC and the us keyboard",
+	g3.timezone == "UTC" && g3.keyboard == "us"
+);
+testkit.check(
+	"locales guess: no country (C.UTF-8) and no zone table",
+	loc.guess( "C.UTF-8" ).timezone == "UTC" && loc.guess( "es_ES.UTF-8" ).timezone == "UTC"
+);
+answers = {
+	"timedatectl list-timezones": {
+		code: 0,
+		out: "Africa/Abidjan" & nl & "UTC" & nl
+	}
+};
+testkit.check(
+	"locales: time zones from timedatectl",
+	loc.timezones().toList() == "Africa/Abidjan,UTC"
+);
 answers = {};
-testkit.check( "locales: without timedatectl or zone1970.tab, UTC", loc.timezones().toList() == "UTC" );
+testkit.check(
+	"locales: without timedatectl or zone1970.tab, UTC",
+	loc.timezones().toList() == "UTC"
+);
 
 // ---- answers v2 and installer check ----
 ia = new bxos.models.installer.InstallerAnswers();
-v1 = { version: 1, disk: { device: "/dev/nvme0n1" }, encryption: { enabled: false }, account: { user: "sam", name: "Sam Demo", password_file: "/run/bxos-installer/password" } };
+v1 = {
+	version: 1,
+	disk: { device: "/dev/nvme0n1" },
+	encryption: { enabled: false },
+	account: {
+		user: "sam",
+		name: "Sam Demo",
+		password_file: "/run/bxos-installer/password"
+	}
+};
 r1 = ia.check( v1 );
-testkit.check( "v1: still good, with the version 2 defaults", r1.ok && r1.answers.offline == false && r1.answers.extras.fingerprint == false && r1.answers.extras.face == false && r1.answers.accessibility.text_size == 100 && r1.answers.accessibility.pointer_size == 24 );
+testkit.check(
+	"v1: still good, with the version 2 defaults",
+	r1.ok && r1.answers.offline == false &&
+					r1
+							.answers
+							.extras
+							.fingerprint ==
+						false &&
+				r1
+						.answers
+						.extras
+						.face ==
+					false &&
+			r1
+					.answers
+					.accessibility
+					.text_size ==
+				100 &&
+		r1
+				.answers
+				.accessibility
+				.pointer_size ==
+			24
+);
 v1x = duplicate( v1 );
 v1x.offline = true;
 testkit.check(
 	"v1: offline needs version 2",
 	!ia.check( v1x ).ok &&
-		ia.check( v1x ).errors.some( function( e ) {
-			return e == "offline needs version 2";
-		} )
+		ia
+			.check( v1x )
+			.errors
+			.some(
+				function( e ) {
+					return e == "offline needs version 2";
+				}
+			)
 );
 v2 = duplicate( v1 );
 v2.version = 2;
 v2.offline = true;
-v2.extras = { fingerprint: true, face: true, local_ai: "llama3.2:3b", security_profile: "travel", policy_file: "/run/bxos-installer/policy.json" };
-v2.accessibility = { text_size: 125, contrast: "dark", reduce_motion: true, screen_reader: true, pointer_size: 48 };
+v2.extras = {
+	fingerprint: true,
+	face: true,
+	local_ai: "llama3.2:3b",
+	security_profile: "travel",
+	policy_file: "/run/bxos-installer/policy.json"
+};
+v2.accessibility = {
+	text_size: 125,
+	contrast: "dark",
+	reduce_motion: true,
+	screen_reader: true,
+	pointer_size: 48
+};
 r2 = ia.check( v2 );
-testkit.check( "v2: extras, accessibility and offline are read", r2.ok && r2.answers.offline && r2.answers.extras.face && r2.answers.extras.local_ai == "llama3.2:3b" && r2.answers.extras.security_profile == "travel" && r2.answers.accessibility.contrast == "dark" && r2.answers.accessibility.keyboard == false && r2.answers.accessibility.pointer_size == 48 );
+testkit.check(
+	"v2: extras, accessibility and offline are read",
+	r2.ok && r2.answers.offline &&
+							r2
+								.answers
+								.extras
+								.face &&
+						r2
+								.answers
+								.extras
+								.local_ai ==
+							"llama3.2:3b" &&
+					r2
+							.answers
+							.extras
+							.security_profile ==
+						"travel" &&
+				r2
+						.answers
+						.accessibility
+						.contrast ==
+					"dark" &&
+			r2
+					.answers
+					.accessibility
+					.keyboard ==
+				false &&
+		r2
+				.answers
+				.accessibility
+				.pointer_size ==
+			48
+);
 nulls = duplicate( v2 );
-nulls.extras = { local_ai: javaCast( "null", "" ), security_profile: javaCast( "null", "" ), policy_file: javaCast( "null", "" ) };
-testkit.check( "v2: null extras are nothing", ia.check( nulls ).ok && ia.check( nulls ).answers.extras.local_ai == "" );
+nulls.extras = {
+	local_ai: javaCast( "null", "" ),
+	security_profile: javaCast( "null", "" ),
+	policy_file: javaCast( "null", "" )
+};
+testkit.check(
+	"v2: null extras are nothing",
+	ia.check( nulls ).ok &&
+		ia.check( nulls )
+				.answers
+				.extras
+				.local_ai ==
+			""
+);
 badFace = duplicate( v2 );
 badFace.extras = { face: "camera" };
 testkit.check(
 	"v2: extras.face must be true or false",
 	!ia.check( badFace ).ok &&
-		ia.check( badFace ).errors.some( function( e ) {
-			return e == "extras.face must be true or false";
-		} )
+		ia
+			.check( badFace )
+			.errors
+			.some(
+				function( e ) {
+					return e == "extras.face must be true or false";
+				}
+			)
 );
-testkit.check( "v2: no face key means face sign-in off", ia.check( nulls ).answers.extras.face == false );
+testkit.check(
+	"v2: no face key means face sign-in off",
+	ia.check( nulls )
+			.answers
+			.extras
+			.face ==
+		false
+);
 bad = duplicate( v2 );
-bad.extras = { security_profile: "party", policy_file: "/etc/passwd", local_ai: "rm -rf /" };
-bad.accessibility = { text_size: 300, pointer_size: 20, contrast: "neon", zoom: "sometimes" };
+bad.extras = {
+	security_profile: "party",
+	policy_file: "/etc/passwd",
+	local_ai: "rm -rf /"
+};
+bad.accessibility = {
+	text_size: 300,
+	pointer_size: 20,
+	contrast: "neon",
+	zoom: "sometimes"
+};
 bad.offline = "maybe";
 rb = ia.check( bad );
-testkit.check( "v2: every bad field is named", !rb.ok && rb.errors.len() == 8 );
-testkit.check( "version 3 is refused", ia.check( { version: 3 } ).errors[ 1 ] == "version must be 1 or 2" );
-testkit.check( "fieldOf: a nested field", ia.fieldOf( "extras.policy_file must be a file under /run/bxos-installer/, or null" ).field == "extras.policy_file" );
-testkit.check( "fieldOf: a partition row", ia.fieldOf( "disk.partitions[2]: create needs role esp or root" ).field == "disk.partitions[2]" );
-testkit.check( "fieldOf: the whole file", ia.fieldOf( "the answers file is not JSON" ).field == "" && ia.fieldOf( "no answers file at /x" ).field == "" );
-testkit.check( "fieldOf: a top-level field", ia.fieldOf( "hostname takes lower-case letters, digits and dashes" ).field == "hostname" );
+testkit.check(
+	"v2: every bad field is named",
+	!rb.ok && rb.errors.len() == 8
+);
+testkit.check(
+	"version 3 is refused",
+	ia.check( { version: 3 } ).errors[ 1 ] == "version must be 1 or 2"
+);
+testkit.check(
+	"fieldOf: a nested field",
+	ia.fieldOf(
+			"extras.policy_file must be a file under /run/bxos-installer/, or null"
+		).field ==
+		"extras.policy_file"
+);
+testkit.check(
+	"fieldOf: a partition row",
+	ia.fieldOf(
+			"disk.partitions[2]: create needs role esp or root"
+		).field ==
+		"disk.partitions[2]"
+);
+testkit.check(
+	"fieldOf: the whole file",
+	ia.fieldOf( "the answers file is not JSON" ).field == "" && ia.fieldOf( "no answers file at /x" ).field == ""
+);
+testkit.check(
+	"fieldOf: a top-level field",
+	ia.fieldOf(
+			"hostname takes lower-case letters, digits and dashes"
+		).field ==
+		"hostname"
+);
 dir = testkit.tmp();
 fileWrite( dir & "/good.json", jsonSerialize( v2 ) );
 fileWrite( dir & "/bad.json", jsonSerialize( bad ) );
 okRes = ia.checkCommand( dir & "/good.json" );
-testkit.check( "check command: good answers, exit 0", okRes.code == "ok" && okRes.data.ok && !okRes.data.errors.len() );
+testkit.check(
+	"check command: good answers, exit 0",
+	okRes.code == "ok" && okRes.data.ok &&
+		!okRes
+			.data
+			.errors
+			.len()
+);
 badRes = ia.checkCommand( dir & "/bad.json" );
 testkit.check(
 	"check command: bad answers, exit 2 with { field, message } rows",
 	badRes.code == "usage" && !badRes.data.ok &&
-			badRes.data.errors.some( function( e ) {
-				return e.field == "extras.security_profile";
-			} ) &&
-		badRes.data.errors.some( function( e ) {
-			return e.field == "accessibility.text_size";
-		} )
+			badRes
+				.data
+				.errors
+				.some(
+					function( e ) {
+						return e.field == "extras.security_profile";
+					}
+				) &&
+		badRes
+			.data
+			.errors
+			.some(
+				function( e ) {
+					return e.field == "accessibility.text_size";
+				}
+			)
 );
-testkit.check( "check command: a missing file, exit 2", ia.checkCommand( dir & "/none.json" ).code == "usage" );
+testkit.check(
+	"check command: a missing file, exit 2",
+	ia.checkCommand( dir & "/none.json" ).code == "usage"
+);
 
 // ---- the offline plan ----
 plan = new bxos.models.installer.InstallerPlan( runner, "/nonexistent" );
-online = plan.steps( false, false ).map( function( s ) {
-	return s.id;
-} ).toList();
-offline = plan.steps( false, false, false, false, true ).map( function( s ) {
-	return s.id;
-} ).toList();
-testkit.check( "plan: online downloads (base, install, skel)", online == "partition,format,mount,base,install,skel,bootloader,account,finish,unmount" );
-testkit.check( "plan: offline copies the live system instead", offline == "partition,format,mount,copy,bootloader,account,finish,unmount" );
+online = plan
+	.steps( false, false )
+	.map( function( s ) {
+		return s.id;
+	} )
+	.toList();
+offline = plan
+	.steps(
+		false,
+		false,
+		false,
+		false,
+		true
+	)
+	.map( function( s ) {
+		return s.id;
+	} )
+	.toList();
+testkit.check(
+	"plan: online downloads (base, install, skel)",
+	online == "partition,format,mount,base,install,skel,bootloader,account,finish,unmount"
+);
+testkit.check(
+	"plan: offline copies the live system instead",
+	offline == "partition,format,mount,copy,bootloader,account,finish,unmount"
+);
 
 // ---- what apply leaves for Setup ----
 ap = new bxos.models.installer.InstallerApply( runner, testkit.tmp() );
 hd = ap.handoffData( r2.answers, true );
-testkit.check( "handoff: accessibility, extras and offline, the policy as the home copy", hd.v == 1 && hd.offline && hd.accessibility.text_size == 125 && hd.extras.fingerprint && hd.extras.face && hd.extras.policy_file == "~/.config/bxos/installer-policy.json" );
-testkit.check( "handoff: no policy copied, no policy file", ap.handoffData( r2.answers, false ).extras.policy_file == "" );
-testkit.check( "handoff: nothing in it names a secret file", !find( "password", serializeJSON( hd ) ) );
-testkit.check( "handoff: lives in the new home's config", ap.handoffFile() == ".config/bxos/installer-handoff.json" );
+testkit.check(
+	"handoff: accessibility, extras and offline, the policy as the home copy",
+	hd.v == 1 && hd.offline && hd.accessibility.text_size == 125 && hd.extras.fingerprint && hd.extras.face &&
+		hd.extras.policy_file == "~/.config/bxos/installer-policy.json"
+);
+testkit.check(
+	"handoff: no policy copied, no policy file",
+	ap.handoffData( r2.answers, false ).extras.policy_file == ""
+);
+testkit.check(
+	"handoff: nothing in it names a secret file",
+	!find( "password", serializeJSON( hd ) )
+);
+testkit.check(
+	"handoff: lives in the new home's config",
+	ap.handoffFile() == ".config/bxos/installer-handoff.json"
+);
 
 // ---- an offline install's first desktop (Setup opens Finishing BxOS at the first sign-in) ----
 fdCalls = [];
 fdRunner = function( argv, timeout ) {
 	fdCalls.append( arguments.argv.toList( " " ) );
-	return { exitCode: 0, timeout: false, output: "" };
+	return {
+		exitCode: 0,
+		timeout: false,
+		output: ""
+	};
 };
 fdRoot = testkit.tmp();
-fdAp = new bxos.models.installer.InstallerApply( fdRunner, fdRoot, new bxos.util.Env( { BXOS_ASSETS_DIR: expandPath( "../assets" ) } ) );
-directoryCreate( fdRoot & fdAp.mountDir() & "/home/sam", true, true );
+fdAp = new bxos.models.installer.InstallerApply(
+	fdRunner,
+	fdRoot,
+	new bxos.util.Env( { BXOS_ASSETS_DIR: expandPath( "../assets" ) } )
+);
+directoryCreate(
+	fdRoot & fdAp.mountDir() & "/home/sam",
+	true,
+	true
+);
 fdAnswers = duplicate( r2.answers );
 fdAnswers.extras.policy_file = "";
 fdAnswers.account = { user: "sam" };
@@ -241,46 +753,131 @@ fdHas = function( text ) {
 		} ).len() >
 		0;
 };
-testkit.check( "first desktop: an offline handoff stages it and copies it into the home, owned by the user", fdErr == "" && fileExists( fdStage & "/.config/hypr/hyprland.lua" ) && fdHas( "cp -a -- /var/tmp/bxos-first-desktop/. /home/sam/" ) && fdHas( "rm -rf -- /var/tmp/bxos-first-desktop" ) && fdHas( "chown -R sam: /home/sam" ) );
+testkit.check(
+	"first desktop: an offline handoff stages it and copies it into the home, owned by the user",
+	fdErr == "" && fileExists( fdStage & "/.config/hypr/hyprland.lua" ) &&
+				fdHas(
+					"cp -a -- /var/tmp/bxos-first-desktop/. /home/sam/"
+				) &&
+			fdHas( "rm -rf -- /var/tmp/bxos-first-desktop" ) &&
+		fdHas( "chown -R sam: /home/sam" )
+);
 fdHypr = fileRead( fdStage & "/.config/hypr/hyprland.lua" );
 fdBar = fileRead( fdStage & "/.config/noctalia/config.toml" );
-testkit.check( "first desktop: Setup at start, not the Welcome card or the live install key", find( "bxos welcome --first-login", fdHypr ) && !find( "live welcome --boot", fdHypr ) && !find( "bxos live install", fdHypr ) );
-testkit.check( "first desktop: the bar has Setup and no Install BxOS, its paths in the new home", find( """bxos/setup""", fdBar ) && !find( "bxos/live", fdBar ) && find( "/home/sam/.local/share/bxos", fdBar ) && !find( "/home/live", fdBar ) );
-testkit.check( "first desktop: the setup plugin in place of live, and a .bash_profile that starts Hyprland on tty1", fileExists( fdStage & "/.local/share/noctalia/plugins/setup/panel.luau" ) && !directoryExists( fdStage & "/.local/share/noctalia/plugins/live" ) && find( "/dev/tty1", fileRead( fdStage & "/.bash_profile" ) ) );
+testkit.check(
+	"first desktop: Setup at start, not the Welcome card or the live install key",
+	find( "bxos welcome --first-login", fdHypr ) && !find( "live welcome --boot", fdHypr ) &&
+		!find( "bxos live install", fdHypr )
+);
+testkit.check(
+	"first desktop: the bar has Setup and no Install BxOS, its paths in the new home",
+	find( """bxos/setup""", fdBar ) && !find( "bxos/live", fdBar ) &&
+			find( "/home/sam/.local/share/bxos", fdBar ) &&
+		!find( "/home/live", fdBar )
+);
+testkit.check(
+	"first desktop: the setup plugin in place of live, and a .bash_profile that starts Hyprland on tty1",
+	fileExists(
+				fdStage & "/.local/share/noctalia/plugins/setup/panel.luau"
+			) &&
+			!directoryExists( fdStage & "/.local/share/noctalia/plugins/live" ) &&
+		find(
+			"/dev/tty1",
+			fileRead( fdStage & "/.bash_profile" )
+		)
+);
 fdCalls.clear();
 fdAnswers.offline = false;
-testkit.check( "first desktop: an online install leaves the home alone (bxos init writes the desktop)", fdAp.handoff( fdAnswers, "/home/sam" ) == "" && !fdHas( "bxos-first-desktop" ) );
+testkit.check(
+	"first desktop: an online install leaves the home alone (bxos init writes the desktop)",
+	fdAp.handoff( fdAnswers, "/home/sam" ) == "" && !fdHas( "bxos-first-desktop" )
+);
 
 // ---- installer log ----
-logRoot = machine( { "/var/log/bxos-installer.log": "2026-12-28T10:00:00 install on /dev/vda" & nl, "/var/log/bxos-installer/install.log": "pacstrap" & nl, "/run/media/live/USB/.keep": "" } );
+logRoot = machine(
+	{
+		"/var/log/bxos-installer.log": "2026-12-28T10:00:00 install on /dev/vda" & nl,
+		"/var/log/bxos-installer/install.log": "pacstrap" & nl,
+		"/run/media/live/USB/.keep": ""
+	}
+);
 lg = new bxos.models.installer.InstallerLog( runner, logRoot );
 where = lg.logCommand();
-testkit.check( "log: the path and size", where.code == "ok" && where.data.exists && where.data.size_bytes > 0 && where.data.path == "/var/log/bxos-installer.log" );
+testkit.check(
+	"log: the path and size",
+	where.code == "ok" && where.data.exists && where.data.size_bytes > 0 &&
+		where.data.path == "/var/log/bxos-installer.log"
+);
 saved = lg.logCommand( "/run/media/live/USB" );
-testkit.check( "log --save: the log and the factory logs are copied into a dated folder", saved.code == "ok" && saved.data.files.len() == 2 && fileExists( logRoot & saved.data.saved_to & "/bxos-installer.log" ) && fileExists( logRoot & saved.data.saved_to & "/install.log" ) && find( "bxos-installer-log-", saved.data.saved_to ) );
-testkit.check( "log --save: not onto the live USB stick", lg.logCommand( "/run/archiso/bootmnt" ).code == "usage" );
-testkit.check( "log --save: a folder that is not there", lg.logCommand( "/run/media/live/GONE" ).code == "usage" && lg.logCommand( "relative/dir" ).code == "usage" );
-testkit.check( "log: no log yet", new bxos.models.installer.InstallerLog( runner, testkit.tmp() ).logCommand().data.exists == false );
+testkit.check(
+	"log --save: the log and the factory logs are copied into a dated folder",
+	saved.code == "ok" &&
+					saved
+							.data
+							.files
+							.len() ==
+						2 &&
+				fileExists(
+					logRoot & saved.data.saved_to & "/bxos-installer.log"
+				) &&
+			fileExists( logRoot & saved.data.saved_to & "/install.log" ) &&
+		find( "bxos-installer-log-", saved.data.saved_to )
+);
+testkit.check(
+	"log --save: not onto the live USB stick",
+	lg.logCommand( "/run/archiso/bootmnt" ).code == "usage"
+);
+testkit.check(
+	"log --save: a folder that is not there",
+	lg.logCommand( "/run/media/live/GONE" ).code == "usage" && lg.logCommand( "relative/dir" ).code == "usage"
+);
+testkit.check(
+	"log: no log yet",
+	new bxos.models.installer.InstallerLog( runner, testkit.tmp() ).logCommand().data.exists == false
+);
 
 // the installer pages run these through sudo: what they write goes to the live user
 rkCalls = [];
 rkRunner = function( argv, timeout ) {
 	rkCalls.append( argv.toList( " " ) );
-	return { exitCode: 0, timeout: false, output: "" };
+	return {
+		exitCode: 0,
+		timeout: false,
+		output: ""
+	};
 };
-sudoEnv = new bxos.util.Env( { SUDO_UID: "1000", SUDO_GID: "1000" } );
-lgSudo = new bxos.models.installer.InstallerLog( rkRunner, logRoot, sudoEnv );
+sudoEnv = new bxos.util.Env( {
+	SUDO_UID: "1000",
+	SUDO_GID: "1000"
+} );
+lgSudo = new bxos.models.installer.InstallerLog(
+	rkRunner,
+	logRoot,
+	sudoEnv
+);
 savedSudo = lgSudo.logCommand( "/run/media/live/USB" );
 testkit.check(
 	"log --save through sudo: the copy is given to the live user",
 	savedSudo.code == "ok" &&
-		rkCalls.filter( function( c ) {
-				return find( "chown -R 1000:1000 -- " & logRoot & savedSudo.data.saved_to, c );
-			} ).len() ==
+		rkCalls.filter(
+				function( c ) {
+					return find(
+						"chown -R 1000:1000 -- " & logRoot & savedSudo.data.saved_to,
+						c
+					);
+				}
+			).len() ==
 			1
 );
 rkCalls.clear();
-new bxos.models.installer.InstallerLog( rkRunner, logRoot, new bxos.util.Env( { SUDO_UID: "", SUDO_GID: "" } ) ).logCommand( "/run/media/live/USB" );
+new bxos.models.installer.InstallerLog(
+	rkRunner,
+	logRoot,
+	new bxos.util.Env( {
+		SUDO_UID: "",
+		SUDO_GID: ""
+	} )
+).logCommand( "/run/media/live/USB" );
 testkit.check(
 	"log --save as root without sudo: nothing chowned",
 	rkCalls.filter( function( c ) {
@@ -290,53 +887,130 @@ testkit.check(
 );
 
 // ---- installer recovery-key ----
-rkRoot = machine( { "/run/bxos-installer/recovery-key": "abcdef-ghijkl-mnopqr" & nl, "/run/user/1000/bxos/.keep": "" } );
-rk = new bxos.models.installer.InstallerLog( rkRunner, rkRoot, sudoEnv );
+rkRoot = machine(
+	{
+		"/run/bxos-installer/recovery-key": "abcdef-ghijkl-mnopqr" & nl,
+		"/run/user/1000/bxos/.keep": ""
+	}
+);
+rk = new bxos.models.installer.InstallerLog(
+	rkRunner,
+	rkRoot,
+	sudoEnv
+);
 rkCalls.clear();
 plain = rk.recoveryKeyCommand();
-testkit.check( "recovery-key: the key, nothing run", plain.code == "ok" && plain.data.present && plain.data.key == "abcdef-ghijkl-mnopqr" && plain.data.qr == "" && rkCalls.len() == 0 );
+testkit.check(
+	"recovery-key: the key, nothing run",
+	plain.code == "ok" && plain.data.present && plain.data.key == "abcdef-ghijkl-mnopqr" && plain.data.qr == "" &&
+		rkCalls.len() == 0
+);
 withQr = rk.recoveryKeyCommand( "/run/user/1000/bxos/recovery.png" );
 testkit.check(
 	"recovery-key --qr: qrencode reads the key file (the key never on a command line), the PNG goes to the live user",
 	withQr.code == "ok" && withQr.data.qr == "/run/user/1000/bxos/recovery.png" &&
-				rkCalls.filter( function( c ) {
-						return find( "qrencode", c ) && find( rkRoot & "/run/bxos-installer/recovery-key", c );
-					} ).len() ==
+				rkCalls.filter(
+						function( c ) {
+							return find( "qrencode", c ) && find( rkRoot & "/run/bxos-installer/recovery-key", c );
+						}
+					).len() ==
 					1 &&
 			rkCalls.filter( function( c ) {
 					return find( "abcdef", c );
 				} ).len() ==
 				0 &&
-		rkCalls.filter( function( c ) {
-				return find( "chown 1000:1000 -- " & rkRoot & "/run/user/1000/bxos/recovery.png", c );
-			} ).len() ==
+		rkCalls.filter(
+				function( c ) {
+					return find(
+						"chown 1000:1000 -- " & rkRoot & "/run/user/1000/bxos/recovery.png",
+						c
+					);
+				}
+			).len() ==
 			1
 );
-testkit.check( "recovery-key --qr: a relative path or a missing folder is exit 2", rk.recoveryKeyCommand( "recovery.png" ).code == "usage" && rk.recoveryKeyCommand( "/nowhere/recovery.png" ).code == "usage" && rk.recoveryKeyCommand( "/run/user/1000/../x.png" ).code == "usage" );
-testkit.check( "recovery-key: none made (or a restart since) is present false, exit 0", new bxos.models.installer.InstallerLog( rkRunner, testkit.tmp(), sudoEnv ).recoveryKeyCommand().data.present == false );
+testkit.check(
+	"recovery-key --qr: a relative path or a missing folder is exit 2",
+	rk.recoveryKeyCommand( "recovery.png" ).code == "usage" &&
+			rk.recoveryKeyCommand( "/nowhere/recovery.png" ).code == "usage" &&
+		rk.recoveryKeyCommand( "/run/user/1000/../x.png" ).code == "usage"
+);
+testkit.check(
+	"recovery-key: none made (or a restart since) is present false, exit 0",
+	new bxos.models.installer.InstallerLog(
+			rkRunner,
+			testkit.tmp(),
+			sudoEnv
+		).recoveryKeyCommand().data.present ==
+		false
+);
 failRunner = function( argv, timeout ) {
-	return { exitCode: 1, timeout: false, output: "qrencode: not found" };
+	return {
+		exitCode: 1,
+		timeout: false,
+		output: "qrencode: not found"
+	};
 };
-testkit.check( "recovery-key --qr: qrencode failing is exit 6", new bxos.models.installer.InstallerLog( failRunner, rkRoot, sudoEnv ).recoveryKeyCommand( "/run/user/1000/bxos/recovery.png" ).code == "failed" );
+testkit.check(
+	"recovery-key --qr: qrencode failing is exit 6",
+	new bxos.models.installer.InstallerLog(
+			failRunner,
+			rkRoot,
+			sudoEnv
+		).recoveryKeyCommand( "/run/user/1000/bxos/recovery.png" ).code ==
+		"failed"
+);
 
 // ---- tour ----
 tourFile = testkit.tmp() & "/bxos/tour.json";
 tour = new bxos.models.tour.Tour( tourFile );
 st = tour.status();
-testkit.check( "tour: a new user is on page 1 of 7", st.code == "ok" && !st.data.done && st.data.step == 1 && st.data.steps == 7 );
-testkit.check( "tour step 4 is kept", tour.step( "4" ).code == "ok" && new bxos.models.tour.Tour( tourFile ).readState().step == 4 );
-testkit.check( "tour step 8 and 2.5 are refused", tour.step( "8" ).code == "usage" && tour.step( "2.5" ).code == "usage" && tour.step( "x" ).code == "usage" );
+testkit.check(
+	"tour: a new user is on page 1 of 7",
+	st.code == "ok" && !st.data.done && st.data.step == 1 && st.data.steps == 7
+);
+testkit.check(
+	"tour step 4 is kept",
+	tour.step( "4" ).code == "ok" && new bxos.models.tour.Tour( tourFile ).readState().step == 4
+);
+testkit.check(
+	"tour step 8 and 2.5 are refused",
+	tour.step( "8" ).code == "usage" && tour.step( "2.5" ).code == "usage" && tour.step( "x" ).code == "usage"
+);
 dn = tour.done();
-testkit.check( "tour done: done, on the last page, with the time", dn.data.done && dn.data.step == 7 && len( dn.data.finished_at ) );
+testkit.check(
+	"tour done: done, on the last page, with the time",
+	dn.data.done && dn.data.step == 7 && len( dn.data.finished_at )
+);
 rs = tour.reset();
-testkit.check( "tour reset: back to page 1", !rs.data.done && rs.data.step == 1 && rs.data.finished_at == "" && !new bxos.models.tour.Tour( tourFile ).readState().done );
+testkit.check(
+	"tour reset: back to page 1",
+	!rs.data.done && rs.data.step == 1 && rs.data.finished_at == "" &&
+		!new bxos.models.tour.Tour( tourFile ).readState().done
+);
 
 // ---- live status ----
-answers = { "findmnt -n -o SOURCE /run/archiso/bootmnt": { code: 0, out: "/dev/sdb1" & nl } };
-liveSys = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-install.lock": "2026-12-28T10:00:00 /dev/vda" } );
+answers = {
+	"findmnt -n -o SOURCE /run/archiso/bootmnt": {
+		code: 0,
+		out: "/dev/sdb1" & nl
+	}
+};
+liveSys = machine(
+	{
+		"/run/archiso/airootfs/usr/bin/env": "",
+		"/run/bxos-install.lock": "2026-12-28T10:00:00 /dev/vda"
+	}
+);
 ls = new bxos.models.live.Live( runner, liveSys ).read();
-testkit.check( "live: the live system, its medium, an install running", ls.live && ls.medium == "/dev/sdb1" && ls.installer_running && ls.offline_available );
+testkit.check(
+	"live: the live system, its medium, an install running",
+	ls.live && ls.medium == "/dev/sdb1" && ls.installer_running && ls.offline_available
+);
 inst = new bxos.models.live.Live( runner, machine( { "/etc/hostname": "bxos" } ) ).status();
-testkit.check( "live: an installed system says so", inst.code == "ok" && !inst.data.live && !inst.data.installer_running && inst.data.medium == "" );
+testkit.check(
+	"live: an installed system says so",
+	inst.code == "ok" && !inst.data.live && !inst.data.installer_running && inst.data.medium == ""
+);
 
 testkit.done( "installer pages tests passed" );

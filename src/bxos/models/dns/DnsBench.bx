@@ -29,7 +29,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of five host names.
 	 */
 	function names() {
-		return [ "github.com", "google.com", "cloudflare.com", "wikipedia.org", "amazon.com" ];
+		return [
+			"github.com",
+			"google.com",
+			"cloudflare.com",
+			"wikipedia.org",
+			"amazon.com"
+		];
 	}
 
 	/**
@@ -38,7 +44,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct from the ids cloudflare, quad9, google, dhcp and custom to their names.
 	 */
 	function labels() {
-		return { cloudflare: "Cloudflare", quad9: "Quad9", google: "Google", dhcp: "Your router", custom: "Your own servers" };
+		return {
+			cloudflare: "Cloudflare",
+			quad9: "Quad9",
+			google: "Google",
+			dhcp: "Your router",
+			custom: "Your own servers"
+		};
 	}
 
 	/**
@@ -49,10 +61,21 @@ class extends="bxos.core.BaseModel" {
 	 * @return The query time in milliseconds ("Query time: N msec"), or -1 when it did not answer.
 	 */
 	function queryTime( output ) {
-		var m = reFindNoCase( "Query time:\s*([0-9]+)\s*msec", arguments.output, 1, true );
+		var m = reFindNoCase(
+			"Query time:\s*([0-9]+)\s*msec",
+			arguments.output,
+			1,
+			true
+		);
 		if ( !m.pos[ 1 ] )
 			return -1;
-		return val( mid( arguments.output, m.pos[ 2 ], m.len[ 2 ] ) );
+		return val(
+			mid(
+				arguments.output,
+				m.pos[ 2 ],
+				m.len[ 2 ]
+			)
+		);
 	}
 
 	/**
@@ -79,14 +102,48 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of server addresses from the first connected device that has them, [] when none (also without nmcli).
 	 */
 	function routerServers() {
-		var r = variables.proc.exec( [ "nmcli", "-t", "-f", "DEVICE,STATE", "device", "status" ], 15 );
+		var r = variables.proc.exec(
+			[
+				"nmcli",
+				"-t",
+				"-f",
+				"DEVICE,STATE",
+				"device",
+				"status"
+			],
+			15
+		);
 		for ( var l in listToArray( r.output, char( 10 ) ) ) {
 			if ( listLast( l, ":" ) != "connected" )
 				continue;
-			var d = variables.proc.exec( [ "nmcli", "-g", "DHCP4.OPTION", "device", "show", listFirst( l, ":" ) ], 15 );
-			var m = reFindNoCase( "domain_name_servers\s*=\s*([0-9. ]+)", d.output, 1, true );
+			var d = variables.proc.exec(
+				[
+					"nmcli",
+					"-g",
+					"DHCP4.OPTION",
+					"device",
+					"show",
+					listFirst( l, ":" )
+				],
+				15
+			);
+			var m = reFindNoCase(
+				"domain_name_servers\s*=\s*([0-9. ]+)",
+				d.output,
+				1,
+				true
+			);
 			if ( m.pos[ 1 ] )
-				return listToArray( trim( mid( d.output, m.pos[ 2 ], m.len[ 2 ] ) ), " " );
+				return listToArray(
+					trim(
+						mid(
+							d.output,
+							m.pos[ 2 ],
+							m.len[ 2 ]
+						)
+					),
+					" "
+				);
 		}
 		return [];
 	}
@@ -99,16 +156,41 @@ class extends="bxos.core.BaseModel" {
 	function providers() {
 		var out = [];
 		var p = variables.tweaks.presets();
-		for ( var id in [ "cloudflare", "quad9", "google" ] )
-			out.append( { id: id, name: labels()[ id ], server: listFirst( p[ id ].v4, " " ) } );
+		for ( var id in [
+			"cloudflare",
+			"quad9",
+			"google"
+		] )
+			out.append(
+				{
+					id: id,
+					name: labels()[ id ],
+					server: listFirst( p[ id ].v4, " " )
+				}
+			);
 		var router = routerServers();
 		if ( router.len() )
-			out.append( { id: "dhcp", name: labels().dhcp, server: router[ 1 ] } );
+			out.append(
+				{
+					id: "dhcp",
+					name: labels().dhcp,
+					server: router[ 1 ]
+				}
+			);
 		var conns = variables.tweaks.activeConnections();
 		var current = conns.len() ? variables.tweaks.providerOf( variables.tweaks.currentDns( conns[ 1 ] ) ) : "";
 		if ( current == "custom" )
-			out.append( { id: "custom", name: labels().custom, server: listFirst( variables.tweaks.currentDns( conns[ 1 ] ), " ," ) } );
-		return { list: out, current: current };
+			out.append(
+				{
+					id: "custom",
+					name: labels().custom,
+					server: listFirst( variables.tweaks.currentDns( conns[ 1 ] ), " ," )
+				}
+			);
+		return {
+			list: out,
+			current: current
+		};
 	}
 
 	/**
@@ -120,7 +202,18 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result of the process: a struct with at least exitCode and output.
 	 */
 	function dig( server, name ) {
-		return variables.proc.exec( [ "dig", "@" & arguments.server, "+tries=1", "+time=2", "+noall", "+stats", arguments.name ], 10 );
+		return variables.proc.exec(
+			[
+				"dig",
+				"@" & arguments.server,
+				"+tries=1",
+				"+time=2",
+				"+noall",
+				"+stats",
+				arguments.name
+			],
+			10
+		);
 	}
 
 	/**
@@ -151,15 +244,18 @@ class extends="bxos.core.BaseModel" {
 	 * @return The id of the fastest provider, "" when none answered.
 	 */
 	function rank( rows ) {
-		arraySort( arguments.rows, function( a, b ) {
-			if ( a.ms < 0 && b.ms < 0 )
-				return 0;
-			if ( a.ms < 0 )
-				return 1;
-			if ( b.ms < 0 )
-				return -1;
-			return a.ms < b.ms ? -1 : ( a.ms > b.ms ? 1 : 0 );
-		} );
+		arraySort(
+			arguments.rows,
+			function( a, b ) {
+				if ( a.ms < 0 && b.ms < 0 )
+					return 0;
+				if ( a.ms < 0 )
+					return 1;
+				if ( b.ms < 0 )
+					return -1;
+				return a.ms < b.ms ? -1 : ( a.ms > b.ms ? 1 : 0 );
+			}
+		);
 		var fastest = arguments.rows.len() && arguments.rows[ 1 ].ms >= 0 ? arguments.rows[ 1 ].id : "";
 		for ( var r in arguments.rows )
 			r.fastest = r.id == fastest;
@@ -176,18 +272,49 @@ class extends="bxos.core.BaseModel" {
 	function run() {
 		var out = variables.out;
 		if ( !variables.proc.has( "dig" ) )
-			return out.precondition( "dig is not installed: " & new bxos.util.Packages().native( variables.proc ).installLine( [ "bind" ] ) );
+			return out.precondition(
+				"dig is not installed: " & new bxos.util.Packages().native( variables.proc ).installLine(
+					[ "bind" ]
+				)
+			);
 		var pv = providers();
 		var rows = [];
 		for ( var p in pv.list )
-			rows.append( { id: p.id, name: p.name, server: p.server, ms: timeServer( p.server ), current: p.id == pv.current } );
+			rows.append(
+				{
+					id: p.id,
+					name: p.name,
+					server: p.server,
+					ms: timeServer( p.server ),
+					current: p.id == pv.current
+				}
+			);
 		var fastest = rank( rows );
-		var data = { providers: rows, current: pv.current, fastest: fastest };
+		var data = {
+			providers: rows,
+			current: pv.current,
+			fastest: fastest
+		};
 		new bxos.models.network.SpeedResults().save( "dns", data );
-		var lines = rows.map( function( r ) {
-			return ( r.current ? "* " : "  " ) & left( r.name & repeatString( " ", 18 ), 18 ) & ( r.ms >= 0 ? numberFormat( r.ms, "0" ) & " ms" : "no answer" ) & ( r.fastest ? "   fastest" : "" );
-		} );
-		lines.append( "* = in use. " & ( len( fastest ) && fastest != pv.current && fastest != "custom" ? "Switch: bxos dns " & fastest & " --yes" : "You are on the fastest." ) );
-		return out.say( "ok", data, false, lines );
+		var lines = rows.map(
+			function( r ) {
+				return ( r.current ? "* " : "  " ) & left( r.name & repeatString( " ", 18 ), 18 ) & (
+					r.ms >= 0 ? numberFormat( r.ms, "0" ) & " ms" : "no answer"
+				) & ( r.fastest ? "   fastest" : "" );
+			}
+		);
+		lines.append(
+			"* = in use. " & (
+				len( fastest ) && fastest != pv.current && fastest != "custom"
+					? "Switch: bxos dns " & fastest & " --yes"
+					: "You are on the fastest."
+			)
+		);
+		return out.say(
+			"ok",
+			data,
+			false,
+			lines
+		);
 	}
 }

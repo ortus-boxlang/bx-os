@@ -31,7 +31,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct: desktop entry to [ program, flag ].
 	 */
 	function privateFlags() {
-		return { "firefox.desktop": [ "firefox", "--private-window" ], "chromium.desktop": [ "chromium", "--incognito" ], "brave-browser.desktop": [ "brave", "--incognito" ], "google-chrome.desktop": [ "google-chrome-stable", "--incognito" ], "microsoft-edge.desktop": [ "microsoft-edge-stable", "--inprivate" ] };
+		return {
+			"firefox.desktop": [ "firefox", "--private-window" ],
+			"chromium.desktop": [ "chromium", "--incognito" ],
+			"brave-browser.desktop": [ "brave", "--incognito" ],
+			"google-chrome.desktop": [ "google-chrome-stable", "--incognito" ],
+			"microsoft-edge.desktop": [ "microsoft-edge-stable", "--inprivate" ]
+		};
 	}
 
 	// The argv that opens a private window of a browser (and the URL, when given); [] for a browser that is not known.
@@ -63,7 +69,14 @@ class extends="bxos.core.BaseModel" {
 	function defaultBrowser() {
 		if ( !variables.proc.has( "xdg-settings" ) )
 			return "";
-		var r = variables.proc.exec( [ "xdg-settings", "get", "default-web-browser" ], 20 );
+		var r = variables.proc.exec(
+			[
+				"xdg-settings",
+				"get",
+				"default-web-browser"
+			],
+			20
+		);
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
@@ -80,19 +93,60 @@ class extends="bxos.core.BaseModel" {
 		var cmd = "browser private";
 		var id = defaultBrowser();
 		if ( !len( id ) )
-			return variables.out.say( "precondition", { error: "no default browser" }, false, [ "error: no default browser is set. Set one: bxos default browser brave --yes" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "no default browser" },
+				false,
+				[ "error: no default browser is set. Set one: bxos default browser brave --yes" ]
+			);
 		var argv = privateArgv( id, arguments.url );
 		if ( !argv.len() )
-			return variables.out.say( "precondition", { error: "unknown browser " & id, known: structKeyArray( privateFlags() ) }, false, [ "error: no private window flag is known for " & id & ". Known: " & structKeyArray( privateFlags() ).toList( ", " ) ] );
-		var data = { browser: id, command: argv };
+			return variables.out.say(
+				"precondition",
+				{
+					error: "unknown browser " & id,
+					known: structKeyArray( privateFlags() )
+				},
+				false,
+				[
+					"error: no private window flag is known for " & id & ". Known: " & structKeyArray(
+						privateFlags()
+					).toList( ", " )
+				]
+			);
+		var data = {
+			browser: id,
+			command: argv
+		};
 		if ( arguments.dryRun )
-			return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was started." ], true );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "Dry run: " & argv.toList( " " ), "Nothing was started." ],
+				true
+			);
 		if ( !variables.proc.has( argv[ 1 ] ) )
-			return variables.out.say( "precondition", { error: argv[ 1 ] & " is not installed" }, false, [ "error: " & argv[ 1 ] & " is not installed (the default browser is " & id & ")" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: argv[ 1 ] & " is not installed" },
+				false,
+				[ "error: " & argv[ 1 ] & " is not installed (the default browser is " & id & ")" ]
+			);
 		var r = variables.proc.detach( argv );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not start " & argv[ 1 ] ] );
-		return variables.out.say( "ok", data, false, [ "Opened a private window in " & argv[ 1 ] & "." ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: could not start " & argv[ 1 ] ]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ "Opened a private window in " & argv[ 1 ] & "." ]
+		);
 	}
 
 	// ---- the folder of the focused window ----
@@ -102,7 +156,14 @@ class extends="bxos.core.BaseModel" {
 	 * @return The pid, or 0 when there is none.
 	 */
 	function activePid() {
-		var r = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
+		var r = variables.proc.exec(
+			[
+				"hyprctl",
+				"activewindow",
+				"-j"
+			],
+			10
+		);
 		if ( r.exitCode != 0 )
 			return 0;
 		try {
@@ -124,7 +185,14 @@ class extends="bxos.core.BaseModel" {
 	function leaf( pid ) {
 		var cur = arguments.pid;
 		for ( var i = 1; i <= 8; i++ ) {
-			var r = variables.proc.exec( [ "pgrep", "-P", cur ], 10 );
+			var r = variables.proc.exec(
+				[
+					"pgrep",
+					"-P",
+					cur
+				],
+				10
+			);
 			var kids = r.exitCode == 0 ? listToArray( trim( r.output ), char( 10 ) ) : [];
 			if ( !kids.len() )
 				break;
@@ -141,7 +209,10 @@ class extends="bxos.core.BaseModel" {
 	 * @return The folder, or an empty string when it cannot be read.
 	 */
 	function cwdOf( pid ) {
-		var r = variables.proc.exec( [ "readlink", "/proc/" & arguments.pid & "/cwd" ], 10 );
+		var r = variables.proc.exec(
+			[ "readlink", "/proc/" & arguments.pid & "/cwd" ],
+			10
+		);
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
@@ -174,18 +245,52 @@ class extends="bxos.core.BaseModel" {
 		var cmd = "files here";
 		var where = len( arguments.dir ) ? arguments.dir : focusedFolder();
 		if ( !len( where ) )
-			return variables.out.say( "precondition", { error: "no folder" }, false, [ "error: no folder to open" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "no folder" },
+				false,
+				[ "error: no folder to open" ]
+			);
 		if ( len( arguments.dir ) && !directoryExists( where ) )
-			return variables.out.say( "precondition", { error: "not a folder: " & where }, false, [ "error: " & where & " is not a folder" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "not a folder: " & where },
+				false,
+				[ "error: " & where & " is not a folder" ]
+			);
 		var argv = [ "xdg-open", where ];
-		var data = { folder: where, command: argv };
+		var data = {
+			folder: where,
+			command: argv
+		};
 		if ( arguments.dryRun )
-			return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was started." ], true );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "Dry run: " & argv.toList( " " ), "Nothing was started." ],
+				true
+			);
 		if ( !variables.proc.has( "xdg-open" ) )
-			return variables.out.say( "precondition", { error: "xdg-open was not found" }, false, [ "error: xdg-open was not found (install xdg-utils)" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "xdg-open was not found" },
+				false,
+				[ "error: xdg-open was not found (install xdg-utils)" ]
+			);
 		var r = variables.proc.detach( argv );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not start xdg-open" ] );
-		return variables.out.say( "ok", data, false, [ "Opened " & where & " in your file manager." ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: could not start xdg-open" ]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ "Opened " & where & " in your file manager." ]
+		);
 	}
 }

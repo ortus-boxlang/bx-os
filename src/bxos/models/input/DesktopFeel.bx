@@ -78,7 +78,11 @@ class extends="bxos.core.BaseModel" {
 			if ( len( table[ k ].variant ) )
 				hasVariant = true;
 		}
-		return { layout: codes.toList( "," ), variant: hasVariant ? variants.toList( "," ) : "", options: codes.len() > 1 ? "grp:alt_shift_toggle" : "" };
+		return {
+			layout: codes.toList( "," ),
+			variant: hasVariant ? variants.toList( "," ) : "",
+			options: codes.len() > 1 ? "grp:alt_shift_toggle" : ""
+		};
 	}
 
 	/**
@@ -93,7 +97,13 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function luaText( s ) {
 		var input = [];
-		if ( structKeyExists( arguments.s, "layouts" ) && arguments.s.layouts.len() ) {
+		if (
+			structKeyExists( arguments.s, "layouts" ) &&
+				arguments
+					.s
+					.layouts
+					.len()
+		) {
 			var kv = keyboardValues( arguments.s.layouts );
 			input.append( "kb_layout = """ & kv.layout & """" );
 			if ( len( kv.variant ) )
@@ -102,12 +112,19 @@ class extends="bxos.core.BaseModel" {
 				input.append( "kb_options = """ & kv.options & """" );
 		}
 		if ( structKeyExists( arguments.s, "naturalScroll" ) )
-			input.append( "touchpad = { natural_scroll = " & ( arguments.s.naturalScroll == true ? "true" : "false" ) & " }" );
-		var lines = [ "-- Written by bxos (appearance workspaces, input natural-scroll, input layouts). Change it with those commands, not by hand.", "return {" ];
+			input.append(
+				"touchpad = { natural_scroll = " & ( arguments.s.naturalScroll == true ? "true" : "false" ) & " }"
+			);
+		var lines = [
+			"-- Written by bxos (appearance workspaces, input natural-scroll, input layouts). Change it with those commands, not by hand.",
+			"return {"
+		];
 		if ( input.len() )
 			lines.append( "  input = { " & input.toList( ", " ) & " }," );
 		if ( structKeyExists( arguments.s, "workspaces" ) )
-			lines.append( "  workspaces = " & arguments.s.workspaces & "," );
+			lines.append(
+				"  workspaces = " & arguments.s.workspaces & ","
+			);
 		lines.append( "}" );
 		return lines.toList( char( 10 ) ) & char( 10 );
 	}
@@ -120,10 +137,29 @@ class extends="bxos.core.BaseModel" {
 	 * @return "reloaded" (Hyprland took them now), "written" (no Hyprland running: they apply at the next login) or "failed".
 	 */
 	function apply( s ) {
-		var e = { name: "desktop-feel", target: luaFile(), mode: "644", content: luaText( arguments.s ) };
-		if ( variables.config.configState( e ) != "clean" && variables.config.configWrite( e, e.content, "desktop", true, false ) != 0 )
+		var e = {
+			name: "desktop-feel",
+			target: luaFile(),
+			mode: "644",
+			content: luaText( arguments.s )
+		};
+		if (
+			variables.config.configState( e ) != "clean" &&
+				variables.config.configWrite(
+						e,
+						e.content,
+						"desktop",
+						true,
+						false
+					) !=
+					0
+		)
 			return "failed";
-		new bxos.models.config.ConfigService().writeAtomic( stateFile(), jsonSerialize( arguments.s ) & char( 10 ), "644" );
+		new bxos.models.config.ConfigService().writeAtomic(
+			stateFile(),
+			jsonSerialize( arguments.s ) & char( 10 ),
+			"644"
+		);
 		if ( new bxos.util.Desktop().inHyprland() && variables.proc.has( "hyprctl" ) )
 			return variables.proc.exec( [ "hyprctl", "reload" ], 20 ).exitCode == 0 ? "reloaded" : "failed";
 		return "written";
@@ -139,14 +175,40 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result: ok, or failed (exit 6) when the write failed.
 	 */
-	function result( setting, value, applied, dry ) {
-		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, file: luaFile() };
+	function result(
+		setting,
+		value,
+		applied,
+		dry
+	) {
+		var data = {
+			setting: arguments.setting,
+			value: arguments.value,
+			applied: arguments.applied,
+			file: luaFile()
+		};
 		if ( arguments.dry )
-			return variables.out.say( "ok", data, false, [ arguments.setting & ": " & arguments.value, "  would write " & luaFile() & " and run hyprctl reload" ], true );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[
+					arguments.setting & ": " & arguments.value,
+					"  would write " & luaFile() & " and run hyprctl reload"
+				],
+				true
+			);
 		if ( arguments.applied == "failed" )
 			return variables.out.failed( "could not write " & luaFile() );
-		var note = arguments.applied == "reloaded" ? "applied now" : "written; it applies at your next login (Hyprland is not running here)";
-		return variables.out.say( "ok", data, false, [ arguments.setting & ": " & arguments.value, "  " & note ] );
+		var note = arguments.applied == "reloaded"
+			? "applied now"
+			: "written; it applies at your next login (Hyprland is not running here)";
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ arguments.setting & ": " & arguments.value, "  " & note ]
+		);
 	}
 
 	/**
@@ -160,11 +222,33 @@ class extends="bxos.core.BaseModel" {
 	function workspaces( args, dry ) {
 		var s = readState();
 		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) )
-			return variables.out.say( "ok", { workspaces: s.workspaces ?: "" }, false, [ "workspaces: " & ( structKeyExists( s, "workspaces" ) ? s.workspaces : "not set here (your hyprland.lua decides)" ) ] );
-		if ( arguments.args.len() != 1 || !reFind( "^[0-9]+$", arguments.args[ 1 ] ) || arguments.args[ 1 ] + 0 < 1 || arguments.args[ 1 ] + 0 > 10 )
-			return variables.out.usage( "workspaces takes a whole number from 1 to 10. Usage: appearance workspaces N" );
+			return variables.out.say(
+				"ok",
+				{ workspaces: s.workspaces ?: "" },
+				false,
+				[
+					"workspaces: " & (
+						structKeyExists( s, "workspaces" )
+							? s.workspaces
+							: "not set here (your hyprland.lua decides)"
+					)
+				]
+			);
+		if (
+			arguments.args.len() != 1 || !reFind( "^[0-9]+$", arguments.args[ 1 ] ) ||
+					arguments.args[ 1 ] + 0 < 1 ||
+				arguments.args[ 1 ] + 0 > 10
+		)
+			return variables.out.usage(
+				"workspaces takes a whole number from 1 to 10. Usage: appearance workspaces N"
+			);
 		s.workspaces = arguments.args[ 1 ] + 0;
-		return result( "workspaces", s.workspaces & "", arguments.dry ? "" : apply( s ), arguments.dry );
+		return result(
+			"workspaces",
+			s.workspaces & "",
+			arguments.dry ? "" : apply( s ),
+			arguments.dry
+		);
 	}
 
 	/**
@@ -178,11 +262,27 @@ class extends="bxos.core.BaseModel" {
 	function naturalScroll( args, dry ) {
 		var s = readState();
 		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) )
-			return variables.out.say( "ok", { naturalScroll: s.naturalScroll ?: "" }, false, [ "natural scroll: " & ( structKeyExists( s, "naturalScroll" ) ? ( s.naturalScroll ? "on" : "off" ) : "not set here (your hyprland.lua decides)" ) ] );
+			return variables.out.say(
+				"ok",
+				{ naturalScroll: s.naturalScroll ?: "" },
+				false,
+				[
+					"natural scroll: " & (
+						structKeyExists( s, "naturalScroll" )
+							? ( s.naturalScroll ? "on" : "off" )
+							: "not set here (your hyprland.lua decides)"
+					)
+				]
+			);
 		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) )
 			return variables.out.usage( "Usage: input natural-scroll on|off|status" );
 		s.naturalScroll = arguments.args[ 1 ] == "on";
-		return result( "natural scroll", s.naturalScroll ? "on" : "off", arguments.dry ? "" : apply( s ), arguments.dry );
+		return result(
+			"natural scroll",
+			s.naturalScroll ? "on" : "off",
+			arguments.dry ? "" : apply( s ),
+			arguments.dry
+		);
 	}
 
 	/**
@@ -195,22 +295,31 @@ class extends="bxos.core.BaseModel" {
 	function layoutsMenu() {
 		var table = new bxos.models.install.StarterOptions().keyboards();
 		var saved = readState();
-		var selected = structKeyExists( saved, "layouts" ) && isArray( saved.layouts ) ? saved.layouts.copy() : [ "us" ];
-		selected = selected.filter( function( id ) {
-			return structKeyExists( table, id );
-		} );
+		var selected = structKeyExists( saved, "layouts" ) && isArray( saved.layouts )
+			? saved.layouts.copy()
+			: [ "us" ];
+		selected = selected.filter(
+			function( id ) {
+				return structKeyExists( table, id );
+			}
+		);
 		if ( !selected.len() )
 			selected = [ "us" ];
 		var ids = structKeyArray( table );
-		arraySort( ids, function( a, b ) {
-			return compareNoCase( table[ a ].label, table[ b ].label );
-		} );
+		arraySort(
+			ids,
+			function( a, b ) {
+				return compareNoCase( table[ a ].label, table[ b ].label );
+			}
+		);
 		var runner = new bxos.models.runner.Runner( "", variables.runnerArg );
 		var changed = false;
 		while ( true ) {
 			var labels = [];
 			for ( var id in ids )
-				labels.append( ( arrayFind( selected, id ) ? "✓ " : "  " ) & table[ id ].label );
+				labels.append(
+					( arrayFind( selected, id ) ? "✓ " : "  " ) & table[ id ].label
+				);
 			labels.append( "Done" );
 			var pick = runner.select( "Keyboard layouts (toggle, then Done)", labels );
 			if ( !pick || pick == labels.len() )
@@ -219,7 +328,10 @@ class extends="bxos.core.BaseModel" {
 			var at = arrayFind( selected, chosen );
 			if ( at ) {
 				if ( selected.len() == 1 ) {
-					runner.select( "At least one keyboard layout is required", [ "OK" ] );
+					runner.select(
+						"At least one keyboard layout is required",
+						[ "OK" ]
+					);
 					continue;
 				}
 				selected.deleteAt( at );
@@ -228,9 +340,22 @@ class extends="bxos.core.BaseModel" {
 			changed = true;
 		}
 		if ( !changed )
-			return variables.out.say( "ok", { cancelled: true, layouts: selected }, false, [ "Keyboard layouts unchanged: " & selected.toList( ", " ) ] );
+			return variables.out.say(
+				"ok",
+				{
+					cancelled: true,
+					layouts: selected
+				},
+				false,
+				[ "Keyboard layouts unchanged: " & selected.toList( ", " ) ]
+			);
 		saved.layouts = selected;
-		return result( "keyboard layouts", selected.toList( ", " ), apply( saved ), false );
+		return result(
+			"keyboard layouts",
+			selected.toList( ", " ),
+			apply( saved ),
+			false
+		);
 	}
 
 	/**
@@ -246,20 +371,54 @@ class extends="bxos.core.BaseModel" {
 		var s = readState();
 		var catalog = [];
 		for ( var cid in structKeyArray( table ) )
-			catalog.append( { id: cid, label: table[ cid ].label, layout: table[ cid ].layout, variant: table[ cid ].variant } );
+			catalog.append(
+				{
+					id: cid,
+					label: table[ cid ].label,
+					layout: table[ cid ].layout,
+					variant: table[ cid ].variant
+				}
+			);
 		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) )
-			return variables.out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ), catalog: catalog }, false, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
+			return variables.out.say(
+				"ok",
+				{
+					layouts: s.layouts ?: [],
+					available: structKeyArray( table ),
+					catalog: catalog
+				},
+				false,
+				[
+					"keyboard layouts: " & (
+						structKeyExists( s, "layouts" )
+							? s.layouts.toList( ", " )
+							: "not set here (your hyprland.lua decides)"
+					),
+					"available: " & structKeyArray( table ).toList( ", " )
+				]
+			);
 		var list = [];
 		for ( var w in arguments.args )
 			for ( var id in listToArray( w, "," ) )
 				if ( len( trim( id ) ) )
 					list.append( trim( id ) );
-		var bad = list.filter( function( id ) {
-			return !structKeyExists( table, id );
-		} );
+		var bad = list.filter(
+			function( id ) {
+				return !structKeyExists( table, id );
+			}
+		);
 		if ( !list.len() || bad.len() )
-			return variables.out.usage( ( bad.len() ? "unknown layout " & bad.toList( ", " ) & ". " : "" ) & "Usage: input layouts ID[,ID...] (" & structKeyArray( table ).toList( ", " ) & ")" );
+			return variables.out.usage(
+				(
+					bad.len() ? "unknown layout " & bad.toList( ", " ) & ". " : ""
+				) & "Usage: input layouts ID[,ID...] (" & structKeyArray( table ).toList( ", " ) & ")"
+			);
 		s.layouts = list;
-		return result( "keyboard layouts", list.toList( ", " ), arguments.dry ? "" : apply( s ), arguments.dry );
+		return result(
+			"keyboard layouts",
+			list.toList( ", " ),
+			arguments.dry ? "" : apply( s ),
+			arguments.dry
+		);
 	}
 }

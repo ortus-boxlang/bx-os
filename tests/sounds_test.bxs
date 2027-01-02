@@ -2,25 +2,73 @@
 testkit = new lib.Check( "sounds" );
 dir = testkit.tmp();
 calls = [];
-state = { card: true, root: false, missing: "sound-theme-freedesktop", gsettings: true };
+state = {
+	card: true,
+	root: false,
+	missing: "sound-theme-freedesktop",
+	gsettings: true
+};
 runner = function( argv, timeout ) {
 	var line = arguments.argv.toList( " " );
 	calls.append( line );
 	if ( arguments.argv[ 1 ] == "id" )
-		return { exitCode: 0, output: state.root ? "0" : "1000", timeout: false };
+		return {
+			exitCode: 0,
+			output: state.root ? "0" : "1000",
+			timeout: false
+		};
 	if ( arguments.argv[ 1 ] == "aplay" && arguments.argv[ 2 ] == "-l" )
-		return { exitCode: 0, output: state.card ? "**** List of PLAYBACK Hardware Devices ****" & char( 10 ) & "card 0: PCH [HDA Intel PCH], device 0: ALC" : "", timeout: false };
+		return {
+			exitCode: 0,
+			output: state.card
+				? "**** List of PLAYBACK Hardware Devices ****" & char(
+					10
+				) & "card 0: PCH [HDA Intel PCH], device 0: ALC"
+				: "",
+			timeout: false
+		};
 	if ( arguments.argv[ 1 ] == "pacman" && arguments.argv[ 2 ] == "-Q" )
-		return { exitCode: arguments.argv[ 3 ] == state.missing || arguments.argv[ 3 ] == "ocean-sound-theme" ? 1 : 0, output: "", timeout: false };
+		return {
+			exitCode: arguments.argv[ 3 ] == state.missing || arguments.argv[ 3 ] == "ocean-sound-theme" ? 1 : 0,
+			output: "",
+			timeout: false
+		};
 	if ( arguments.argv[ 1 ] == "sh" && find( "gsettings", line ) )
-		return { exitCode: state.gsettings ? 0 : 1, output: "", timeout: false };
+		return {
+			exitCode: state.gsettings ? 0 : 1,
+			output: "",
+			timeout: false
+		};
 	if ( arguments.argv[ 1 ] == "sh" && find( "command -v aplay", line ) )
-		return { exitCode: 0, output: "/usr/bin/aplay", timeout: false };
+		return {
+			exitCode: 0,
+			output: "/usr/bin/aplay",
+			timeout: false
+		};
 	if ( arguments.argv[ 1 ] == "systemctl" && arguments.argv[ 2 ] == "is-enabled" )
-		return { exitCode: 1, output: "disabled", timeout: false };
-	return { exitCode: 0, output: "", timeout: false };
+		return {
+			exitCode: 1,
+			output: "disabled",
+			timeout: false
+		};
+	return {
+		exitCode: 0,
+		output: "",
+		timeout: false
+	};
 };
-env = new bxos.util.Env( { BXOS_SOUNDS_DIR: dir & "/sounds", BXOS_SOUNDS_STARTUP: dir & "/share/startup.wav", BXOS_SOUNDS_CONFIG: dir & "/etc/sounds.json", BXOS_SYSTEMD_DIR: dir & "/systemd", BXOS_CONFIG_HOME: dir & "/config", BXOS_STATE_HOME: dir & "/state", BXOS_CACHE_HOME: dir & "/cache", BXOS_ASSETS_DIR: expandPath( "../assets" ) } );
+env = new bxos.util.Env(
+	{
+		BXOS_SOUNDS_DIR: dir & "/sounds",
+		BXOS_SOUNDS_STARTUP: dir & "/share/startup.wav",
+		BXOS_SOUNDS_CONFIG: dir & "/etc/sounds.json",
+		BXOS_SYSTEMD_DIR: dir & "/systemd",
+		BXOS_CONFIG_HOME: dir & "/config",
+		BXOS_STATE_HOME: dir & "/state",
+		BXOS_CACHE_HOME: dir & "/cache",
+		BXOS_ASSETS_DIR: expandPath( "../assets" )
+	}
+);
 model = function() {
 	return new bxos.models.setup.SoundSetup( runner, env );
 };
@@ -36,104 +84,364 @@ p = model().plan( dir & "/staging" );
 ids = p.steps.map( function( s ) {
 	return s.id;
 } );
-testkit.check( "plan: missing packages, theme, startup and active, in that order", ids.toList() == "packages,theme,startup,active" && find( "sound-theme-freedesktop", p.steps[ 1 ].title ) && !find( "libcanberra", p.steps[ 1 ].title ) );
+testkit.check(
+	"plan: missing packages, theme, startup and active, in that order",
+	ids.toList() == "packages,theme,startup,active" && find( "sound-theme-freedesktop", p.steps[ 1 ].title ) &&
+		!find( "libcanberra", p.steps[ 1 ].title )
+);
 testkit.check(
 	"plan: the startup step installs the WAV, script and unit, writes the config and enables the service",
-	p.steps[ 3 ].commands.map( function( c ) {
-					return c.toList( " " );
-				} ).toList( "|" ) contains
+	p.steps[ 3 ]
+					.commands
+					.map( function( c ) {
+						return c.toList( " " );
+					} )
+					.toList( "|" ) contains
 				dir & "/share/startup.wav" &&
-			p.steps[ 3 ].commands.map( function( c ) {
-					return c.toList( " " );
-				} ).toList( "|" ) contains
+			p.steps[ 3 ]
+					.commands
+					.map( function( c ) {
+						return c.toList( " " );
+					} )
+					.toList( "|" ) contains
 				"systemctl enable bxos-startup-sound.service" &&
-		p.steps[ 3 ].commands.map( function( c ) {
-				return c.toList( " " );
-			} ).toList( "|" ) contains
+		p.steps[ 3 ]
+				.commands
+				.map( function( c ) {
+					return c.toList( " " );
+				} )
+				.toList( "|" ) contains
 			dir & "/etc/sounds.json"
 );
 state.root = true;
-testkit.check( "plan: root is refused", model().plan( dir & "/staging" ).errors.len() > 0 );
+testkit.check(
+	"plan: root is refused",
+	model()
+			.plan( dir & "/staging" )
+			.errors
+			.len() >
+		0
+);
 state.root = false;
 
 // without --yes nothing changes
 calls = [];
-r = model().run( "", "", false, false );
-testkit.check( "setup sounds without --yes is a plan and runs no install", r.code == "plan" && !has( "sudo install" ) && !fileExists( dir & "/config/gtk-3.0/settings.ini" ) );
+r = model().run(
+	"",
+	"",
+	false,
+	false
+);
+testkit.check(
+	"setup sounds without --yes is a plan and runs no install",
+	r.code == "plan" && !has( "sudo install" ) && !fileExists( dir & "/config/gtk-3.0/settings.ini" )
+);
 
 // --yes: the files are staged, the commands run, the GTK settings say bxos
-mkdirs = directoryCreate( dir & "/config/gtk-3.0", true, true );
-fileWrite( dir & "/config/gtk-3.0/settings.ini", "[Settings]" & char( 10 ) & "gtk-theme-name=Adwaita" & char( 10 ) & "gtk-sound-theme-name=freedesktop" & char( 10 ) );
+mkdirs = directoryCreate(
+	dir & "/config/gtk-3.0",
+	true,
+	true
+);
+fileWrite(
+	dir & "/config/gtk-3.0/settings.ini",
+	"[Settings]" & char( 10 ) & "gtk-theme-name=Adwaita" & char( 10 ) & "gtk-sound-theme-name=freedesktop" & char(
+		10
+	)
+);
 calls = [];
-r = model().run( "", "", true, false );
+r = model().run(
+	"",
+	"",
+	true,
+	false
+);
 gtk3 = fileRead( dir & "/config/gtk-3.0/settings.ini" );
-testkit.check( "setup sounds --yes runs every step", r.code == "ok" && r.data.done.toList() == "packages,theme,startup,active" && has( "pacman -S" ) && has( "systemctl enable bxos-startup-sound.service" ) );
-testkit.check( "the GTK 3 settings get the bxos theme and keep their other keys", find( "gtk-sound-theme-name=bxos", gtk3 ) && find( "gtk-enable-event-sounds=1", gtk3 ) && find( "gtk-theme-name=Adwaita", gtk3 ) && !find( "gtk-sound-theme-name=freedesktop", gtk3 ) );
-testkit.check( "the GTK 4 settings are made with a [Settings] group", find( "[Settings]", fileRead( dir & "/config/gtk-4.0/settings.ini" ) ) && find( "gtk-sound-theme-name=bxos", fileRead( dir & "/config/gtk-4.0/settings.ini" ) ) );
-testkit.check( "gsettings is set too", has( "gsettings set org.gnome.desktop.sound theme-name bxos" ) );
-testkit.check( "the theme that was active before is remembered", deserializeJSON( fileRead( model().stateFile() ) ).previous == "freedesktop" );
-testkit.check( "the staging folder is removed afterwards", !directoryExists( dir & "/cache/sounds" ) );
+testkit.check(
+	"setup sounds --yes runs every step",
+	r.code == "ok" &&
+				r
+						.data
+						.done
+						.toList() ==
+					"packages,theme,startup,active" &&
+			has( "pacman -S" ) &&
+		has( "systemctl enable bxos-startup-sound.service" )
+);
+testkit.check(
+	"the GTK 3 settings get the bxos theme and keep their other keys",
+	find( "gtk-sound-theme-name=bxos", gtk3 ) && find( "gtk-enable-event-sounds=1", gtk3 ) &&
+			find( "gtk-theme-name=Adwaita", gtk3 ) &&
+		!find( "gtk-sound-theme-name=freedesktop", gtk3 )
+);
+testkit.check(
+	"the GTK 4 settings are made with a [Settings] group",
+	find(
+			"[Settings]",
+			fileRead( dir & "/config/gtk-4.0/settings.ini" )
+		) &&
+		find(
+			"gtk-sound-theme-name=bxos",
+			fileRead( dir & "/config/gtk-4.0/settings.ini" )
+		)
+);
+testkit.check(
+	"gsettings is set too",
+	has(
+		"gsettings set org.gnome.desktop.sound theme-name bxos"
+	)
+);
+testkit.check(
+	"the theme that was active before is remembered",
+	deserializeJSON( fileRead( model().stateFile() ) ).previous == "freedesktop"
+);
+testkit.check(
+	"the staging folder is removed afterwards",
+	!directoryExists( dir & "/cache/sounds" )
+);
 
 // theme: an installed one, Ocean installed on demand, an unknown one, off
-directoryCreate( dir & "/sounds/bxos", true, true );
-fileWrite( dir & "/sounds/bxos/index.theme", "[Sound Theme]" );
-directoryCreate( dir & "/sounds/freedesktop", true, true );
-fileWrite( dir & "/sounds/freedesktop/index.theme", "[Sound Theme]" );
+directoryCreate(
+	dir & "/sounds/bxos",
+	true,
+	true
+);
+fileWrite(
+	dir & "/sounds/bxos/index.theme",
+	"[Sound Theme]"
+);
+directoryCreate(
+	dir & "/sounds/freedesktop",
+	true,
+	true
+);
+fileWrite(
+	dir & "/sounds/freedesktop/index.theme",
+	"[Sound Theme]"
+);
 calls = [];
-r = model().run( "theme", "freedesktop", true, false );
-testkit.check( "theme freedesktop makes it active", r.code == "ok" && find( "gtk-sound-theme-name=freedesktop", fileRead( dir & "/config/gtk-3.0/settings.ini" ) ) );
+r = model().run(
+	"theme",
+	"freedesktop",
+	true,
+	false
+);
+testkit.check(
+	"theme freedesktop makes it active",
+	r.code == "ok" &&
+		find(
+			"gtk-sound-theme-name=freedesktop",
+			fileRead( dir & "/config/gtk-3.0/settings.ini" )
+		)
+);
 calls = [];
-r = model().run( "theme", "ocean", true, false );
-testkit.check( "theme ocean installs ocean-sound-theme first", r.code == "ok" && has( "ocean-sound-theme" ) && find( "gtk-sound-theme-name=ocean", fileRead( dir & "/config/gtk-3.0/settings.ini" ) ) );
-r = model().run( "theme", "no-such", true, false );
-testkit.check( "an unknown theme is a usage error with the list", r.code == "usage" && arrayFind( r.data.themes, "bxos" ) && arrayFind( r.data.themes, "off" ) );
-r = model().run( "theme", "off", true, false );
-testkit.check( "theme off turns event sounds off", r.code == "ok" && find( "gtk-enable-event-sounds=0", fileRead( dir & "/config/gtk-3.0/settings.ini" ) ) && model().currentTheme() == "off" );
+r = model().run(
+	"theme",
+	"ocean",
+	true,
+	false
+);
+testkit.check(
+	"theme ocean installs ocean-sound-theme first",
+	r.code == "ok" && has( "ocean-sound-theme" ) &&
+		find(
+			"gtk-sound-theme-name=ocean",
+			fileRead( dir & "/config/gtk-3.0/settings.ini" )
+		)
+);
+r = model().run(
+	"theme",
+	"no-such",
+	true,
+	false
+);
+testkit.check(
+	"an unknown theme is a usage error with the list",
+	r.code == "usage" && arrayFind( r.data.themes, "bxos" ) && arrayFind( r.data.themes, "off" )
+);
+r = model().run(
+	"theme",
+	"off",
+	true,
+	false
+);
+testkit.check(
+	"theme off turns event sounds off",
+	r.code == "ok" &&
+			find(
+				"gtk-enable-event-sounds=0",
+				fileRead( dir & "/config/gtk-3.0/settings.ini" )
+			) &&
+		model().currentTheme() == "off"
+);
 
 // status
-directoryCreate( dir & "/etc", true, true );
-fileWrite( dir & "/etc/sounds.json", "{""v"":1,""startup"":true}" );
+directoryCreate(
+	dir & "/etc",
+	true,
+	true
+);
+fileWrite(
+	dir & "/etc/sounds.json",
+	"{""v"":1,""startup"":true}"
+);
 s = model().status();
-testkit.check( "status lists the installed themes, the card and the player", s.themes.toList() == "bxos,freedesktop" && s.installed && s.startup.on && s.startup.card == "card 0: PCH [HDA Intel PCH]" && s.startup.player == "/usr/bin/aplay" && !s.eventSounds );
+testkit.check(
+	"status lists the installed themes, the card and the player",
+	s.themes.toList() == "bxos,freedesktop" && s.installed && s.startup.on &&
+				s.startup.card == "card 0: PCH [HDA Intel PCH]" &&
+			s.startup.player == "/usr/bin/aplay" &&
+		!s.eventSounds
+);
 
 // startup on|off
 calls = [];
-r = model().run( "startup", "off", true, false );
-testkit.check( "startup off before setup sounds only writes the config (no service to disable)", r.code == "ok" && !has( "systemctl disable" ) && has( "install -D -m 644" ) );
-directoryCreate( dir & "/systemd", true, true );
-fileWrite( dir & "/systemd/bxos-startup-sound.service", "[Unit]" );
+r = model().run(
+	"startup",
+	"off",
+	true,
+	false
+);
+testkit.check(
+	"startup off before setup sounds only writes the config (no service to disable)",
+	r.code == "ok" && !has( "systemctl disable" ) && has( "install -D -m 644" )
+);
+directoryCreate(
+	dir & "/systemd",
+	true,
+	true
+);
+fileWrite(
+	dir & "/systemd/bxos-startup-sound.service",
+	"[Unit]"
+);
 calls = [];
-r = model().run( "startup", "off", true, false );
-testkit.check( "startup off disables the service and keeps the theme", r.code == "ok" && has( "systemctl disable bxos-startup-sound.service" ) && !has( "rm -rf" ) );
-testkit.check( "startup maybe is a usage error", model().run( "startup", "maybe", true, false ).code == "usage" );
-fileWrite( dir & "/etc/sounds.json", "{""v"":1,""startup"":false}" );
-testkit.check( "a config that says off is a refusal setup boot respects", model().startupRefused() );
+r = model().run(
+	"startup",
+	"off",
+	true,
+	false
+);
+testkit.check(
+	"startup off disables the service and keeps the theme",
+	r.code == "ok" && has( "systemctl disable bxos-startup-sound.service" ) && !has( "rm -rf" )
+);
+testkit.check(
+	"startup maybe is a usage error",
+	model().run(
+			"startup",
+			"maybe",
+			true,
+			false
+		).code ==
+		"usage"
+);
+fileWrite(
+	dir & "/etc/sounds.json",
+	"{""v"":1,""startup"":false}"
+);
+testkit.check(
+	"a config that says off is a refusal setup boot respects",
+	model().startupRefused()
+);
 fileDelete( dir & "/etc/sounds.json" );
-testkit.check( "no config is not a refusal", !model().startupRefused() );
+testkit.check(
+	"no config is not a refusal",
+	!model().startupRefused()
+);
 
 // play
 calls = [];
 r = model().run( "play", "dialog-error" );
-testkit.check( "play runs canberra-gtk-play with the event", r.code == "ok" && has( "canberra-gtk-play -i dialog-error" ) );
+testkit.check(
+	"play runs canberra-gtk-play with the event",
+	r.code == "ok" && has( "canberra-gtk-play -i dialog-error" )
+);
 calls = [];
 r = model().run( "play", "startup" );
-testkit.check( "play startup runs aplay on the startup sound", r.code == "ok" && has( "aplay -q " & dir & "/share/startup.wav" ) );
+testkit.check(
+	"play startup runs aplay on the startup sound",
+	r.code == "ok" && has( "aplay -q " & dir & "/share/startup.wav" )
+);
 state.card = false;
-testkit.check( "play without a sound card is a precondition", model().run( "play", "" ).code == "precondition" );
+testkit.check(
+	"play without a sound card is a precondition",
+	model().run( "play", "" ).code == "precondition"
+);
 state.card = true;
 
 // undo: back to the saved theme, everything removed, the config keeps the startup sound off
-fileWrite( model().stateFile(), "{""previous"":""freedesktop""}" );
+fileWrite(
+	model().stateFile(),
+	"{""previous"":""freedesktop""}"
+);
 calls = [];
 r = model().undo( true, false );
-testkit.check( "undo removes the unit, script, sound and theme", r.code == "ok" && has( "rm -f " & dir & "/systemd/bxos-startup-sound.service" ) && has( "rm -rf " & dir & "/sounds/bxos" ) && has( "systemctl disable bxos-startup-sound.service" ) );
-testkit.check( "undo puts the saved theme back and forgets it", find( "gtk-sound-theme-name=freedesktop", fileRead( dir & "/config/gtk-3.0/settings.ini" ) ) && find( "gtk-enable-event-sounds=1", fileRead( dir & "/config/gtk-3.0/settings.ini" ) ) && !fileExists( model().stateFile() ) );
-testkit.check( "undo without --yes is a plan", model().undo( false, false ).code == "plan" );
+testkit.check(
+	"undo removes the unit, script, sound and theme",
+	r.code == "ok" &&
+				has(
+					"rm -f " & dir & "/systemd/bxos-startup-sound.service"
+				) &&
+			has( "rm -rf " & dir & "/sounds/bxos" ) &&
+		has( "systemctl disable bxos-startup-sound.service" )
+);
+testkit.check(
+	"undo puts the saved theme back and forgets it",
+	find(
+				"gtk-sound-theme-name=freedesktop",
+				fileRead( dir & "/config/gtk-3.0/settings.ini" )
+			) &&
+			find(
+				"gtk-enable-event-sounds=1",
+				fileRead( dir & "/config/gtk-3.0/settings.ini" )
+			) &&
+		!fileExists( model().stateFile() )
+);
+testkit.check(
+	"undo without --yes is a plan",
+	model().undo( false, false ).code == "plan"
+);
 
 // the command and its templates
-testkit.check( "the router sends setup sounds and setup undo sounds to their commands", bxos.core.CommandRouter::resolve( [ "setup", "sounds", "theme", "ocean" ] ).path == "setup sounds" && bxos.core.CommandRouter::resolve( [ "setup", "undo", "sounds" ] ).path == "setup undo sounds" );
+testkit.check(
+	"the router sends setup sounds and setup undo sounds to their commands",
+	bxos.core.CommandRouter::resolve( [
+				"setup",
+				"sounds",
+				"theme",
+				"ocean"
+			] ).path ==
+			"setup sounds" &&
+		bxos.core.CommandRouter::resolve( [
+				"setup",
+				"undo",
+				"sounds"
+			] ).path ==
+			"setup undo sounds"
+);
 td = new bxos.models.install.TemplateData();
-testkit.check( "the service runs the script after the sound card is up", find( "ExecStart=/usr/local/lib/bxos/bxos-startup-sound", td.text( "sounds/bxos-startup-sound.service" ) ) && find( "alsa-restore.service", td.text( "sounds/bxos-startup-sound.service" ) ) );
-testkit.check( "the script stays silent without a card and never fails the boot", find( "grep -q '^card '", td.text( "sounds/bxos-startup-sound" ) ) && find( "exit 0", td.text( "sounds/bxos-startup-sound" ) ) );
+testkit.check(
+	"the service runs the script after the sound card is up",
+	find(
+			"ExecStart=/usr/local/lib/bxos/bxos-startup-sound",
+			td.text( "sounds/bxos-startup-sound.service" )
+		) &&
+		find(
+			"alsa-restore.service",
+			td.text( "sounds/bxos-startup-sound.service" )
+		)
+);
+testkit.check(
+	"the script stays silent without a card and never fails the boot",
+	find(
+			"grep -q '^card '",
+			td.text( "sounds/bxos-startup-sound" )
+		) &&
+		find(
+			"exit 0",
+			td.text( "sounds/bxos-startup-sound" )
+		)
+);
 
 testkit.done();

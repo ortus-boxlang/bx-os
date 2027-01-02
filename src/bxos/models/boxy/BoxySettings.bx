@@ -19,7 +19,9 @@ class extends="bxos.core.BaseModel" {
 	 * @return This object.
 	 */
 	function init( client = "", boxy = "" ) {
-		variables.client = isSimpleValue( arguments.client ) ? new bxos.models.boxy.BxAgentsClient() : arguments.client;
+		variables.client = isSimpleValue( arguments.client )
+			? new bxos.models.boxy.BxAgentsClient()
+			: arguments.client;
 		variables.boxy = arguments.boxy;
 		variables.map = new bxos.models.boxy.BoxySettingsMap();
 		variables.security = new bxos.models.boxy.BoxyWebSecurity();
@@ -57,38 +59,91 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result (see bxos.core.BaseModel): exit 2 for a usage problem or a plan without --yes, 6 when bx-agents refused.
 	 */
-	function run( required string area, required string action, struct options = {}, boolean yes = false, boolean dry = false ) {
+	function run(
+		required string area,
+		required string action,
+		struct options = {},
+		boolean yes = false,
+		boolean dry = false
+	) {
 		if ( !isArea( arguments.area ) )
-			usageError( arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")" );
+			usageError(
+				arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")"
+			);
 		var o = arguments.options;
 		if ( arguments.action == "get" ) {
 			var data = {};
-			if ( arguments.area == "activity" && ( structKeyExists( o, "source" ) || structKeyExists( o, "level" ) || structKeyExists( o, "tail" ) ) )
-				data = { area: "activity", usage: usage(), logs: logs( o.source ?: "all", o.level ?: "warn", val( o.tail ?: 100 ) ) };
+			if (
+				arguments.area == "activity" &&
+					(
+						structKeyExists( o, "source" ) || structKeyExists( o, "level" ) ||
+							structKeyExists( o, "tail" )
+					)
+			)
+				data = {
+					area: "activity",
+					usage: usage(),
+					logs: logs(
+						o.source ?: "all",
+						o.level ?: "warn",
+						val( o.tail ?: 100 )
+					)
+				};
 			else
 				data = read( arguments.area );
 			var lines = [ "Boxy settings: " & arguments.area ];
 			if ( structKeyExists( data, "available" ) && !data.available )
-				lines.append( len( data.hint ?: "" ) ? data.hint : ( data.error ?: "not available" ) );
+				lines.append(
+					len( data.hint ?: "" ) ? data.hint : ( data.error ?: "not available" )
+				);
 			else
 				lines.append( "Add --json for the values." );
-			return say( "ok", data, lines );
+			return say(
+				"ok",
+				data,
+				lines
+			);
 		}
 		if ( arguments.action == "restore" ) {
 			if ( arguments.area != "advanced" )
-				usageError( "restore belongs to the advanced area: bxos boxy settings advanced restore --file=NAME" );
+				usageError(
+					"restore belongs to the advanced area: bxos boxy settings advanced restore --file=NAME"
+				);
 			var file = o.file ?: "";
 			if ( !variables.map.isBackupName( file ) )
-				usageError( "restore needs --file=Agent.yml.YYYYMMDD-HHMMSS (bxos boxy settings advanced get --json lists them)" );
+				usageError(
+					"restore needs --file=Agent.yml.YYYYMMDD-HHMMSS (bxos boxy settings advanced get --json lists them)"
+				);
 			if ( !arguments.yes || arguments.dry )
-				return plan( "Restore Boxy's settings from " & file, { area: "advanced", file: file }, arguments.dry, [ "The current file is backed up first." ] );
+				return plan(
+					"Restore Boxy's settings from " & file,
+					{
+						area: "advanced",
+						file: file
+					},
+					arguments.dry,
+					[ "The current file is backed up first." ]
+				);
 			var restored = restore( file );
 			if ( !restored.ok )
-				return fail( "failed", restored.error & ( len( restored.hint ) ? " (" & restored.hint & ")" : "" ) );
-			return say( "ok", { area: "advanced", file: file, backup: restored.backup }, [ "Restored " & file & "." ] );
+				return fail(
+					"failed",
+					restored.error & ( len( restored.hint ) ? " (" & restored.hint & ")" : "" )
+				);
+			return say(
+				"ok",
+				{
+					area: "advanced",
+					file: file,
+					backup: restored.backup
+				},
+				[ "Restored " & file & "." ]
+			);
 		}
 		if ( arguments.area == "secrets" )
-			usageError( "Secrets are never set here: use bxos secrets set NAME, or the Secrets page, which sends the value on standard input." );
+			usageError(
+				"Secrets are never set here: use bxos secrets set NAME, or the Secrets page, which sends the value on standard input."
+			);
 		if ( !len( o.key ?: "" ) || !structKeyExists( o, "value" ) )
 			usageError( "set needs --key=NAME and --value=VALUE" );
 		var own = arguments.area == "look" || arguments.area == "voice";
@@ -99,14 +154,37 @@ class extends="bxos.core.BaseModel" {
 		}
 		var where = own ? "BxOS's own Boxy settings" : "Boxy's Agent.yml (a backup is saved first)";
 		if ( !arguments.yes || arguments.dry )
-			return plan( "Boxy setting " & o.key, { area: arguments.area, key: o.key }, arguments.dry, [ "Set " & o.key & " in " & where ] );
-		var written = write( o.key, o.value, own ? arguments.area : "" );
+			return plan(
+				"Boxy setting " & o.key,
+				{
+					area: arguments.area,
+					key: o.key
+				},
+				arguments.dry,
+				[ "Set " & o.key & " in " & where ]
+			);
+		var written = write(
+			o.key,
+			o.value,
+			own ? arguments.area : ""
+		);
 		if ( !written.ok )
-			return fail( "failed", written.error & ( len( written.hint ) ? " (" & written.hint & ")" : "" ) );
+			return fail(
+				"failed",
+				written.error & ( len( written.hint ) ? " (" & written.hint & ")" : "" )
+			);
 		var done = [ "Set " & o.key & "." ];
 		if ( len( written.backup ) )
 			done.append( "Backup: " & written.backup );
-		return say( "ok", { area: arguments.area, key: o.key, backup: written.backup }, done );
+		return say(
+			"ok",
+			{
+				area: arguments.area,
+				key: o.key,
+				backup: written.backup
+			},
+			done
+		);
 	}
 
 	/**
@@ -118,7 +196,9 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function read( required string area ) {
 		if ( !isArea( arguments.area ) )
-			usageError( arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")" );
+			usageError(
+				arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")"
+			);
 		var result = { area: arguments.area };
 		switch ( arguments.area ) {
 			case "look":
@@ -134,7 +214,14 @@ class extends="bxos.core.BaseModel" {
 				structAppend( result, fromSettings( "tools" ) );
 				break;
 			case "knowledge":
-				structAppend( result, { available: false, error: "", hint: "Needs bx-agents knowledge: the design note is not built yet." } );
+				structAppend(
+					result,
+					{
+						available: false,
+						error: "",
+						hint: "Needs bx-agents knowledge: the design note is not built yet."
+					}
+				);
 				break;
 			case "memory":
 				structAppend( result, fromSettings( "memory" ) );
@@ -152,7 +239,17 @@ class extends="bxos.core.BaseModel" {
 				structAppend( result, webApp() );
 				break;
 			case "activity":
-				structAppend( result, { usage: usage(), logs: logs( "all", "warn", 50 ) } );
+				structAppend(
+					result,
+					{
+						usage: usage(),
+						logs: logs(
+							"all",
+							"warn",
+							50
+						)
+					}
+				);
 				break;
 			case "advanced":
 				structAppend( result, advanced() );
@@ -173,15 +270,42 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return A struct { ok, key, backup, error, hint }: backup is the name of the file bx-agents saved first ("" when none was made).
 	 */
-	struct function write( required string key, required any value, string area = "" ) {
+	struct function write(
+		required string key,
+		required any value,
+		string area = ""
+	) {
 		if ( arguments.area == "look" || arguments.area == "voice" )
-			return writeOwn( arguments.area, arguments.key, arguments.value );
+			return writeOwn(
+				arguments.area,
+				arguments.key,
+				arguments.value
+			);
 		var checked = variables.map.checkWrite( arguments.key, arguments.value );
 		if ( !checked.ok )
-			return { ok: false, key: arguments.key, backup: "", error: checked.error, hint: "" };
-		var result = variables.client.call( [ "settings", "set", arguments.key, "--value=" & variables.map.valueText( arguments.value ) ] );
+			return {
+				ok: false,
+				key: arguments.key,
+				backup: "",
+				error: checked.error,
+				hint: ""
+			};
+		var result = variables.client.call(
+			[
+				"settings",
+				"set",
+				arguments.key,
+				"--value=" & variables.map.valueText( arguments.value )
+			]
+		);
 		var data = isStruct( result.data ) ? result.data : {};
-		return { ok: result.ok, key: arguments.key, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+		return {
+			ok: result.ok,
+			key: arguments.key,
+			backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "",
+			error: result.error,
+			hint: result.hint
+		};
 	}
 
 	/**
@@ -193,7 +317,10 @@ class extends="bxos.core.BaseModel" {
 		var result = variables.client.call( [ "settings", "backups" ] );
 		if ( !result.ok )
 			return unavailable( result );
-		return { available: true, backups: variables.map.backupRows( result.data ) };
+		return {
+			available: true,
+			backups: variables.map.backupRows( result.data )
+		};
 	}
 
 	/**
@@ -205,10 +332,26 @@ class extends="bxos.core.BaseModel" {
 	 */
 	struct function restore( required string file ) {
 		if ( !variables.map.isBackupName( arguments.file ) )
-			return { ok: false, file: arguments.file, backup: "", error: "not a settings backup name: " & arguments.file, hint: "bxos boxy settings advanced get --json lists them" };
-		var result = variables.client.call( [ "settings", "restore", arguments.file ] );
+			return {
+				ok: false,
+				file: arguments.file,
+				backup: "",
+				error: "not a settings backup name: " & arguments.file,
+				hint: "bxos boxy settings advanced get --json lists them"
+			};
+		var result = variables.client.call( [
+			"settings",
+			"restore",
+			arguments.file
+		] );
 		var data = isStruct( result.data ) ? result.data : {};
-		return { ok: result.ok, file: arguments.file, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+		return {
+			ok: result.ok,
+			file: arguments.file,
+			backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "",
+			error: result.error,
+			hint: result.hint
+		};
 	}
 
 	/**
@@ -217,10 +360,17 @@ class extends="bxos.core.BaseModel" {
 	 * @return { available, changes } where changes is an array of { key, value, source } (see BoxySettingsMap.changedRows()); a secret shows "(hidden)".
 	 */
 	struct function diffAgainstDefaults() {
-		var changed = variables.client.call( [ "settings", "list", "--changed" ] );
+		var changed = variables.client.call( [
+			"settings",
+			"list",
+			"--changed"
+		] );
 		if ( !changed.ok )
 			return unavailable( changed );
-		return { available: true, changes: variables.map.changedRows( changed.data ) };
+		return {
+			available: true,
+			changes: variables.map.changedRows( changed.data )
+		};
 	}
 
 	/**
@@ -239,7 +389,18 @@ class extends="bxos.core.BaseModel" {
 			return unavailable( listed );
 		var status = variables.client.call( [ "vault", "status" ] );
 		var audit = variables.client.call( [ "vault", "audit" ] );
-		return { available: true, secrets: variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( listed.data, "" ) ) ), status: status.ok && isStruct( status.data ) ? statusWithoutKey( status.data ) : {}, audit: audit.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( audit.data, "" ) ) ) : [] };
+		return {
+			available: true,
+			secrets: variables.map.withCleanTimes(
+				variables.map.withoutSecrets( variables.map.listOf( listed.data, "" ) )
+			),
+			status: status.ok && isStruct( status.data ) ? statusWithoutKey( status.data ) : {},
+			audit: audit.ok
+				? variables.map.withCleanTimes(
+					variables.map.withoutSecrets( variables.map.listOf( audit.data, "" ) )
+				)
+				: []
+		};
 	}
 
 	/**
@@ -267,52 +428,130 @@ class extends="bxos.core.BaseModel" {
 		var tokens = variables.client.call( [ "token", "list" ] );
 		var vault = variables.client.call( [ "vault", "status" ] );
 		var inspected = variables.client.call( [ "inspect" ] );
-		var userRows = users.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( users.data, "" ) ) ) : [];
-		var tokenRows = tokens.ok ? variables.map.withCleanTimes( variables.map.withoutSecrets( variables.map.listOf( tokens.data, "" ) ) ) : [];
+		var userRows = users.ok
+			? variables.map.withCleanTimes(
+				variables.map.withoutSecrets( variables.map.listOf( users.data, "" ) )
+			)
+			: [];
+		var tokenRows = tokens.ok
+			? variables.map.withCleanTimes(
+				variables.map.withoutSecrets( variables.map.listOf( tokens.data, "" ) )
+			)
+			: [];
 		var adminCount = 0;
 		for ( var row in userRows )
 			if ( isBoolean( row.admin ?: false ) && ( row.admin ?: false ) )
 				adminCount++;
 		// a revoked token stays in the list but no longer works
-		var activeTokens = tokenRows.filter( function( row ) {
-			return lCase( toString( row.status ?: "active" ) ) == "active";
-		} );
+		var activeTokens = tokenRows.filter(
+			function( row ) {
+				return lCase( toString( row.status ?: "active" ) ) == "active";
+			}
+		);
 		var vaultData = vault.ok && isStruct( vault.data ) ? vault.data : {};
 		var keySource = lCase( toString( vaultData.keySource ?: "" ) );
 		var gateways = [];
-		var inspectedGateways = inspected.ok && isStruct( inspected.data ) ? ( inspected.data.gateways ?: [] ) : [];
+		var inspectedGateways = inspected.ok && isStruct( inspected.data )
+			? ( inspected.data.gateways ?: [] )
+			: [];
 		for ( var gateway in variables.map.gatewaysPanel( inspectedGateways ) )
 			if ( gateway.on && gateway.id != "web" )
 				gateways.append( gateway.id );
 		// agentApi.access is open or token; a tokenEnvVar or tokens: true means token when access is left out
-		var access = lCase( toString( variables.map.valueOf( values, "agentApi.access", "" ) ) );
-		var gated = access == "token" || ( !len( access ) && ( len( toString( variables.map.valueOf( values, "agentApi.tokenEnvVar", "" ) ) ) || variables.map.isOn( values, "agentApi.tokens" ) ) );
-		var perSeconds = val( variables.map.valueOf( values, "agentApi.rateLimit.perSeconds", 0 ) );
+		var access = lCase(
+			toString(
+				variables.map.valueOf(
+					values,
+					"agentApi.access",
+					""
+				)
+			)
+		);
+		var gated = access == "token" ||
+			(
+				!len( access ) &&
+					(
+						len(
+								toString(
+									variables.map.valueOf(
+										values,
+										"agentApi.tokenEnvVar",
+										""
+									)
+								)
+							) ||
+							variables.map.isOn( values, "agentApi.tokens" )
+					)
+			);
+		var perSeconds = val(
+			variables.map.valueOf(
+				values,
+				"agentApi.rateLimit.perSeconds",
+				0
+			)
+		);
 		var facts = {
-			listenHost            : arguments.listenHost,
-			signInRequired        : userRows.len() > 0,
-			apiGated              : gated,
-			userCount             : userRows.len(),
-			adminCount            : adminCount,
+			listenHost: arguments.listenHost,
+			signInRequired: userRows.len() > 0,
+			apiGated: gated,
+			userCount: userRows.len(),
+			adminCount: adminCount,
 			// only tokens that still work count; a token with no expires date never stops working
-			tokens                : activeTokens.map( function( row ) {
-				return { name: row.name ?: "", expiresDays: len( toString( row.expiresAt ?: "" ) ) ? 1 : 0 };
-			} ),
-			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIPs", [] ) ),
-			requestsPerMinute     : perSeconds > 0 ? val( variables.map.valueOf( values, "agentApi.rateLimit.requests", 0 ) ) * 60 / perSeconds : 0,
-			vaultVerified         : len( keySource ) > 0,
+			tokens: activeTokens.map(
+				function( row ) {
+					return {
+						name: row.name ?: "",
+						expiresDays: len( toString( row.expiresAt ?: "" ) ) ? 1 : 0
+					};
+				}
+			),
+			allowedIps: variables.map.asArray(
+				variables.map.valueOf(
+					values,
+					"agentApi.allowedIPs",
+					[]
+				)
+			),
+			requestsPerMinute: perSeconds > 0
+				? val(
+							variables.map.valueOf(
+								values,
+								"agentApi.rateLimit.requests",
+								0
+							)
+						) *
+						60 /
+					perSeconds
+				: 0,
+			vaultVerified: len( keySource ) > 0,
 			vaultKeyBesideDatabase: keySource == "file",
 			// with no key at all, stored secrets are not sealed; an empty vault has nothing to seal
-			secretsSealed         : keySource != "none" || val( vaultData.secrets ?: 0 ) == 0,
-			vaultWrongKeyCount    : val( vaultData.wrongKey ?: 0 ),
-			approvalsOn           : variables.map.middlewareEntry( values, "humanInTheLoop" ).present,
-			inputGuardOn          : variables.map.middlewareEntry( values, "inputSanitizer" ).present,
-			gatewaysOn            : gateways
+			secretsSealed: keySource != "none" || val( vaultData.secrets ?: 0 ) == 0,
+			vaultWrongKeyCount: val( vaultData.wrongKey ?: 0 ),
+			approvalsOn: variables.map.middlewareEntry( values, "humanInTheLoop" ).present,
+			inputGuardOn: variables.map.middlewareEntry( values, "inputSanitizer" ).present,
+			gatewaysOn: gateways
 		};
 		var findings = variables.security.check( facts );
 		var declared = userRows.len() > 0;
-		var accounts = { declared: declared, count: userRows.len(), hint: declared ? "" : "No accounts are declared, or the app is not running" };
-		return { available: true, data: data.ok ? data.data : {}, accounts: accounts, users: userRows, tokens: tokenRows, activeTokens: activeTokens.len(), exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ), vault: vault.ok ? {} : unavailable( vault ) };
+		var accounts = {
+			declared: declared,
+			count: userRows.len(),
+			hint: declared ? "" : "No accounts are declared, or the app is not running"
+		};
+		return {
+			available: true,
+			data: data.ok ? data.data : {},
+			accounts: accounts,
+			users: userRows,
+			tokens: tokenRows,
+			activeTokens: activeTokens.len(),
+			exposure: variables.security.exposureOf( facts ),
+			exposures: variables.security.exposures(),
+			security: findings,
+			worst: variables.security.worst( findings ),
+			vault: vault.ok ? {} : unavailable( vault )
+		};
 	}
 
 	/**
@@ -325,7 +564,11 @@ class extends="bxos.core.BaseModel" {
 		if ( !listed.ok )
 			return unavailable( listed );
 		if ( !isArray( listed.data ) )
-			return { available: false, error: "", hint: "Routines are not turned on" };
+			return {
+				available: false,
+				error: "",
+				hint: "Routines are not turned on"
+			};
 		var report = variables.client.call( [ "routines", "report" ] );
 		var settings = variables.client.call( [ "settings", "list" ] );
 		var limits = {};
@@ -333,9 +576,18 @@ class extends="bxos.core.BaseModel" {
 			var values = flatValues( settings.data );
 			for ( var k in values )
 				if ( left( k, 9 ) == "routines." )
-					limits[ mid( k, 10, len( k ) ) ] = values[ k ];
+					limits[ mid(
+						k,
+						10,
+						len( k )
+					) ] = values[ k ];
 		}
-		return { available: true, routines: variables.map.withCleanTimes( listed.data ), report: report.ok && isStruct( report.data ) ? report.data : {}, limits: limits };
+		return {
+			available: true,
+			routines: variables.map.withCleanTimes( listed.data ),
+			report: report.ok && isStruct( report.data ) ? report.data : {},
+			limits: limits
+		};
 	}
 
 	/**
@@ -349,7 +601,11 @@ class extends="bxos.core.BaseModel" {
 		if ( !stats.ok )
 			return unavailable( stats );
 		var sessions = variables.client.call( [ "sessions", "list" ] );
-		return { available: true, stats: stats.data, sessions: sessions.ok ? variables.map.withCleanTimes( variables.map.listOf( sessions.data, "" ) ) : [] };
+		return {
+			available: true,
+			stats: stats.data,
+			sessions: sessions.ok ? variables.map.withCleanTimes( variables.map.listOf( sessions.data, "" ) ) : []
+		};
 	}
 
 	/**
@@ -362,18 +618,44 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { available, files, lines }: files is the list of logs, lines the log lines (for all, at most `tail` of the newest). Throws BxOS.Usage for a word that is not in the lists.
 	 */
-	struct function logs( string area = "all", string level = "warn", numeric tail = 100 ) {
-		var areas = [ "agent", "gateways", "routines", "heartbeat", "api" ];
+	struct function logs(
+		string area = "all",
+		string level = "warn",
+		numeric tail = 100
+	) {
+		var areas = [
+			"agent",
+			"gateways",
+			"routines",
+			"heartbeat",
+			"api"
+		];
 		if ( arguments.area != "all" && !arrayFind( areas, arguments.area ) )
-			usageError( arguments.area & " is not a log area (all, " & areas.toList( ", " ) & ")" );
-		if ( !arrayFind( [ "debug", "info", "warn", "error" ], arguments.level ) )
-			usageError( arguments.level & " is not a log level (debug, info, warn, error)" );
+			usageError(
+				arguments.area & " is not a log area (all, " & areas.toList( ", " ) & ")"
+			);
+		if (
+			!arrayFind(
+				[
+					"debug",
+					"info",
+					"warn",
+					"error"
+				],
+				arguments.level
+			)
+		)
+			usageError(
+				arguments.level & " is not a log level (debug, info, warn, error)"
+			);
 		if ( arguments.tail < 1 || arguments.tail > 1000 || arguments.tail != int( arguments.tail ) )
 			usageError( "--tail is a whole number from 1 to 1000" );
 		var listed = variables.client.call( [ "logs" ] );
 		if ( !listed.ok )
 			return unavailable( listed );
-		var files = isStruct( listed.data ) ? variables.map.withCleanTimes( variables.map.listOf( listed.data, "logs" ) ) : [];
+		var files = isStruct( listed.data )
+			? variables.map.withCleanTimes( variables.map.listOf( listed.data, "logs" ) )
+			: [];
 		var wanted = [];
 		if ( arguments.area == "all" ) {
 			for ( var file in files )
@@ -383,7 +665,14 @@ class extends="bxos.core.BaseModel" {
 			wanted = [ arguments.area ];
 		var lines = [];
 		for ( var name in wanted ) {
-			var result = variables.client.call( [ "logs", name, "--level=" & arguments.level, "--tail=" & arguments.tail ] );
+			var result = variables.client.call(
+				[
+					"logs",
+					name,
+					"--level=" & arguments.level,
+					"--tail=" & arguments.tail
+				]
+			);
 			if ( !result.ok )
 				return unavailable( result );
 			if ( isStruct( result.data ) )
@@ -392,12 +681,21 @@ class extends="bxos.core.BaseModel" {
 		}
 		lines = variables.map.withCleanTimes( lines );
 		// the newest lines of all the logs together, in time order (the time is text that sorts)
-		lines.sort( function( a, b ) {
-			return compare( toString( a.time ?: "" ), toString( b.time ?: "" ) );
-		} );
+		lines.sort(
+			function( a, b ) {
+				return compare(
+					toString( a.time ?: "" ),
+					toString( b.time ?: "" )
+				);
+			}
+		);
 		if ( lines.len() > arguments.tail )
 			lines = lines.slice( lines.len() - arguments.tail + 1 );
-		return { available: true, files: files, lines: lines };
+		return {
+			available: true,
+			files: files,
+			lines: lines
+		};
 	}
 
 	/**
@@ -412,7 +710,14 @@ class extends="bxos.core.BaseModel" {
 		var inspected = variables.client.call( [ "inspect" ] );
 		var info = inspected.ok && isStruct( inspected.data ) ? inspected.data : {};
 		var agent = isStruct( info.agent ?: "" ) ? info.agent : {};
-		return { available: inspected.ok, gateways: variables.map.gatewaysPanel( info.gateways ?: [] ), mcp: agent.mcpServers ?: [], connectors: info.connectors ?: {}, error: inspected.error, hint: inspected.hint };
+		return {
+			available: inspected.ok,
+			gateways: variables.map.gatewaysPanel( info.gateways ?: [] ),
+			mcp: agent.mcpServers ?: [],
+			connectors: info.connectors ?: {},
+			error: inspected.error,
+			hint: inspected.hint
+		};
 	}
 
 	/**
@@ -426,7 +731,13 @@ class extends="bxos.core.BaseModel" {
 			return unavailable( settings );
 		var diff = diffAgainstDefaults();
 		var saved = backups();
-		return { available: true, file: toString( settings.data.file ?: "" ), layers: settings.data.layers ?: [], changes: diff.available ? diff.changes : [], backups: saved.available ? saved.backups : [] };
+		return {
+			available: true,
+			file: toString( settings.data.file ?: "" ),
+			layers: settings.data.layers ?: [],
+			changes: diff.available ? diff.changes : [],
+			backups: saved.available ? saved.backups : []
+		};
 	}
 
 	/**
@@ -488,7 +799,11 @@ class extends="bxos.core.BaseModel" {
 		var hint = arguments.result.hint;
 		if ( !len( hint ) && ( arguments.result.exitCode == 1 || arguments.result.exitCode == 127 ) )
 			hint = "Needs a newer bx-agents: bxos ai agents update";
-		return { available: false, error: arguments.result.error, hint: hint };
+		return {
+			available: false,
+			error: arguments.result.error,
+			hint: hint
+		};
 	}
 
 	/**
@@ -510,7 +825,15 @@ class extends="bxos.core.BaseModel" {
 	private struct function lookValues() {
 		var config = ownBoxy().config();
 		var look = new bxos.models.boxy.BoxyLook();
-		return { name: config.name, color: config.color, outfit: config.outfit, holidays: config.holidays, birthday: config.birthday, outfits: look.outfits(), holidayChoices: look.holidays() };
+		return {
+			name: config.name,
+			color: config.color,
+			outfit: config.outfit,
+			holidays: config.holidays,
+			birthday: config.birthday,
+			outfits: look.outfits(),
+			holidayChoices: look.holidays()
+		};
 	}
 
 	/**
@@ -520,7 +843,18 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private struct function voiceValues() {
 		var voice = ownBoxy().config().voice;
-		return { enabled: voice.enabled, engine: voice.engine, url: voice.url, model: voice.model, voice: voice.voice, key: voice.key, format: voice.format, lang: voice.lang, accent: voice.accent, speed: voice.speed };
+		return {
+			enabled: voice.enabled,
+			engine: voice.engine,
+			url: voice.url,
+			model: voice.model,
+			voice: voice.voice,
+			key: voice.key,
+			format: voice.format,
+			lang: voice.lang,
+			accent: voice.accent,
+			speed: voice.speed
+		};
 	}
 
 	/**
@@ -532,13 +866,46 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { ok, key, backup, error, hint }; backup is always "" here (BxOS's own file is written by the config service, which keeps its own backup).
 	 */
-	private struct function writeOwn( required string area, required string key, required any value ) {
-		var allowed = arguments.area == "look" ? [ "name", "color", "outfit", "holidays", "birthday" ] : [ "url", "model", "voice", "key", "format", "lang", "accent", "speed" ];
+	private struct function writeOwn(
+		required string area,
+		required string key,
+		required any value
+	) {
+		var allowed = arguments.area == "look"
+			? [
+				"name",
+				"color",
+				"outfit",
+				"holidays",
+				"birthday"
+			]
+			: [
+				"url",
+				"model",
+				"voice",
+				"key",
+				"format",
+				"lang",
+				"accent",
+				"speed"
+			];
 		if ( !arrayFind( allowed, arguments.key ) )
-			return { ok: false, key: arguments.key, backup: "", error: arguments.key & " is not a " & arguments.area & " setting (" & allowed.toList( ", " ) & ")", hint: "" };
+			return {
+				ok: false,
+				key: arguments.key,
+				backup: "",
+				error: arguments.key & " is not a " & arguments.area & " setting (" & allowed.toList( ", " ) & ")",
+				hint: ""
+			};
 		var text = variables.map.valueText( arguments.value );
 		if ( variables.map.looksLikeSecret( text ) )
-			return { ok: false, key: arguments.key, backup: "", error: "store the key with bxos secrets set NAME and give only the name here", hint: "" };
+			return {
+				ok: false,
+				key: arguments.key,
+				backup: "",
+				error: "store the key with bxos secrets set NAME and give only the name here",
+				hint: ""
+			};
 		var given = {};
 		var outcome = {};
 		if ( arguments.area == "look" ) {
@@ -550,11 +917,42 @@ class extends="bxos.core.BaseModel" {
 			outcome = ownBoxy().changeLook( given );
 		} else {
 			var current = ownBoxy().config().voice;
-			var local = arrayFind( [ "lang", "accent", "speed", "voice" ], arguments.key ) && current.engine == "bx-audio";
-			if ( arrayFind( [ "lang", "accent", "speed" ], arguments.key ) && current.engine != "bx-audio" )
-				return { ok: false, key: arguments.key, backup: "", error: "speech is not local: bxos boxy voice local --yes turns local speech on first", hint: "" };
+			var local = arrayFind(
+					[
+						"lang",
+						"accent",
+						"speed",
+						"voice"
+					],
+					arguments.key
+				) &&
+				current.engine == "bx-audio";
+			if (
+				arrayFind(
+						[
+							"lang",
+							"accent",
+							"speed"
+						],
+						arguments.key
+					) &&
+					current.engine != "bx-audio"
+			)
+				return {
+					ok: false,
+					key: arguments.key,
+					backup: "",
+					error: "speech is not local: bxos boxy voice local --yes turns local speech on first",
+					hint: ""
+				};
 			if ( current.engine == "bx-audio" && !local )
-				return { ok: false, key: arguments.key, backup: "", error: "speech is local: a server setting would switch it off. Switch on purpose with bxos boxy voice set", hint: "" };
+				return {
+					ok: false,
+					key: arguments.key,
+					backup: "",
+					error: "speech is local: a server setting would switch it off. Switch on purpose with bxos boxy voice set",
+					hint: ""
+				};
 			given[ arguments.key ] = text;
 			if ( local ) {
 				// the local handler keeps the engine; a voice name belongs to the language being set
@@ -566,7 +964,19 @@ class extends="bxos.core.BaseModel" {
 				outcome = ownBoxy().voice( [ "set" ], given );
 		}
 		if ( outcome.call == "fail" )
-			return { ok: false, key: arguments.key, backup: "", error: outcome.message, hint: "" };
-		return { ok: true, key: arguments.key, backup: "", error: "", hint: "" };
+			return {
+				ok: false,
+				key: arguments.key,
+				backup: "",
+				error: outcome.message,
+				hint: ""
+			};
+		return {
+			ok: true,
+			key: arguments.key,
+			backup: "",
+			error: "",
+			hint: ""
+		};
 	}
 }

@@ -64,7 +64,27 @@ class extends="bxos.core.BaseModel" {
 	 * @return The unit file text.
 	 */
 	function unitText() {
-		return new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=Automatically update system timezone based on location", "Requires=geoclue.service", "After=geoclue.service" ] }, { name: "Service", lines: [ "ExecStart=/usr/bin/automatic-timezoned" ] }, { name: "Install", lines: [ "WantedBy=multi-user.target" ] } ], "Written by `bxos time auto on`. Remove with `bxos time auto off`." );
+		return new bxos.util.SystemdUnit().render(
+			[
+				{
+					name: "Unit",
+					lines: [
+						"Description=Automatically update system timezone based on location",
+						"Requires=geoclue.service",
+						"After=geoclue.service"
+					]
+				},
+				{
+					name: "Service",
+					lines: [ "ExecStart=/usr/bin/automatic-timezoned" ]
+				},
+				{
+					name: "Install",
+					lines: [ "WantedBy=multi-user.target" ]
+				}
+			],
+			"Written by `bxos time auto on`. Remove with `bxos time auto off`."
+		);
 	}
 
 	/**
@@ -73,7 +93,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The file text.
 	 */
 	function geoclueText() {
-		return "; Written by `bxos time auto on`. Remove with `bxos time auto off`." & char( 10 ) & "[agent]" & char( 10 ) & "whitelist=" & char( 10 ) & char( 10 ) & "[automatic-timezoned]" & char( 10 ) & "allowed=true" & char( 10 ) & "system=true" & char( 10 ) & "users=" & char( 10 );
+		return "; Written by `bxos time auto on`. Remove with `bxos time auto off`." & char(
+			10
+		) & "[agent]" & char( 10 ) & "whitelist=" & char( 10 ) & char( 10 ) & "[automatic-timezoned]" & char(
+			10
+		) & "allowed=true" & char( 10 ) & "system=true" & char( 10 ) & "users=" & char( 10 );
 	}
 
 	/**
@@ -82,7 +106,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { timezone, ntp, synchronized, rtc_local, time }; the flags are false and the texts "" when timedatectl fails.
 	 */
 	function facts() {
-		var f = { timezone: "", ntp: false, synchronized: false, rtc_local: false, time: "" };
+		var f = {
+			timezone: "",
+			ntp: false,
+			synchronized: false,
+			rtc_local: false,
+			time: ""
+		};
 		var r = variables.proc.exec( [ "timedatectl", "show" ], 10 );
 		if ( r.exitCode == 0 ) {
 			for ( var kv in new bxos.util.Props().pairs( r.output ) ) {
@@ -131,11 +161,30 @@ class extends="bxos.core.BaseModel" {
 	function statusCommand() {
 		var f = facts();
 		var auto = autoActive();
-		var data = { timezone: f.timezone, ntp: f.ntp, synchronized: f.synchronized, rtc_local: f.rtc_local, automatic_zone: auto };
-		var lines = [ "zone: " & ( len( f.timezone ) ? f.timezone : "unknown" ), "network time: " & ( f.ntp ? "on" : "off" ) & ( f.synchronized ? ", synchronized" : "" ), "automatic zone: " & ( auto ? "on (follows your location)" : "off (bxos time auto on, or bxos time sync after you travel)" ) ];
+		var data = {
+			timezone: f.timezone,
+			ntp: f.ntp,
+			synchronized: f.synchronized,
+			rtc_local: f.rtc_local,
+			automatic_zone: auto
+		};
+		var lines = [
+			"zone: " & ( len( f.timezone ) ? f.timezone : "unknown" ),
+			"network time: " & ( f.ntp ? "on" : "off" ) & ( f.synchronized ? ", synchronized" : "" ),
+			"automatic zone: " & (
+				auto ? "on (follows your location)" : "off (bxos time auto on, or bxos time sync after you travel)"
+			)
+		];
 		if ( f.rtc_local )
-			lines.append( "note: the hardware clock is in local time (usual with Windows dual boot)" );
-		return variables.out.say( "ok", data, false, lines );
+			lines.append(
+				"note: the hardware clock is in local time (usual with Windows dual boot)"
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -149,8 +198,21 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function runPlan( title, cmds, yes, dry, data = {} ) {
-		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data );
+	function runPlan(
+		title,
+		cmds,
+		yes,
+		dry,
+		data = {}
+	) {
+		return new bxos.util.Mutation( variables.out, variables.proc ).run(
+			arguments.title,
+			arguments.cmds,
+			arguments.yes,
+			arguments.dry,
+			false,
+			arguments.data
+		);
 	}
 
 	/**
@@ -163,27 +225,65 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function zoneCommand( args, yes, dry ) {
+	function zoneCommand(
+		args,
+		yes,
+		dry
+	) {
 		if ( !arguments.args.len() )
-			return variables.out.say( "ok", { timezone: facts().timezone }, false, [ facts().timezone ] );
+			return variables.out.say(
+				"ok",
+				{ timezone: facts().timezone },
+				false,
+				[ facts().timezone ]
+			);
 		if ( arguments.args[ 1 ] == "--list" || arguments.args[ 1 ] == "list" ) {
 			var z = zones();
-			return variables.out.say( "ok", { zones: z }, false, z );
+			return variables.out.say(
+				"ok",
+				{ zones: z },
+				false,
+				z
+			);
 		}
 		var want = arguments.args.toList( " " );
 		var all = zones();
 		// a place typed in your language: "Madrid", "Ciudad de Mexico"
 		if ( ( arguments.args.len() > 1 || ( all.len() && !arrayFind( all, want ) ) ) && !zoneKnown( want ) ) {
-			var hit = new bxos.models.apps.Places( variables.inst.proc().runner() ).search( want, 1 );
+			var hit = new bxos.models.apps.Places(
+				variables
+					.inst
+					.proc()
+					.runner()
+			).search( want, 1 );
 			if ( !hit.ok )
-				return variables.out.fail( "precondition", hit.error & " (or an IANA zone: bxos time zone --list)" );
+				return variables.out.fail(
+					"precondition",
+					hit.error & " (or an IANA zone: bxos time zone --list)"
+				);
 			want = hit.places[ 1 ].timezone;
 		}
 		if ( all.len() && !arrayFind( all, want ) )
-			return variables.out.fail( "precondition", want & " is not a time zone (bxos time zone --list)" );
+			return variables.out.fail(
+				"precondition",
+				want & " is not a time zone (bxos time zone --list)"
+			);
 		if ( !all.len() && !reFind( "^[A-Za-z0-9_+/-]+$", want ) )
 			return variables.out.fail( "precondition", want & " is not a time zone" );
-		return runPlan( "set the time zone to " & want, [ [ "sudo", "timedatectl", "set-timezone", want ] ], arguments.yes, arguments.dry, { timezone: want } );
+		return runPlan(
+			"set the time zone to " & want,
+			[
+				[
+					"sudo",
+					"timedatectl",
+					"set-timezone",
+					want
+				]
+			],
+			arguments.yes,
+			arguments.dry,
+			{ timezone: want }
+		);
 	}
 
 	/**
@@ -199,22 +299,44 @@ class extends="bxos.core.BaseModel" {
 		var before = facts().timezone;
 		var d = { was: before };
 		if ( !variables.proc.has( "tzupdate" ) ) {
-			var built = variables.inst.steps( [ { id: "tzupdate", source: "aur", targets: [ "tzupdate" ] } ], variables.inst.isRoot() );
+			var built = variables.inst.steps(
+				[
+					{
+						id: "tzupdate",
+						source: "aur",
+						targets: [ "tzupdate" ]
+					}
+				],
+				variables.inst.isRoot()
+			);
 			d.install = built.steps;
 			if ( !arguments.yes || arguments.dry )
-				return variables.out.plan( "install tzupdate (AUR), then set the time zone from your IP address", d, false, arguments.dry );
+				return variables.out.plan(
+					"install tzupdate (AUR), then set the time zone from your IP address",
+					d,
+					false,
+					arguments.dry
+				);
 			var res = variables.inst.run( built.steps );
 			if ( variables.inst.exitCode( res ) != 0 )
 				return variables.out.say(
 					variables.inst.exitCode( res ),
 					{ failed: res.failed },
 					false,
-					res.failed.map( function( f ) {
-						return "Failed: " & f.id & ": " & f.error;
-					} )
+					res.failed.map(
+						function( f ) {
+							return "Failed: " & f.id & ": " & f.error;
+						}
+					)
 				);
 		}
-		var result = runPlan( "set the time zone from your IP address (tzupdate)", [ [ "sudo", "tzupdate" ] ], arguments.yes, arguments.dry, d );
+		var result = runPlan(
+			"set the time zone from your IP address (tzupdate)",
+			[ [ "sudo", "tzupdate" ] ],
+			arguments.yes,
+			arguments.dry,
+			d
+		);
 		if ( result.call == "say" && result.code == "ok" && arguments.yes && !arguments.dry )
 			result.lines.append( "zone: " & before & " -> " & facts().timezone );
 		return result;
@@ -230,53 +352,131 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function autoCommand( args, yes, dry ) {
+	function autoCommand(
+		args,
+		yes,
+		dry
+	) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v == "status" )
-			return variables.out.say( "ok", { automatic_zone: autoActive() }, false, [ "automatic zone: " & ( autoActive() ? "on" : "off" ) ] );
+			return variables.out.say(
+				"ok",
+				{ automatic_zone: autoActive() },
+				false,
+				[ "automatic zone: " & ( autoActive() ? "on" : "off" ) ]
+			);
 		if ( v != "on" && v != "off" )
-			return variables.out.fail( "usage", "Usage: bxos time auto ... (bxos help time lists every form)" );
+			return variables.out.fail(
+				"usage",
+				"Usage: bxos time auto ... (bxos help time lists every form)"
+			);
 		var tmpU = new bxos.util.SystemFile().tempPath( "tz-unit" );
 		var tmpG = new bxos.util.SystemFile().tempPath( "tz-geoclue" );
-		var d = { unit: unitFile(), geoclue: geoclueFile() };
+		var d = {
+			unit: unitFile(),
+			geoclue: geoclueFile()
+		};
 		var privacy = "Privacy: GeoClue looks up your location online (the Wi-Fi networks around you or your IP address) through a location web service, each time you move.";
 		if ( v == "off" ) {
-			return runPlan( "turn the automatic time zone off", [ variables.systemd.disableArgv( "automatic-timezoned.service", false, true ), [ "sudo", "rm", "-f", unitFile(), geoclueFile() ], variables.systemd.reloadArgv( false, true ) ], arguments.yes, arguments.dry, d );
+			return runPlan(
+				"turn the automatic time zone off",
+				[
+					variables.systemd.disableArgv(
+						"automatic-timezoned.service",
+						false,
+						true
+					),
+					[
+						"sudo",
+						"rm",
+						"-f",
+						unitFile(),
+						geoclueFile()
+					],
+					variables.systemd.reloadArgv( false, true )
+				],
+				arguments.yes,
+				arguments.dry,
+				d
+			);
 		}
-		var apps = [ { id: "geoclue", source: "pacman", targets: [ "geoclue" ] } ];
+		var apps = [
+			{
+				id: "geoclue",
+				source: "pacman",
+				targets: [ "geoclue" ]
+			}
+		];
 		if ( !variables.proc.has( "automatic-timezoned" ) )
-			apps.append( { id: "automatic-timezoned", source: "aur", targets: [ "automatic-timezoned" ] } );
+			apps.append(
+				{
+					id: "automatic-timezoned",
+					source: "aur",
+					targets: [ "automatic-timezoned" ]
+				}
+			);
 		var built = variables.inst.steps( apps, variables.inst.isRoot() );
 		d.install = built.steps;
-		var after = [ new bxos.util.SystemFile().installArgv( tmpU, unitFile() ), new bxos.util.SystemFile().installArgv( tmpG, geoclueFile() ), variables.systemd.reloadArgv( false, true ), variables.systemd.enableArgv( "automatic-timezoned.service", false, true ) ];
+		var after = [
+			new bxos.util.SystemFile().installArgv( tmpU, unitFile() ),
+			new bxos.util.SystemFile().installArgv( tmpG, geoclueFile() ),
+			variables.systemd.reloadArgv( false, true ),
+			variables.systemd.enableArgv(
+				"automatic-timezoned.service",
+				false,
+				true
+			)
+		];
 		if ( !arguments.yes || arguments.dry ) {
-			var lines = [ new bxos.util.Mutation().banner( arguments.dry ) & "follow your location with the time zone", privacy ];
+			var lines = [
+				new bxos.util.Mutation().banner( arguments.dry ) & "follow your location with the time zone",
+				privacy
+			];
 			for ( var st in built.steps )
 				for ( var c in st.commands )
 					lines.append( "  " & st.kind & ": " & c.toList( " " ) );
 			for ( var a in after )
 				lines.append( "  " & a.toList( " " ) );
-			lines.append( new bxos.util.Mutation().footer( arguments.dry ) );
+			lines.append(
+				new bxos.util.Mutation().footer( arguments.dry )
+			);
 			d.commands = after.map( function( c ) {
 				return c.toList( " " );
 			} );
-			return variables.out.say( arguments.dry ? "ok" : "plan", d, false, lines, arguments.dry );
+			return variables.out.say(
+				arguments.dry ? "ok" : "plan",
+				d,
+				false,
+				lines,
+				arguments.dry
+			);
 		}
 		if ( variables.inst.isRoot() )
-			return variables.out.fail( "precondition", "run as a regular user: AUR packages are never built as root" );
+			return variables.out.fail(
+				"precondition",
+				"run as a regular user: AUR packages are never built as root"
+			);
 		var res = variables.inst.run( built.steps );
 		if ( variables.inst.exitCode( res ) != 0 )
 			return variables.out.say(
 				variables.inst.exitCode( res ),
 				{ failed: res.failed },
 				false,
-				res.failed.map( function( f ) {
-					return "Failed: " & f.id & ": " & f.error;
-				} )
+				res.failed.map(
+					function( f ) {
+						return "Failed: " & f.id & ": " & f.error;
+					}
+				)
 			);
 		fileWrite( tmpU, unitText() );
 		fileWrite( tmpG, geoclueText() );
-		var result = runPlan( "follow your location with the time zone", after, true, false, d );
+		var result = runPlan(
+			"follow your location with the time zone",
+			after,
+			true,
+			false,
+			d
+		);
 		try {
 			fileDelete( tmpU );
 			fileDelete( tmpG );
@@ -285,7 +485,9 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( result.call == "say" && result.code == "ok" ) {
 			result.lines.append( privacy );
-			result.lines.append( "If the zone does not change, read: journalctl -u automatic-timezoned" );
+			result.lines.append(
+				"If the zone does not change, read: journalctl -u automatic-timezoned"
+			);
 		}
 		return result;
 	}
@@ -299,11 +501,31 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function ntpCommand( args, yes, dry ) {
+	function ntpCommand(
+		args,
+		yes,
+		dry
+	) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v != "on" && v != "off" )
-			return variables.out.fail( "usage", "Usage: bxos time ntp ... (bxos help time lists every form)" );
-		return runPlan( "turn network time " & v, [ [ "sudo", "timedatectl", "set-ntp", v == "on" ? "true" : "false" ] ], arguments.yes, arguments.dry, { ntp: v == "on" } );
+			return variables.out.fail(
+				"usage",
+				"Usage: bxos time ntp ... (bxos help time lists every form)"
+			);
+		return runPlan(
+			"turn network time " & v,
+			[
+				[
+					"sudo",
+					"timedatectl",
+					"set-ntp",
+					v == "on" ? "true" : "false"
+				]
+			],
+			arguments.yes,
+			arguments.dry,
+			{ ntp: v == "on" }
+		);
 	}
 
 	// ---- world clock ----
@@ -322,7 +544,15 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { enabled, zones } with four zones.
 	 */
 	function worldDefaults() {
-		return { enabled: true, zones: [ "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Madrid" ] };
+		return {
+			enabled: true,
+			zones: [
+				"America/Los_Angeles",
+				"America/New_York",
+				"Europe/London",
+				"Europe/Madrid"
+			]
+		};
 	}
 
 	/**
@@ -353,12 +583,25 @@ class extends="bxos.core.BaseModel" {
 	 * @return Nothing.
 	 */
 	function worldWrite( w ) {
-		directoryCreate( getDirectoryFromPath( worldFile() ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( worldFile() ),
+			true,
+			true
+		);
 		var keep = {};
 		for ( var z in arguments.w.zones )
 			if ( structKeyExists( arguments.w.places, z ) )
 				keep[ z ] = arguments.w.places[ z ];
-		fileWrite( worldFile(), jsonSerialize( { enabled: arguments.w.enabled, zones: arguments.w.zones, places: keep } ) & char( 10 ) );
+		fileWrite(
+			worldFile(),
+			jsonSerialize(
+				{
+					enabled: arguments.w.enabled,
+					zones: arguments.w.zones,
+					places: keep
+				}
+			) & char( 10 )
+		);
 	}
 
 	/**
@@ -371,7 +614,9 @@ class extends="bxos.core.BaseModel" {
 	function zoneKnown( z ) {
 		if ( !len( arguments.z ) || find( "..", arguments.z ) )
 			return false;
-		return fileExists( variables.environ.get( "BXOS_ZONEINFO", "/usr/share/zoneinfo" ) & "/" & arguments.z );
+		return fileExists(
+			variables.environ.get( "BXOS_ZONEINFO", "/usr/share/zoneinfo" ) & "/" & arguments.z
+		);
 	}
 
 	/**
@@ -382,7 +627,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return The city, with spaces in place of underscores.
 	 */
 	function zoneCity( z ) {
-		return replace( listLast( arguments.z, "/" ), "_", " ", "all" );
+		return replace(
+			listLast( arguments.z, "/" ),
+			"_",
+			" ",
+			"all"
+		);
 	}
 
 	/**
@@ -393,16 +643,56 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct from zone to { hm, date, ymd, abbrev, offsetMin, minutes }; a zone that `date` cannot read is left out.
 	 */
 	function clockAt( zones ) {
-		var epoch = trim( variables.proc.exec( [ "date", "+%s" ], 5 ).output );
+		var epoch = trim(
+			variables.proc.exec( [ "date", "+%s" ], 5 ).output
+		);
 		var out = {};
 		for ( var z in arguments.zones ) {
-			var r = variables.proc.exec( [ "env", "TZ=" & z, "date", "-d", "@" & epoch, "+%H:%M|%a %b %-d|%Y-%m-%d|%Z|%z|%H|%M" ], 5 );
-			var f = listToArray( trim( r.output ), "|", true );
+			var r = variables.proc.exec(
+				[
+					"env",
+					"TZ=" & z,
+					"date",
+					"-d",
+					"@" & epoch,
+					"+%H:%M|%a %b %-d|%Y-%m-%d|%Z|%z|%H|%M"
+				],
+				5
+			);
+			var f = listToArray(
+				trim( r.output ),
+				"|",
+				true
+			);
 			if ( r.exitCode != 0 || f.len() < 7 )
 				continue;
 			var sign = left( f[ 5 ], 1 ) == "-" ? -1 : 1;
-			var offMin = sign * ( val( mid( f[ 5 ], 2, 2 ) ) * 60 + val( mid( f[ 5 ], 4, 2 ) ) );
-			out[ z ] = { hm: f[ 1 ], date: f[ 2 ], ymd: f[ 3 ], abbrev: f[ 4 ], offsetMin: offMin, minutes: val( f[ 6 ] ) * 60 + val( f[ 7 ] ) };
+			var offMin = sign *
+				(
+					val(
+								mid(
+									f[ 5 ],
+									2,
+									2
+								)
+							) *
+							60 +
+						val(
+							mid(
+								f[ 5 ],
+								4,
+								2
+							)
+						)
+				);
+			out[ z ] = {
+				hm: f[ 1 ],
+				date: f[ 2 ],
+				ymd: f[ 3 ],
+				abbrev: f[ 4 ],
+				offsetMin: offMin,
+				minutes: val( f[ 6 ] ) * 60 + val( f[ 7 ] )
+			};
 		}
 		return out;
 	}
@@ -438,14 +728,45 @@ class extends="bxos.core.BaseModel" {
 			if ( !arrayFind( all, z ) )
 				all.append( z );
 		var c = clockAt( all );
-		var h = structKeyExists( c, here ) ? c[ here ] : { hm: "", date: "", ymd: "", abbrev: "", offsetMin: 0, minutes: 0 };
-		var data = { enabled: w.enabled, here: { city: zoneCity( here ), tz: here, time: h.hm, date: h.date, abbrev: h.abbrev }, zones: [] };
+		var h = structKeyExists( c, here )
+			? c[ here ]
+			: {
+				hm: "",
+				date: "",
+				ymd: "",
+				abbrev: "",
+				offsetMin: 0,
+				minutes: 0
+			};
+		var data = {
+			enabled: w.enabled,
+			here: {
+				city: zoneCity( here ),
+				tz: here,
+				time: h.hm,
+				date: h.date,
+				abbrev: h.abbrev
+			},
+			zones: []
+		};
 		for ( var z in w.zones ) {
 			if ( !structKeyExists( c, z ) )
 				continue;
 			var x = c[ z ];
 			var rel = x.ymd == h.ymd ? "today" : ( x.ymd > h.ymd ? "tomorrow" : "yesterday" );
-			data.zones.append( { label: structKeyExists( w.places, z ) ? w.places[ z ].name : zoneCity( z ), tz: z, time: x.hm, date: x.date, relative_day: rel, abbrev: x.abbrev, offset: offsetText( x.offsetMin - h.offsetMin ), day_fraction: round( x.minutes / 1440 * 1000 ) / 1000, is_day: x.minutes >= 420 && x.minutes < 1140 } );
+			data.zones.append(
+				{
+					label: structKeyExists( w.places, z ) ? w.places[ z ].name : zoneCity( z ),
+					tz: z,
+					time: x.hm,
+					date: x.date,
+					relative_day: rel,
+					abbrev: x.abbrev,
+					offset: offsetText( x.offsetMin - h.offsetMin ),
+					day_fraction: round( x.minutes / 1440 * 1000 ) / 1000,
+					is_day: x.minutes >= 420 && x.minutes < 1140
+				}
+			);
 		}
 		return data;
 	}
@@ -461,20 +782,47 @@ class extends="bxos.core.BaseModel" {
 		var t = arguments.text;
 		var cut = 0;
 		for ( var i = 2; i <= len( t ); i++ )
-			if ( find( mid( t, i, 1 ), "+-" ) ) {
+			if (
+				find(
+					mid(
+						t,
+						i,
+						1
+					),
+					"+-"
+				)
+			) {
 				cut = i;
 				break;
 			}
 		if ( !cut )
 			return [ 0, 0 ];
 		var la = left( t, cut - 1 );
-		var lo = mid( t, cut, len( t ) );
+		var lo = mid(
+			t,
+			cut,
+			len( t )
+		);
 		var conv = function( v, degDigits ) {
 			var sign = left( v, 1 ) == "-" ? -1 : 1;
-			var d = mid( v, 2, degDigits );
-			var rest = mid( v, 2 + degDigits, len( v ) );
+			var d = mid(
+				v,
+				2,
+				degDigits
+			);
+			var rest = mid(
+				v,
+				2 + degDigits,
+				len( v )
+			);
 			var m = len( rest ) >= 2 ? left( rest, 2 ) : "0";
-			var sec = len( rest ) >= 4 ? mid( rest, 3, 2 ) : "0";
+			var sec = len( rest ) >= 4
+				? mid(
+					rest,
+					3,
+					2
+				)
+				: "0";
 			return sign * ( val( d ) + val( m ) / 60 + val( sec ) / 3600 );
 		};
 		return [ conv( la, 2 ), conv( lo, 3 ) ];
@@ -491,22 +839,40 @@ class extends="bxos.core.BaseModel" {
 		// one word "@LAT,LON" (the @ keeps a minus sign from looking like an option: @-33.9,151.2)
 		var word = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( left( word, 1 ) == "@" )
-			word = mid( word, 2, len( word ) );
+			word = mid(
+				word,
+				2,
+				len( word )
+			);
 		var pair = arguments.args.len() == 1 ? listToArray( word, "," ) : arguments.args;
 		if ( pair.len() != 2 || !isNumeric( trim( pair[ 1 ] ) ) || !isNumeric( trim( pair[ 2 ] ) ) )
-			return variables.out.fail( "usage", "Usage: bxos time ... (bxos help time lists every form)" );
+			return variables.out.fail(
+				"usage",
+				"Usage: bxos time ... (bxos help time lists every form)"
+			);
 		var lat = val( trim( pair[ 1 ] ) );
 		var lon = val( trim( pair[ 2 ] ) );
 		var tab = variables.environ.get( "BXOS_ZONEINFO", "/usr/share/zoneinfo" ) & "/zone1970.tab";
 		if ( !fileExists( tab ) )
-			return variables.out.fail( "precondition", "the system has no zone1970.tab (the tzdata package)" );
+			return variables.out.fail(
+				"precondition",
+				"the system has no zone1970.tab (the tzdata package)"
+			);
 		var best = "";
 		var bestKm = 1000000;
 		var bestNote = "";
-		for ( var line in listToArray( fileRead( tab ), char( 10 ), true ) ) {
+		for ( var line in listToArray(
+			fileRead( tab ),
+			char( 10 ),
+			true
+		) ) {
 			if ( !len( line ) || left( line, 1 ) == char( 35 ) )
 				continue;
-			var f = listToArray( line, char( 9 ), true );
+			var f = listToArray(
+				line,
+				char( 9 ),
+				true
+			);
 			if ( f.len() < 3 )
 				continue;
 			var c = tabCoords( f[ 2 ] );
@@ -524,8 +890,27 @@ class extends="bxos.core.BaseModel" {
 		if ( !len( best ) )
 			return variables.out.fail( "precondition", "no zone found" );
 		var c2 = clockAt( [ best ] );
-		var clk = structKeyExists( c2, best ) ? c2[ best ] : { hm: "", date: "", abbrev: "" };
-		return variables.out.say( "ok", { zone: best, city: zoneCity( best ), note: bestNote, distance_km: round( bestKm ), time: clk.hm, date: clk.date, abbrev: clk.abbrev }, false, [ zoneCity( best ) & " (" & best & ")  " & clk.hm & "  " & round( bestKm ) & " km away" ] );
+		var clk = structKeyExists( c2, best )
+			? c2[ best ]
+			: {
+				hm: "",
+				date: "",
+				abbrev: ""
+			};
+		return variables.out.say(
+			"ok",
+			{
+				zone: best,
+				city: zoneCity( best ),
+				note: bestNote,
+				distance_km: round( bestKm ),
+				time: clk.hm,
+				date: clk.date,
+				abbrev: clk.abbrev
+			},
+			false,
+			[ zoneCity( best ) & " (" & best & ")  " & clk.hm & "  " & round( bestKm ) & " km away" ]
+		);
 	}
 
 	/**
@@ -536,10 +921,18 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
 	function inCommand( args ) {
-		var wx = new bxos.models.weather.Weather( variables.inst.proc().runner() );
+		var wx = new bxos.models.weather.Weather(
+			variables
+				.inst
+				.proc()
+				.runner()
+		);
 		var text = wx.placeText( arguments.args );
 		if ( !len( text ) )
-			return variables.out.fail( "usage", "Usage: bxos time ... (bxos help time lists every form)" );
+			return variables.out.fail(
+				"usage",
+				"Usage: bxos time ... (bxos help time lists every form)"
+			);
 		var p = wx.resolve( text );
 		if ( !p.ok )
 			return variables.out.fail( "precondition", p.error );
@@ -548,16 +941,42 @@ class extends="bxos.core.BaseModel" {
 			here = variables.environ.get( "TZ", "UTC" );
 		var c = clockAt( [ here, p.place.timezone ] );
 		if ( !structKeyExists( c, p.place.timezone ) || !structKeyExists( c, here ) )
-			return variables.out.fail( "failed", "could not read the time in " & p.place.timezone );
+			return variables.out.fail(
+				"failed",
+				"could not read the time in " & p.place.timezone
+			);
 		var x = c[ p.place.timezone ];
 		var h = c[ here ];
 		var rel = x.ymd == h.ymd ? "today" : ( x.ymd > h.ymd ? "tomorrow" : "yesterday" );
 		var w = wx.forPlace( p.place );
-		var data = { place: p.place, time: x.hm, date: x.date, relative_day: rel, abbrev: x.abbrev, offset: offsetText( x.offsetMin - h.offsetMin ), weather: w.ok ? w.weather : {} };
-		var lines = [ "It's " & x.hm & " in " & p.place.name & ", " & p.place.country & "  " & x.date & ( rel != "today" ? " · " & rel : "" ) & "  " & x.abbrev & " " & data.offset ];
+		var data = {
+			place: p.place,
+			time: x.hm,
+			date: x.date,
+			relative_day: rel,
+			abbrev: x.abbrev,
+			offset: offsetText( x.offsetMin - h.offsetMin ),
+			weather: w.ok ? w.weather : {}
+		};
+		var lines = [
+			"It's " & x.hm & " in " & p.place.name & ", " & p.place.country & "  " & x.date & (
+				rel != "today" ? " · " & rel : ""
+			) & "  " & x.abbrev & " " & data.offset
+		];
 		if ( w.ok )
-			lines.append( wx.line( p.place, w.weather, w.stale ) );
-		return variables.out.say( "ok", data, false, lines );
+			lines.append(
+				wx.line(
+					p.place,
+					w.weather,
+					w.stale
+				)
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -570,20 +989,40 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function worldCommand( args, yes, dry ) {
+	function worldCommand(
+		args,
+		yes,
+		dry
+	) {
 		var verb = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( verb == "" || verb == "status" ) {
 			var d = worldData();
-			var lines = [ "It's " & d.here.time & " here in " & d.here.city & ( d.enabled ? "" : " (world clock off: bxos time world on)" ) ];
+			var lines = [
+				"It's " & d.here.time & " here in " & d.here.city & (
+					d.enabled ? "" : " (world clock off: bxos time world on)"
+				)
+			];
 			for ( var z in d.zones )
-				lines.append( "  " & left( z.label & repeatString( " ", 18 ), 18 ) & z.time & "  " & z.date & ( z.relative_day != "today" ? " · " & z.relative_day : "" ) & "  " & z.abbrev & " " & z.offset );
-			return variables.out.say( "ok", d, false, lines );
+				lines.append(
+					"  " & left( z.label & repeatString( " ", 18 ), 18 ) & z.time & "  " & z.date & (
+						z.relative_day != "today" ? " · " & z.relative_day : ""
+					) & "  " & z.abbrev & " " & z.offset
+				);
+			return variables.out.say(
+				"ok",
+				d,
+				false,
+				lines
+			);
 		}
 		var w = worldRead();
 		var want = [];
 		if ( verb == "set" || verb == "add" || verb == "remove" ) {
 			if ( arguments.args.len() < 2 )
-				return variables.out.fail( "usage", "Usage: bxos time world ... (bxos help time lists every form)" );
+				return variables.out.fail(
+					"usage",
+					"Usage: bxos time world ... (bxos help time lists every form)"
+				);
 			var given = [];
 			// the words after the verb are one list separated by commas: `add Ciudad de Mexico`, `set Europe/Madrid,Tokyo`
 			// (zones given as separate words, `add Europe/Madrid Asia/Tokyo`, stay separate)
@@ -616,9 +1055,19 @@ class extends="bxos.core.BaseModel" {
 						continue;
 					}
 				}
-				var hit = new bxos.models.apps.Places( variables.inst.proc().runner() ).search( g, 1 );
+				var hit = new bxos.models.apps.Places(
+					variables
+						.inst
+						.proc()
+						.runner()
+				).search( g, 1 );
 				if ( !hit.ok || !zoneKnown( hit.places[ 1 ].timezone ) )
-					return variables.out.fail( "precondition", "Unknown place or time zone: " & g & ( hit.ok ? "" : " (" & hit.error & ")" ) & " (an IANA name such as Europe/Madrid, or a city: bxos time world add Tokyo)" );
+					return variables.out.fail(
+						"precondition",
+						"Unknown place or time zone: " & g & (
+							hit.ok ? "" : " (" & hit.error & ")"
+						) & " (an IANA name such as Europe/Madrid, or a city: bxos time world add Tokyo)"
+					);
 				resolved.append( hit.places[ 1 ].timezone );
 				if ( verb != "remove" )
 					w.places[ hit.places[ 1 ].timezone ] = hit.places[ 1 ];
@@ -640,13 +1089,32 @@ class extends="bxos.core.BaseModel" {
 		} else if ( verb == "on" || verb == "off" ) {
 			w.enabled = verb == "on";
 		} else
-			return variables.out.fail( "usage", "Usage: bxos time world ... (bxos help time lists every form)" );
-		var data = { enabled: w.enabled, zones: w.zones, file: worldFile() };
-		var summary = "world clock " & ( w.enabled ? "on: " & ( w.zones.len() ? w.zones.toList( ", " ) : "no zones" ) : "off" );
+			return variables.out.fail(
+				"usage",
+				"Usage: bxos time world ... (bxos help time lists every form)"
+			);
+		var data = {
+			enabled: w.enabled,
+			zones: w.zones,
+			file: worldFile()
+		};
+		var summary = "world clock " & (
+			w.enabled ? "on: " & ( w.zones.len() ? w.zones.toList( ", " ) : "no zones" ) : "off"
+		);
 		if ( arguments.dry || !arguments.yes )
-			return new bxos.util.Mutation( variables.out ).show( summary, data, false, arguments.dry );
+			return new bxos.util.Mutation( variables.out ).show(
+				summary,
+				data,
+				false,
+				arguments.dry
+			);
 		worldWrite( w );
-		return variables.out.say( "ok", data, false, [ summary ] );
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ summary ]
+		);
 	}
 
 	/**
@@ -658,7 +1126,16 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
-	function formatCommand( words, dry, yes ) {
-		return new bxos.models.bar.BarSettings( variables.cli ).timeCmd( arguments.words, arguments.dry, arguments.yes, false );
+	function formatCommand(
+		words,
+		dry,
+		yes
+	) {
+		return new bxos.models.bar.BarSettings( variables.cli ).timeCmd(
+			arguments.words,
+			arguments.dry,
+			arguments.yes,
+			false
+		);
 	}
 }

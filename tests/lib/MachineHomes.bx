@@ -13,19 +13,38 @@ class MachineHomes {
 	 *
 	 * @return The class.
 	 */
-	function init( testkit, binary, commands ) {
+	function init(
+		testkit,
+		binary,
+		commands
+	) {
 		variables.testkit = arguments.testkit;
 		variables.binary = arguments.binary;
-		variables.restic = trim( arguments.testkit.sh( "command -v restic" ).output );
+		variables.restic = trim(
+			arguments.testkit.sh( "command -v restic" ).output
+		);
 		if ( !len( variables.restic ) || !fileExists( variables.binary ) ) {
-			println( "SKIPPED, it needs restic and " & variables.binary );
+			println(
+				"SKIPPED, it needs restic and " & variables.binary
+			);
 			exit( len( getSystemSetting( "CI", "" ) ) ? 1 : 0 );
 		}
 		// restic writes a path without its double slashes, so the home folders must not have one
-		variables.work = replace( arguments.testkit.tmp(), "//", "/", "all" );
-		arguments.testkit.sh( "cp -r '#arguments.commands#' '#variables.work#/bin' && chmod +x '#variables.work#/bin'/*" );
+		variables.work = replace(
+			arguments.testkit.tmp(),
+			"//",
+			"/",
+			"all"
+		);
+		arguments.testkit.sh(
+			"cp -r '#arguments.commands#' '#variables.work#/bin' && chmod +x '#variables.work#/bin'/*"
+		);
 		arguments.testkit.text( logFile() );
-		directoryCreate( disk(), true, true );
+		directoryCreate(
+			disk(),
+			true,
+			true
+		);
 		// the notes of a save are kept in memory; each test has its own place, so two tests can run at the same time
 		variables.memory = arguments.testkit.tmp( "/dev/shm" );
 		variables.last = {};
@@ -86,16 +105,52 @@ class MachineHomes {
 	 *
 	 * @return { exitCode, output }, with the error output in it.
 	 */
-	function runAs( home, words, more = [] ) {
+	function runAs(
+		home,
+		words,
+		more = []
+	) {
 		var name = listLast( arguments.home, "/" );
 		var commands = variables.work & "/bin";
 		// folders that GitHub's computer names in its own settings belong to none of the users
-		var argv = [ "-c", "exec ""$@"" 2>&1", "sh", "env", "-u", "BOXLANG_HOME", "-u", "NVM_DIR", "-u", "SDKMAN_DIR", "-u", "JAVA_HOME", "HOME=" & arguments.home, "USER=" & name, "PATH=" & commands & ":" & getSystemSetting( "PATH" ), "LOG=" & logFile(), "BXOS_SELF=" & commands & "/bxos", "BXOS_DISTRO=arch", "PACKAGES=" & variables.work & "/packages-" & name, "DCONF=" & variables.work & "/dconf-" & name, "RESTIC_CACHE_DIR=" & variables.work & "/cache", "REAL_RESTIC=" & variables.restic, "XDG_RUNTIME_DIR=" & variables.memory, "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=" ];
+		var argv = [
+			"-c",
+			"exec ""$@"" 2>&1",
+			"sh",
+			"env",
+			"-u",
+			"BOXLANG_HOME",
+			"-u",
+			"NVM_DIR",
+			"-u",
+			"SDKMAN_DIR",
+			"-u",
+			"JAVA_HOME",
+			"HOME=" & arguments.home,
+			"USER=" & name,
+			"PATH=" & commands & ":" & getSystemSetting( "PATH" ),
+			"LOG=" & logFile(),
+			"BXOS_SELF=" & commands & "/bxos",
+			"BXOS_DISTRO=arch",
+			"PACKAGES=" & variables.work & "/packages-" & name,
+			"DCONF=" & variables.work & "/dconf-" & name,
+			"RESTIC_CACHE_DIR=" & variables.work & "/cache",
+			"REAL_RESTIC=" & variables.restic,
+			"XDG_RUNTIME_DIR=" & variables.memory,
+			"XDG_CONFIG_HOME=",
+			"XDG_STATE_HOME=",
+			"XDG_DATA_HOME="
+		];
 		for ( var one in arguments.more )
 			argv.append( one );
 		for ( var word in arguments.words )
 			argv.append( word );
-		variables.last = systemExecute( "sh", argv, 300, true );
+		variables.last = systemExecute(
+			"sh",
+			argv,
+			300,
+			true
+		);
 		return variables.last;
 	}
 
@@ -108,11 +163,29 @@ class MachineHomes {
 	 *
 	 * @return { exitCode, output }.
 	 */
-	function bxos( home, text, more = [] ) {
+	function bxos(
+		home,
+		text,
+		more = []
+	) {
 		var words = [ variables.binary ];
 		for ( var word in listToArray( arguments.text, " " ) )
-			words.append( replace( replace( word, "%P", variables.work & "/pass" ), "%D", disk() ) );
-		return runAs( arguments.home, words, arguments.more );
+			words.append(
+				replace(
+					replace(
+						word,
+						"%P",
+						variables.work & "/pass"
+					),
+					"%D",
+					disk()
+				)
+			);
+		return runAs(
+			arguments.home,
+			words,
+			arguments.more
+		);
 	}
 
 	/**
@@ -125,7 +198,9 @@ class MachineHomes {
 	 */
 	function facts( home, text ) {
 		try {
-			return jsonDeserialize( bxos( arguments.home, arguments.text & " --json" ).output ).data;
+			return jsonDeserialize(
+				bxos( arguments.home, arguments.text & " --json" ).output
+			).data;
 		} catch ( any e ) {
 			return {};
 		}
@@ -140,7 +215,17 @@ class MachineHomes {
 	 * @return The text.
 	 */
 	function saved( home, tag ) {
-		return runAs( arguments.home, [ variables.restic, "ls", "latest", "--tag", arguments.tag ], [ "RESTIC_REPOSITORY=" & disk() & "/bxos-backup", "RESTIC_PASSWORD=correct horse battery" ] ).output & char( 10 );
+		return runAs(
+			arguments.home,
+			[
+				variables.restic,
+				"ls",
+				"latest",
+				"--tag",
+				arguments.tag
+			],
+			[ "RESTIC_REPOSITORY=" & disk() & "/bxos-backup", "RESTIC_PASSWORD=correct horse battery" ]
+		).output & char( 10 );
 	}
 
 	/**
@@ -153,6 +238,11 @@ class MachineHomes {
 	 */
 	function checkAnswer( label, ok ) {
 		if ( !variables.testkit.check( arguments.label, arguments.ok ) )
-			println( "     exit " & ( variables.last.exitCode ?: "" ) & ": " & right( variables.last.output ?: "", 1500 ) );
+			println(
+				"     exit " & ( variables.last.exitCode ?: "" ) & ": " & right(
+					variables.last.output ?: "",
+					1500
+				)
+			);
 	}
 }

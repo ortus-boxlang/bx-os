@@ -53,7 +53,11 @@ class extends="bxos.core.BaseModel" {
 	function publicKey( key = "" ) {
 		var k = len( arguments.key ) ? arguments.key : defaultKey();
 		if ( left( k, 2 ) == "~/" )
-			k = variables.env.home() & mid( k, 2, len( k ) );
+			k = variables.env.home() & mid(
+				k,
+				2,
+				len( k )
+			);
 		return right( k, 4 ) == ".pub" ? k : k & ".pub";
 	}
 
@@ -66,7 +70,16 @@ class extends="bxos.core.BaseModel" {
 	 * @return The value, or "" when it is not set.
 	 */
 	function get( name ) {
-		var r = variables.proc.exec( [ "git", "config", "--global", "--get", arguments.name ], 10 );
+		var r = variables.proc.exec(
+			[
+				"git",
+				"config",
+				"--global",
+				"--get",
+				arguments.name
+			],
+			10
+		);
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
@@ -79,7 +92,43 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of argument arrays, one `git config --global` call each.
 	 */
 	function onArgvs( pub ) {
-		return [ [ "git", "config", "--global", "gpg.format", "ssh" ], [ "git", "config", "--global", "user.signingkey", arguments.pub ], [ "git", "config", "--global", "gpg.ssh.allowedSignersFile", signersFile() ], [ "git", "config", "--global", "commit.gpgsign", "true" ], [ "git", "config", "--global", "tag.gpgsign", "true" ] ];
+		return [
+			[
+				"git",
+				"config",
+				"--global",
+				"gpg.format",
+				"ssh"
+			],
+			[
+				"git",
+				"config",
+				"--global",
+				"user.signingkey",
+				arguments.pub
+			],
+			[
+				"git",
+				"config",
+				"--global",
+				"gpg.ssh.allowedSignersFile",
+				signersFile()
+			],
+			[
+				"git",
+				"config",
+				"--global",
+				"commit.gpgsign",
+				"true"
+			],
+			[
+				"git",
+				"config",
+				"--global",
+				"tag.gpgsign",
+				"true"
+			]
+		];
 	}
 
 	/**
@@ -88,7 +137,22 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of two argument arrays that set commit.gpgsign and tag.gpgsign to false.
 	 */
 	function offArgvs() {
-		return [ [ "git", "config", "--global", "commit.gpgsign", "false" ], [ "git", "config", "--global", "tag.gpgsign", "false" ] ];
+		return [
+			[
+				"git",
+				"config",
+				"--global",
+				"commit.gpgsign",
+				"false"
+			],
+			[
+				"git",
+				"config",
+				"--global",
+				"tag.gpgsign",
+				"false"
+			]
+		];
 	}
 
 	// The allowed signers line: `EMAIL namespaces="git" TYPE KEY` (the key's comment is dropped).
@@ -102,7 +166,9 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function signersLine( email, pubText ) {
 		var parts = listToArray( trim( arguments.pubText ), " " );
-		return arguments.email & " namespaces=""git"" " & ( parts.len() >= 2 ? parts[ 1 ] & " " & parts[ 2 ] : trim( arguments.pubText ) );
+		return arguments.email & " namespaces=""git"" " & (
+			parts.len() >= 2 ? parts[ 1 ] & " " & parts[ 2 ] : trim( arguments.pubText )
+		);
 	}
 
 	/**
@@ -113,7 +179,17 @@ class extends="bxos.core.BaseModel" {
 	function state() {
 		var signs = get( "commit.gpgsign" ) == "true";
 		var fmt = get( "gpg.format" );
-		return { signing: signs && fmt == "ssh" ? "on" : ( signs ? "on (" & ( len( fmt ) ? fmt : "openpgp" ) & ")" : "off" ), commits: signs, tags: get( "tag.gpgsign" ) == "true", format: fmt, key: get( "user.signingkey" ), allowed_signers: get( "gpg.ssh.allowedSignersFile" ), email: get( "user.email" ) };
+		return {
+			signing: signs && fmt == "ssh"
+				? "on"
+				: ( signs ? "on (" & ( len( fmt ) ? fmt : "openpgp" ) & ")" : "off" ),
+			commits: signs,
+			tags: get( "tag.gpgsign" ) == "true",
+			format: fmt,
+			key: get( "user.signingkey" ),
+			allowed_signers: get( "gpg.ssh.allowedSignersFile" ),
+			email: get( "user.email" )
+		};
 	}
 
 	/**
@@ -123,12 +199,19 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function status() {
 		var s = state();
-		var lines = [ "Signing: " & s.signing & ( s.commits ? " (commits" & ( s.tags ? " and tags" : "" ) & ")" : "" ) ];
+		var lines = [
+			"Signing: " & s.signing & ( s.commits ? " (commits" & ( s.tags ? " and tags" : "" ) & ")" : "" )
+		];
 		if ( len( s.key ) )
 			lines.append( "Key:     " & s.key );
 		if ( s.signing == "off" )
 			lines.append( "Turn it on: bxos git signing on --yes" );
-		return variables.out.say( "ok", s, false, lines );
+		return variables.out.say(
+			"ok",
+			s,
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -141,12 +224,33 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result struct. Codes: usage for bad words, precondition when git, the public key or user.email is missing, failed when a git config call fails, plan without yes, ok when done.
 	 */
-	function run( words, key, yes, dry ) {
+	function run(
+		words,
+		key,
+		yes,
+		dry
+	) {
 		var v = arguments.words.len() ? arguments.words[ 1 ] : "status";
-		if ( arguments.words.len() > 1 || !arrayFind( [ "status", "on", "off" ], v ) )
-			return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "git" ) );
+		if (
+			arguments.words.len() > 1 ||
+				!arrayFind(
+					[
+						"status",
+						"on",
+						"off"
+					],
+					v
+				)
+		)
+			return variables.out.fail(
+				"usage",
+				new bxos.models.help.CommandSpec().usage( "git" )
+			);
 		if ( !variables.proc.has( "git" ) )
-			return variables.out.fail( "precondition", "git was not found (bxos pkg install git)" );
+			return variables.out.fail(
+				"precondition",
+				"git was not found (bxos pkg install git)"
+			);
 		if ( v == "status" )
 			return status();
 		if ( v == "off" ) {
@@ -164,37 +268,77 @@ class extends="bxos.core.BaseModel" {
 				);
 			for ( var a in offs )
 				if ( variables.proc.exec( a, 10 ).exitCode != 0 )
-					return variables.out.fail( "failed", "git config failed: " & a.toList( " " ) );
-			return variables.out.say( "ok", state(), false, [ "Commits and tags are no longer signed. Your key and allowed signers file are kept." ] );
+					return variables.out.fail(
+						"failed",
+						"git config failed: " & a.toList( " " )
+					);
+			return variables.out.say(
+				"ok",
+				state(),
+				false,
+				[ "Commits and tags are no longer signed. Your key and allowed signers file are kept." ]
+			);
 		}
 		var pub = publicKey( arguments.key );
 		if ( !fileExists( pub ) )
-			return variables.out.fail( "precondition", "no public key at " & pub & ( len( arguments.key ) ? "" : " (create one: bxos ssh key --yes)" ) );
+			return variables.out.fail(
+				"precondition",
+				"no public key at " & pub & ( len( arguments.key ) ? "" : " (create one: bxos ssh key --yes)" )
+			);
 		var email = get( "user.email" );
 		if ( !len( email ) )
-			return variables.out.fail( "precondition", "git user.email is not set (git config --global user.email YOU@EXAMPLE.COM)" );
+			return variables.out.fail(
+				"precondition",
+				"git user.email is not set (git config --global user.email YOU@EXAMPLE.COM)"
+			);
 		var ons = onArgvs( pub );
 		var line = signersLine( email, fileRead( pub ) );
 		var data = {
-			key            : pub,
+			key: pub,
 			allowed_signers: signersFile(),
-			signer         : line,
-			commands       : ons.map( function( a ) {
+			signer: line,
+			commands: ons.map( function( a ) {
 				return a.toList( " " );
 			} )
 		};
 		if ( !arguments.yes || arguments.dry )
-			return variables.out.plan( "sign commits and tags with " & pub, data, false, arguments.dry, [ "Add the same key to GitHub as a signing key (Settings, SSH keys, Key type: Signing key) for the Verified badge." ] );
+			return variables.out.plan(
+				"sign commits and tags with " & pub,
+				data,
+				false,
+				arguments.dry,
+				[
+					"Add the same key to GitHub as a signing key (Settings, SSH keys, Key type: Signing key) for the Verified badge."
+				]
+			);
 		// the allowed signers file: your line added once, any others kept
 		var sf = signersFile();
-		directoryCreate( getDirectoryFromPath( sf ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( sf ),
+			true,
+			true
+		);
 		var have = fileExists( sf ) ? fileRead( sf ) : "";
 		if ( !find( line, have ) )
-			fileWrite( sf, have & ( len( have ) && right( have, 1 ) != char( 10 ) ? char( 10 ) : "" ) & line & char( 10 ) );
+			fileWrite(
+				sf,
+				have & ( len( have ) && right( have, 1 ) != char( 10 ) ? char( 10 ) : "" ) & line & char( 10 )
+			);
 		for ( var a2 in ons )
 			if ( variables.proc.exec( a2, 10 ).exitCode != 0 )
-				return variables.out.fail( "failed", "git config failed: " & a2.toList( " " ) );
+				return variables.out.fail(
+					"failed",
+					"git config failed: " & a2.toList( " " )
+				);
 		var s = state();
-		return variables.out.say( "ok", s, false, [ "Commits and tags are signed with " & pub & ".", "Add it to GitHub as a signing key (Settings, SSH keys, Key type: Signing key) for the Verified badge." ] );
+		return variables.out.say(
+			"ok",
+			s,
+			false,
+			[
+				"Commits and tags are signed with " & pub & ".",
+				"Add it to GitHub as a signing key (Settings, SSH keys, Key type: Signing key) for the Verified badge."
+			]
+		);
 	}
 }

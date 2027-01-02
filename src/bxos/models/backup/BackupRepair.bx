@@ -33,7 +33,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result, with { place, why, known, here, lost, others }: known is false when it is not clear which data is damaged, here are damaged files that this computer still has, lost the ones it has not, others the ones
 	 *   that other computers saved.
 	 */
-	function repair( target = "", yes = false, dry = false ) {
+	function repair(
+		target = "",
+		yes = false,
+		dry = false
+	) {
 		var missing = variables.data.needRestic();
 		if ( structCount( missing ) )
 			return missing;
@@ -42,13 +46,23 @@ class extends="bxos.core.BaseModel" {
 			if ( !len( name ) && structCount( variables.data.problemOf( ready ) ) )
 				name = ready;
 		if ( !len( name ) )
-			return say( "ok", { "place": arguments.target }, [ "There is nothing to repair. Look again with: bxos backup check all" ] );
+			return say(
+				"ok",
+				{ "place": arguments.target },
+				[ "There is nothing to repair. Look again with: bxos backup check all" ]
+			);
 		if ( variables.data.version() < 16 )
-			return fail( "precondition", "this needs restic 0.16 or newer" );
+			return fail(
+				"precondition",
+				"this needs restic 0.16 or newer"
+			);
 		var environment = variables.places.environment( variables.places.resolve( name ) );
 		var seen = variables.places.look( environment );
 		if ( seen.state != "open" )
-			return fail( "precondition", "could not reach " & name & ( len( seen.why ) ? ": " & seen.why : "" ) );
+			return fail(
+				"precondition",
+				"could not reach " & name & ( len( seen.why ) ? ": " & seen.why : "" )
+			);
 		// in this version the command is there, but asks for this
 		if ( variables.data.version() == 16 )
 			environment.RESTIC_FEATURES = "repair-packs-v1";
@@ -57,14 +71,33 @@ class extends="bxos.core.BaseModel" {
 			var packs = packsOf( environment, problem );
 			if ( !packs.len() )
 				// a practice restore finds damage without naming it
-				packs = packsOf( environment, withDamage( problem, variables.data.restic( environment, [ "check" ], 14400 ).output ) );
+				packs = packsOf(
+					environment,
+					withDamage(
+						problem,
+						variables.data.restic(
+							environment,
+							[ "check" ],
+							14400
+						).output
+					)
+				);
 			var facts = affected( environment, packs );
 			facts.known = packs.len() > 0;
 			facts.place = name;
 			facts.why = problem.why;
-			return plan( "repair the backups in " & name, facts, arguments.dry, planLines( facts, isOnDisk( name ) ) );
+			return plan(
+				"repair the backups in " & name,
+				facts,
+				arguments.dry,
+				planLines( facts, isOnDisk( name ) )
+			);
 		}
-		return doIt( name, environment, problem );
+		return doIt(
+			name,
+			environment,
+			problem
+		);
 	}
 
 	/**
@@ -88,19 +121,48 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function planLines( facts, isOnDisk ) {
 		var lines = [ "  The problem: " & arguments.facts.why & "." ];
-		for ( var group in [ { list: arguments.facts.here, text: " still on this computer, so they are saved again" }, { list: arguments.facts.lost, text: " not here any more: old versions of them are lost" }, { list: arguments.facts.others, text: " saved by another computer. Save there again first, then they are complete too" } ] ) {
+		for ( var group in [
+			{
+				list: arguments.facts.here,
+				text: " still on this computer, so they are saved again"
+			},
+			{
+				list: arguments.facts.lost,
+				text: " not here any more: old versions of them are lost"
+			},
+			{
+				list: arguments.facts.others,
+				text: " saved by another computer. Save there again first, then they are complete too"
+			}
+		] ) {
 			if ( !group.list.len() )
 				continue;
-			lines.append( "  " & group.list.len() & ( group.list.len() == 1 ? " file or folder is" : " files or folders are" ) & group.text & ":" );
+			lines.append(
+				"  " & group.list.len() & (
+					group.list.len() == 1 ? " file or folder is" : " files or folders are"
+				) & group.text & ":"
+			);
 			for ( var path in group.list.slice( 1, min( 10, group.list.len() ) ) )
 				lines.append( "    " & path );
 			if ( group.list.len() > 10 )
 				lines.append( "    and " & group.list.len() - 10 & " more" );
 		}
-		lines.append( "  1. " & ( arguments.isOnDisk ? "Reads all the data, which can take hours, and rescues what is still good" : "Rescues what is still good" ) );
-		lines.append( "  2. Saves this computer again, so files that are here fill the holes" );
-		lines.append( "  3. Takes what is lost out of the old backups. Everything else in them stays" );
-		lines.append( "  4. Looks again. If step 2 fails, step 3 does not run" );
+		lines.append(
+			"  1. " & (
+				arguments.isOnDisk
+					? "Reads all the data, which can take hours, and rescues what is still good"
+					: "Rescues what is still good"
+			)
+		);
+		lines.append(
+			"  2. Saves this computer again, so files that are here fill the holes"
+		);
+		lines.append(
+			"  3. Takes what is lost out of the old backups. Everything else in them stays"
+		);
+		lines.append(
+			"  4. Looks again. If step 2 fails, step 3 does not run"
+		);
 		return lines;
 	}
 
@@ -116,9 +178,24 @@ class extends="bxos.core.BaseModel" {
 		var packs = duplicate( arguments.problem.packs );
 		for ( var blob in arguments.problem.blobs )
 			for ( var kind in [ "--tree", "--blob" ] ) {
-				var run = variables.data.restic( arguments.environment, [ "find", kind, blob, "--show-pack-id" ], 7200 );
+				var run = variables.data.restic(
+					arguments.environment,
+					[
+						"find",
+						kind,
+						blob,
+						"--show-pack-id"
+					],
+					7200
+				);
 				var place = reFind( "belongs to pack [0-9a-f]{64}", run.output );
-				var pack = place ? mid( run.output, place + 16, 64 ) : "";
+				var pack = place
+					? mid(
+						run.output,
+						place + 16,
+						64
+					)
+					: "";
 				if ( len( pack ) && !arrayFind( packs, pack ) )
 					packs.append( pack );
 			}
@@ -152,13 +229,25 @@ class extends="bxos.core.BaseModel" {
 	 * @return { here, lost, others }: sorted arrays of paths.
 	 */
 	private function affected( environment, packs ) {
-		var found = { "here": [], "lost": [], "others": [] };
+		var found = {
+			"here": [],
+			"lost": [],
+			"others": []
+		};
 		if ( !arguments.packs.len() )
 			return found;
-		var argv = [ "find", "--json", "--pack" ];
+		var argv = [
+			"find",
+			"--json",
+			"--pack"
+		];
 		for ( var pack in arguments.packs )
 			argv.append( pack );
-		var run = variables.data.restic( arguments.environment, argv, 7200 );
+		var run = variables.data.restic(
+			arguments.environment,
+			argv,
+			7200
+		);
 		var start = find( "[{", run.output );
 		if ( run.exitCode != 0 || !start )
 			return found;
@@ -168,13 +257,28 @@ class extends="bxos.core.BaseModel" {
 				if ( arrayFind( row.tags, variables.data.computerTag() ) )
 					mine[ row.id ] = true;
 		var seen = {};
-		for ( var one in jsonDeserialize( listFirst( mid( run.output, start, len( run.output ) ), char( 10 ) ) ) ) {
+		for ( var one in jsonDeserialize(
+			listFirst(
+				mid(
+					run.output,
+					start,
+					len( run.output )
+				),
+				char( 10 )
+			)
+		) ) {
 			var path = one.path ?: "";
 			if ( !len( path ) || structKeyExists( seen, path ) )
 				continue;
 			seen[ path ] = true;
 			var isMine = structKeyExists( mine, left( one.snapshot ?: "", 8 ) );
-			found[ isMine ? ( fileExists( path ) || directoryExists( path ) || find( "/bxos-machine-notes", path ) ? "here" : "lost" ) : "others" ].append( path );
+			found[ isMine
+				? (
+					fileExists( path ) || directoryExists( path ) || find( "/bxos-machine-notes", path )
+						? "here"
+						: "lost"
+				)
+				: "others" ].append( path );
 		}
 		for ( var group in found )
 			arraySort( found[ group ], "text" );
@@ -190,41 +294,118 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result.
 	 */
-	private function doIt( name, environment, problem ) {
+	private function doIt(
+		name,
+		environment,
+		problem
+	) {
 		var busy = "a save, a restore or a check is running";
 		if ( !variables.lock.take() )
 			return fail( "precondition", busy );
 		try {
-			variables.data.restic( arguments.environment, [ "unlock" ], 120 );
-			var all = variables.data.restic( arguments.environment, isOnDisk( arguments.name ) ? [ "check", "--read-data" ] : [ "check" ], 172800 );
+			variables.data.restic(
+				arguments.environment,
+				[ "unlock" ],
+				120
+			);
+			var all = variables.data.restic(
+				arguments.environment,
+				isOnDisk( arguments.name ) ? [ "check", "--read-data" ] : [ "check" ],
+				172800
+			);
 			var known = withDamage( arguments.problem, all.output );
-			var why = rescue( arguments.environment, packsOf( arguments.environment, known ) );
+			var why = rescue(
+				arguments.environment,
+				packsOf( arguments.environment, known )
+			);
 			if ( len( why ) )
-				return fail( "failed", "nothing was taken out of your backups, but the repair stopped: " & why );
+				return fail(
+					"failed",
+					"nothing was taken out of your backups, but the repair stopped: " & why
+				);
 		} finally {
 			// a save takes the lock itself
 			variables.lock.free();
 		}
 		var unsaved = saveAgain( arguments.name );
 		if ( len( unsaved ) )
-			return fail( "failed", "this computer could not be saved again, so nothing was taken out of the old backups: " & unsaved );
+			return fail(
+				"failed",
+				"this computer could not be saved again, so nothing was taken out of the old backups: " & unsaved
+			);
 		if ( !variables.lock.take() )
 			return fail( "precondition", busy & ". Run it again" );
 		try {
-			var cleaned = variables.data.restic( arguments.environment, [ "repair", "snapshots", "--forget" ], 43200 );
-			var answer = cleaned.exitCode == 0 ? variables.checks.structure( arguments.name, arguments.environment ) : { state: "problem", why: variables.proc.why( cleaned ) };
+			var cleaned = variables.data.restic(
+				arguments.environment,
+				[
+					"repair",
+					"snapshots",
+					"--forget"
+				],
+				43200
+			);
+			var answer = cleaned.exitCode == 0
+				? variables.checks.structure( arguments.name, arguments.environment )
+				: {
+					state: "problem",
+					why: variables.proc.why( cleaned )
+				};
 			if ( answer.state != "ok" )
-				return fail( "failed", "the repair was not enough: " & answer.why & ". Use a new place, and keep this one until you need nothing from it: bxos backup machine setup --place=FOLDER" );
-			variables.data.noteCheck( arguments.name, { "problem": {}, "structure": new bxos.util.Clock().nowEpoch() } );
-			variables.proc.exec( [ "rm", "-rf", "--", workFolder() ], 300 );
+				return fail(
+					"failed",
+					"the repair was not enough: " & answer.why & ". Use a new place, and keep this one until you need nothing from it: bxos backup machine setup --place=FOLDER"
+				);
+			variables.data.noteCheck(
+				arguments.name,
+				{
+					"problem": {},
+					"structure": new bxos.util.Clock().nowEpoch()
+				}
+			);
+			variables.proc.exec(
+				[
+					"rm",
+					"-rf",
+					"--",
+					workFolder()
+				],
+				300
+			);
 			var lost = [];
 			for ( var line in listToArray( cleaned.output, char( 10 ) ) )
-				if ( reFind( "^ +(file|dir) "".*"": (removed|replaced)", line ) && !arrayFind( lost, listGetAt( line, 2, """" ) ) )
-					lost.append( listGetAt( line, 2, """" ) );
+				if (
+					reFind(
+							"^ +(file|dir) "".*"": (removed|replaced)",
+							line
+						) &&
+						!arrayFind(
+							lost,
+							listGetAt(
+								line,
+								2,
+								""""
+							)
+						)
+				)
+					lost.append(
+						listGetAt(
+							line,
+							2,
+							""""
+						)
+					);
 			var lines = [ "The backups in " & arguments.name & " are good again." ];
 			if ( lost.len() )
 				lines.append( "Lost from old backups: " & lost.toList( ", " ) );
-			return say( "ok", { "place": arguments.name, "lost": lost }, lines );
+			return say(
+				"ok",
+				{
+					"place": arguments.name,
+					"lost": lost
+				},
+				lines
+			);
 		} finally {
 			variables.lock.free();
 		}
@@ -248,12 +429,24 @@ class extends="bxos.core.BaseModel" {
 	 * @return An empty string, or why it failed.
 	 */
 	private function rescue( environment, packs ) {
-		directoryCreate( workFolder(), true, true );
+		directoryCreate(
+			workFolder(),
+			true,
+			true
+		);
 		// first the index: a pack that is gone cannot be rescued, and must not be asked for
-		var index = variables.data.restic( arguments.environment, [ "repair", "index" ], 43200 );
+		var index = variables.data.restic(
+			arguments.environment,
+			[ "repair", "index" ],
+			43200
+		);
 		if ( index.exitCode != 0 )
 			return variables.proc.why( index );
-		var listed = variables.data.restic( arguments.environment, [ "list", "packs" ], 3600 );
+		var listed = variables.data.restic(
+			arguments.environment,
+			[ "list", "packs" ],
+			3600
+		);
 		if ( listed.exitCode != 0 )
 			return variables.proc.why( listed );
 		var argv = [ "repair", "packs" ];
@@ -262,7 +455,13 @@ class extends="bxos.core.BaseModel" {
 				argv.append( pack );
 		if ( argv.len() == 2 )
 			return "";
-		var run = variables.data.restic( arguments.environment, argv, 43200, "", workFolder() );
+		var run = variables.data.restic(
+			arguments.environment,
+			argv,
+			43200,
+			"",
+			workFolder()
+		);
 		return run.exitCode == 0 ? "" : variables.proc.why( run );
 	}
 
@@ -278,10 +477,30 @@ class extends="bxos.core.BaseModel" {
 		var settings = machine.settings();
 		var results = [];
 		if ( settings.place == arguments.name )
-			results.append( machine.saveNow( "", "", true ) );
+			results.append(
+				machine.saveNow(
+					"",
+					"",
+					true
+				)
+			);
 		var isFilesDone = settings.place == arguments.name && settings.files;
-		if ( !isFilesDone && structKeyExists( variables.data.readAll().data.runs, arguments.name ) )
-			results.append( new bxos.models.backup.BackupCare( variables.runner ).saveFiles( arguments.name, true, false, false, false ) );
+		if (
+			!isFilesDone &&
+				structKeyExists(
+					variables.data.readAll().data.runs,
+					arguments.name
+				)
+		)
+			results.append(
+				new bxos.models.backup.BackupCare( variables.runner ).saveFiles(
+					arguments.name,
+					true,
+					false,
+					false,
+					false
+				)
+			);
 		for ( var result in results )
 			if ( result.code != "ok" )
 				return result.call == "fail" ? result.message : result.lines[ 1 ];
