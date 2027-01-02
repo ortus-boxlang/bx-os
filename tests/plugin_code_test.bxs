@@ -1,0 +1,72 @@
+// The plugin review reads code through its syntax tree (PluginCode): a call split over lines is one line to check,
+// a closure inside a call keeps its own lines, and code that does not parse is read line by line and marked unreadable.
+// Run from src/: (cd src && matchbox ../tests/plugin_code_test.bxs)
+testkit = new lib.Check( "plugin code" );
+newline = char( 10 );
+tab = char( 9 );
+
+source = [
+	"class {",
+	tab & "function run( given ) {",
+	tab & tab & "web.send(",
+	tab & tab & tab & """PUT"",",
+	tab & tab & tab & """https://api.other.example/now"",",
+	tab & tab & tab & "{}",
+	tab & tab & ");",
+	tab & tab & "[ 1 ].each( ( one ) => {",
+	tab & tab & tab & "shell.run( ""nmap"", [], {} );",
+	tab & tab & "} );",
+	tab & "}",
+	"}"
+].toList( newline );
+code = new bxos.models.plugins.PluginCode( source, "bx" ).read();
+find = function( text ) {
+	return code.lines.filter(
+		function( entry ) {
+			return entry.text contains text;
+		}
+	);
+};
+testkit.check( "code that parses is readable", code.readable );
+sent = find( "web.send(" );
+testkit.check(
+	"a call split over lines is one line, numbered by its first",
+	sent.len() == 1 && sent[ 1 ].line == 3 && sent[ 1 ].text contains """https://api.other.example/now"""
+);
+testkit.check(
+	"the joined lines are gone",
+	find( """PUT""," ).len() == 1
+);
+ran = find( "shell.run" );
+testkit.check(
+	"a closure inside a call keeps its own line",
+	ran.len() == 1 && ran[ 1 ].line == 9 && !( ran[ 1 ].text contains "each" )
+);
+testkit.check(
+	"the line after the joined call keeps its number",
+	find( "[ 1 ].each" ).len() == 1 && find( "[ 1 ].each" )[ 1 ].line == 8
+);
+
+broken = new bxos.models.plugins.PluginCode(
+	"class {" & newline & tab & "function run( {" & newline & "}",
+	"bx"
+).read();
+testkit.check(
+	"code that does not parse is not readable",
+	!broken.readable
+);
+testkit.check(
+	"code that does not parse is read line by line",
+	broken.lines.len() == 3 && broken.lines[ 2 ].line == 2
+);
+
+script = new bxos.models.plugins.PluginCode(
+	"http(" & newline & tab & "url = given" & newline & ").send();",
+	"bxs"
+).read();
+testkit.check(
+	"a script is read too",
+	script.readable && script.lines.len() == 1 && script.lines[ 1 ].text contains "url = given"
+);
+
+testkit.done();
