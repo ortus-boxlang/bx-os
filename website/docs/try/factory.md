@@ -24,6 +24,8 @@ Arch changes every day. Building from the live repositories would give a differe
 | x86_64 | The Arch Linux Archive's repositories for that date (`archive.archlinux.org/repos/YYYY/MM/DD/`) |
 | aarch64 | Arch Linux ARM's mirrors on that date (it keeps no dated archive of its own that we rely on, so our S3 copy is the snapshot) |
 
+The copy is the [package mirror](mirror.md) (`bxos/mirror` on S3, updated weekly): the factory reads the week `try/factory/plan.sh` picks, pool first, then the upstream as a safety net (`try/factory/servers.sh`). When `MIRROR_BASE` is a `file://` folder (the ISO's `/opt/bxos/offline`), the factory mounts it read-only at the same path in the new system while it builds it, so the chroot reads it too.
+
 After a machine is created it is an ordinary Arch system: `bxos update` moves it to the current repositories, like BxOS on real hardware. The snapshot only decides what a new machine starts with.
 
 ## Inputs and outputs

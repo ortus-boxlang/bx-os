@@ -65,6 +65,7 @@ Try BxOS app (Tauri + MatchBox, one source, built for Windows and macOS)
 - [First boot](first-boot.md): the account step in the installer TUI.
 - [Guest package](guest-package.md): `bxos-try`, its host settings, ports and messages.
 - [Image factory](factory.md): how the disk images are built each month.
+- [Package mirror](mirror.md): our S3 copy of every package and file the builds download, and the ISO's offline copy.
 - [Host app](host-app.md): the Try BxOS app.
 - [Runtimes](runtimes.md): the QEMU runtimes for Windows and macOS.
 - [VM guests](vm-guests.md): BxOS as a guest on QEMU/KVM, UTM, VMware, VirtualBox, Hyper-V and Parallels.
