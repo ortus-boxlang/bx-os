@@ -64,11 +64,12 @@ n="$(grep -rn 'function icon() { return "' "$root/src" --include='*.bx' | wc -l)
 # the views draw through TuiKit directly (no one-line forwarders of mix, brand, shimmer, put, fillRect, gtext)
 n="$(grep -rnP '^\tfunction (put|fillRect|gtext|shimmer|mix|brand)\(' "$root"/src/bxos/*View.bx | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n view forwarders to TuiKit (call variables.kit directly)"; fails=$((fails+1)); }
-# every test file is run by CI (a new test cannot be forgotten)
+# every test file is run by CI (a new test cannot be forgotten): named in ci.yml, or in tests/native-tests.txt, which CI job 4t runs
 for t in "$root"/tests/*-test.sh "$root"/tests/*_test.bxs "$root"/tests/catalog_check.bxs; do
 	[[ -f "$t" ]] || continue
-	grep -q "$(basename "$t")" "$root/.github/workflows/ci.yml" || { echo "FAIL: $(basename "$t") is not listed in .github/workflows/ci.yml"; fails=$((fails+1)); }
+	grep -q "$(basename "$t")" "$root/.github/workflows/ci.yml" "$root/tests/native-tests.txt" || { echo "FAIL: $(basename "$t") is not listed in .github/workflows/ci.yml or tests/native-tests.txt"; fails=$((fails+1)); }
 done
+grep -q "scripts/run-tests.bxs" "$root/.github/workflows/ci.yml" || { echo "FAIL: CI job 4t does not run tests/native-tests.txt (scripts/run-tests.bxs)"; fails=$((fails+1)); }
 # every tracked shell script is syntax-checked by CI job 1: scripts/check-shell-syntax.bxs finds them with git ls-files (no list to keep)
 grep -q 'scripts/check-shell-syntax.bxs' "$root/.github/workflows/ci.yml" || { echo "FAIL: CI job 1 does not run scripts/check-shell-syntax.bxs"; fails=$((fails+1)); }
 # the formatting CI job 1 checks (tabs, LF, final newline, no trailing spaces): run scripts/format.sh before you commit
