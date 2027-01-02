@@ -14,6 +14,8 @@ When a job can be done in BoxLang, write it in BoxLang: a `.bxs` script or a `.b
 - When you rewrite most of an existing shell script, move it to BoxLang in the same change, or say in the PR why it stays shell.
 - BoxLang scripts follow the same rules as the rest of the code: DocBox on every function, spelled-out names, tabs, and a test.
 
+CI parses every tracked shell script with `bash -n` (`scripts/check-shell-syntax.bxs`). It finds them with `git ls-files` (`*.sh`, `PKGBUILD`, `*.install` and files with a `sh` or `bash` shebang), so a new script needs no registration.
+
 In this repository, `scripts/get-matchbox.sh DIR` fetches MatchBox. Run a script with `matchbox path/to/script.bxs`, and `.bxs` tests with `(cd src && matchbox ../tests/NAME.bxs)`. New `.bxs` tests go in both `.bxs` lists in `.github/workflows/ci.yml`.
 
 ## Every BoxLang function has DocBox docs

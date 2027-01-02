@@ -16,7 +16,7 @@ The pictures under `website/assets/screenshots` are real captures of a BxOS buil
 | `scripts/capture-session-start.sh` | Starts the headless desktop (Sway headless plus Noctalia with the BxOS config) for panel pictures. |
 | `scripts/capture-panels.sh [NAME...]` | The panel pictures: opens each Noctalia panel (`noctalia msg panel-toggle ID`), types the optional 4th field with `wtype`, takes it with `grim`, crops it to what changed against a shot taken just before, writes `$CAPTURE_OUT/NAME.webp`. |
 
-Every script is in the `bash -n` list in `.github/workflows/ci.yml` (checked by `tests/dry-test.sh`). Add new ones there.
+CI parses every tracked shell script with `bash -n` (`scripts/check-shell-syntax.bxs`). New scripts are found automatically.
 
 ## 1. The capture machine
 

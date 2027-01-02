@@ -1,0 +1,88 @@
+/**
+ * Checks the syntax of every shell script in the repository with `bash -n` (parses the file, never runs it).
+ *
+ * The files come from `git ls-files`, so a new script is checked without being listed anywhere: every `*.sh`, every `PKGBUILD`,
+ * every `*.install`, and every other tracked text file whose first line is a `sh` or `bash` shebang.
+ *
+ *   matchbox scripts/check-shell-syntax.bxs [--list] [DIRECTORY]
+ *
+ * DIRECTORY is the git repository to check (default: the repository that holds this script). `--list` only prints the files
+ * that would be checked. Prints each failing file with bash's message and exits 1 when there is any, else 0.
+ */
+
+/**
+ * Runs one program without a shell and gives its result.
+ *
+ * @param program The program to start, for example "git".
+ * @param words The arguments, an array of strings.
+ *
+ * @return A struct { exitCode, output, error }: bash writes its messages to error.
+ */
+function run( program, words ) {
+	return systemExecute( arguments.program, arguments.words, 120, true );
+}
+
+/**
+ * Lists the tracked files that are shell scripts.
+ *
+ * @param root The directory of the git repository.
+ *
+ * @return A sorted array of paths relative to the repository, each one a file that exists on disk.
+ */
+function shellFiles( root ) {
+	var found = {};
+	var base = arguments.root;
+	var listing = run( "git", [ "-C", arguments.root, "ls-files", "-z" ] );
+	if ( listing.exitCode != 0 )
+		throw( message = "git ls-files failed in " & arguments.root & ": " & listing.output );
+	for ( var path in listing.output.listToArray( char( 0 ) ) ) {
+		var name = listLast( path, "/" );
+		if ( reFind( "[.]sh$|[.]install$", name ) || name == "PKGBUILD" )
+			found[ path ] = true;
+	}
+	// A shebang on line 1 of a text file (-I skips binary files): `#!/bin/sh`, `#!/usr/bin/env bash` and so on.
+	var shebangs = run( "git", [ "-C", arguments.root, "grep", "-I", "-n", "-E", "^##![[:space:]]*(/usr/bin/env[[:space:]]+)?[^[:space:]]*(ba)?sh([[:space:]]|$)" ] );
+	for ( var line in shebangs.output.listToArray( char( 10 ) ) ) {
+		var parts = reFind( "^(.+?):1:##!", line, 1, true );
+		if ( parts.pos.len() > 1 )
+			found[ mid( line, parts.pos[ 2 ], parts.len[ 2 ] ) ] = true;
+	}
+	return found.keyArray().filter( ( path ) => fileExists( base & "/" & path ) ).sort( "text" );
+}
+
+/**
+ * Parses one script with `bash -n`.
+ *
+ * @param root The directory of the git repository.
+ * @param path The path of the script relative to the repository.
+ *
+ * @return The text bash printed when the script does not parse, or "" when it does.
+ */
+function problem( root, path ) {
+	var result = run( "bash", [ "-n", arguments.root & "/" & arguments.path ] );
+	return result.exitCode == 0 ? "" : trim( result.error & result.output );
+}
+
+args = CLIGetArgs();
+listOnly = args.options.keyExists( "list" );
+root = args.positionals.len() ? args.positionals[ 1 ] : expandPath( getDirectoryFromPath( getCurrentTemplatePath() ) & ".." );
+files = shellFiles( root );
+if ( listOnly ) {
+	for ( file in files )
+		println( file );
+	exit( 0 );
+}
+failures = 0;
+for ( file in files ) {
+	message = problem( root, file );
+	if ( len( message ) ) {
+		failures++;
+		println( "FAIL " & file );
+		println( message );
+	}
+}
+if ( failures > 0 ) {
+	println( failures & " of " & files.len() & " shell scripts do not parse" );
+	exit( 1 );
+}
+println( "shell syntax: " & files.len() & " scripts parse" );
