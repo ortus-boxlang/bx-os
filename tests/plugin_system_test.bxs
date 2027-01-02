@@ -119,7 +119,7 @@ for ( line in listToArray( manifest, char( 10 ) ) ) {
 }
 testkit.check(
 	"every entry script of the manifest exists (" & entries & ")",
-	ok && entries == 4
+	ok && entries == 5
 );
 testkit.check(
 	"a bar widget and an attached panel that opens near the clicked widget",
@@ -188,6 +188,7 @@ pc = textOf( "system/backupplaces.luau" );
 fo = textOf( "system/backupfolders.luau" );
 pt = textOf( "system/backupparts.luau" );
 tm = textOf( "system/timemachine.luau" );
+rs = textOf( "system/restore.luau" );
 testkit.check(
 	"bar: the glyph in a palette role, the count hidden at 0, the panel toggled, the count shared by noctalia.state",
 	find( "refresh", bar ) > 0 && find( "color = reboot and ""tertiary"" or nil", bar ) > 0 &&
@@ -363,6 +364,81 @@ testkit.check(
 testkit.check(
 	"files that come back keep yours unless you choose otherwise",
 	find( "local existing = ""both""", tm ) > 0 && find( """--existing="" .. existing", tm ) > 0
+);
+// ---- the Restore my machine window ----
+testkit.check(
+	"Restore my machine is a window of its own, and the Backups tab and the setup window open it",
+	find( "id = ""restore""", manifest ) > 0 && find( "bxos/system:restore", bk ) > 0 &&
+		find(
+				"bxos/system:restore",
+				textOf( "setup/panel.luau" )
+			) >
+			0
+);
+for ( c in [ "machine restore", "config restore" ] )
+	testkit.check(
+		"the restore window runs backup " & c & " and the CLI has it",
+		find(
+					"""backup"", """ & replace(
+						c,
+						" ",
+						""", """
+					) & """",
+					rs
+				) >
+				0 &&
+			find( "Usage: bxos", usage.usage( "backup " & c ) ) > 0
+	);
+testkit.check(
+	"the restore window: passphrases and passwords go through a file, never as an argument",
+	find( "parts.secretFile(", rs ) > 0 && find( "--passphrase=", rs ) == 0 && find( "--password=", rs ) == 0 &&
+			find( """passphrase-file""", rs ) > 0 &&
+		find( """password-file""", rs ) > 0
+);
+testkit.check(
+	"the restore window forgets passphrases and passwords when it closes",
+	find(
+			"forgetSecrets()",
+			listLast(
+				replace(
+					rs,
+					"function onClose()",
+					char( 1 )
+				),
+				char( 1 )
+			)
+		) >
+		0
+);
+closing = mid(
+	rs,
+	find( "local function close()", rs ),
+	400
+);
+testkit.check(
+	"Close forgets them on every page, also on the one of the cloud",
+	find( "forgetSecrets()", closing ) > 0 && find( "forgetSecrets()", closing ) < find( "panel.close()", closing )
+);
+testkit.check(
+	"a connected cloud is the chosen place before its button shows",
+	find( "chosen = { place = placeName", pc ) > 0 &&
+		find( "chosen = { place = placeName", pc ) < find( "connected = answer.data", pc )
+);
+testkit.check(
+	"what did not come back shows its name and why",
+	find( "str(one.name)", tm ) > 0 && find( "str(line)", tm ) == 0
+);
+testkit.check(
+	"the restore window goes on with a restore that stopped",
+	find( """--continue""", rs ) > 0 && find( "view = ""stopped""", rs ) > 0
+);
+testkit.check(
+	"an undo is told to the window, which can have forgotten everything by then",
+	find( "OPEN .. "" undone;", rs ) > 0 && find( "context == ""undone""", rs ) > 0
+);
+testkit.check(
+	"the restore window uses the shared switches",
+	find( "ui.toggle(", rs ) == 0
 );
 testkit.check(
 	"the backup screens use the shared switches, which hand over a real true or false",

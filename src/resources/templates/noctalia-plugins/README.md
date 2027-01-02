@@ -183,6 +183,7 @@ The plugins read the envelope `{"ok": true, "data": {...}}`. When `ok` is false,
   - `data.needs_reboot`, `data.reboot_pending`, `data.reboot_stale`, `data.reboot_reasons[]`: the restart banner. A pending kernel, systemd, glibc, firmware, microcode or NVIDIA driver update, or a running kernel that was already replaced.
   - `data.last_update_ago`: "3 days ago" or "" (not found in the pacman log); `data.snapshot_tool`: snapper, timeshift or "" (the snapshot-first note); `data.aur_error`: set when the AUR helper failed.
   - Exit 4 (no `checkupdates`, no network) arrives as `ok` false and `data.error`; the tab shows it, and offers to install pacman-contrib when that is the cause.
+- The window `bxos/system:restore` (Restore my machine) runs `bxos backup machine restore` with `--json`, and reads `data.restore` of `bxos backup machine --json` for how far it is. Passphrases and passwords go through files (`--passphrase-file`, `--password-file`). `noctalia msg panel-open bxos/system:restore CONTEXT` takes `setup`, `backups` or `undone`.
 - `bxos backup status --json` (System, tab Backups):
   - `data.rows[]` (config, system, data): `{id, label, kind, last_ago, next, size_text, health ("ok"|"warn"|"none"), note, action[]}`. `action` is the `bxos` words that back that row up now, `[]` when it cannot be done yet (the row's play button is disabled).
   - `data.warn_count` puts a warning glyph on the Backups tab.

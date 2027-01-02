@@ -212,6 +212,7 @@ class Proc {
 
 	/**
 	 * Which files have other content in a second folder. It starts one program for all of them, and uses checksums on a system without cmp, as isSameFile().
+	 * Two links are the same when they point to the same place; what is there does not matter.
 	 *
 	 * @param one The first folder.
 	 * @param two The second folder.
@@ -226,7 +227,7 @@ class Proc {
 		names,
 		timeout = 300
 	) {
-		var script = "if command -v cmp > /dev/null; then same() { cmp -s -- ""$1"" ""$2""; }; else same() { a=$(sha256sum < ""$1"") && b=$(sha256sum < ""$2"") && [ ""$a"" = ""$b"" ]; }; fi; one=$1; two=$2; shift 2; for file in ""$@""; do same ""$one/$file"" ""$two/$file"" 2> /dev/null && echo same || echo other; done";
+		var script = "if command -v cmp > /dev/null; then same() { cmp -s -- ""$1"" ""$2""; }; else same() { a=$(sha256sum < ""$1"") && b=$(sha256sum < ""$2"") && [ ""$a"" = ""$b"" ]; }; fi; one=$1; two=$2; shift 2; for file in ""$@""; do if [ -L ""$one/$file"" ] || [ -L ""$two/$file"" ]; then [ -L ""$one/$file"" ] && [ -L ""$two/$file"" ] && a=$(readlink -- ""$one/$file"") && b=$(readlink -- ""$two/$file"") && [ ""$a"" = ""$b"" ]; else same ""$one/$file"" ""$two/$file"" 2> /dev/null; fi && echo same || echo other; done";
 		var argv = [
 			"sh",
 			"-c",
@@ -429,5 +430,39 @@ class Proc {
 				5
 			).exitCode ==
 			0;
+	}
+
+	/**
+	 * Names a running program so that it can be found again later: a process number alone is used again for another program.
+	 *
+	 * @param pid The process id (default: this program).
+	 *
+	 * @return The number and the start time, as the system counts it; empty when the program is gone, or dead and not cleaned up yet.
+	 */
+	function identity( pid = "" ) {
+		var script = "p=${1:-$PPID}; [ -r ""/proc/$p/stat"" ] || exit 1; set -- $(sed 's/.*) //' ""/proc/$p/stat""); [ -n ""$1"" ] && [ ""$1"" != Z ] && echo ""$p ${20}""";
+		return trim(
+			exec(
+				[
+					"sh",
+					"-c",
+					script,
+					"sh",
+					toString( arguments.pid )
+				],
+				5
+			).output & ""
+		);
+	}
+
+	/**
+	 * Tells whether a program that identity() named still runs.
+	 *
+	 * @param named The answer of identity().
+	 *
+	 * @return True when it does. Another program that has its number now does not count.
+	 */
+	function isStillRunning( named ) {
+		return len( arguments.named ) > 0 && identity( listFirst( arguments.named, " " ) ) == arguments.named;
 	}
 }

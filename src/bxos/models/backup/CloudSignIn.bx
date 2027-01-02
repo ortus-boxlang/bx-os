@@ -19,6 +19,7 @@ class extends="bxos.core.BaseModel" {
 		variables.places = new bxos.models.backup.BackupPlaces( arguments.runner );
 		variables.data = new bxos.models.backup.BackupData( arguments.runner );
 		variables.folder = new bxos.util.Env().runtime( "sign-in" );
+		variables.lock = new bxos.util.RunLock( "sign-in", arguments.runner );
 		return this;
 	}
 
@@ -81,18 +82,61 @@ class extends="bxos.core.BaseModel" {
 					"  Backups go to the folder BxOS-Backups there, encrypted."
 				]
 			);
-		if ( status().data.state == "waiting" )
+		if ( !takeTurn() )
 			return fail(
 				"precondition",
-				"another sign-in is waiting in your browser. Stop it: bxos backup data sign-in --cancel"
+				status().data.state == "waiting"
+					? "another sign-in is waiting in your browser. Stop it: bxos backup data sign-in --cancel"
+					: "another sign-in is being finished. Try again in a moment"
 			);
+		try {
+			return signInAlone(
+				service,
+				called,
+				target
+			);
+		} finally {
+			variables.lock.free();
+		}
+	}
+
+	/**
+	 * Takes the lock of the sign-in. One that was just stopped needs a moment to clean up, so it tries for five seconds.
+	 *
+	 * @return True when this program has it, false when another sign-in is waiting in the browser or still busy.
+	 */
+	private function takeTurn() {
+		for ( var i = 1; i <= 10; i++ ) {
+			if ( status().data.state == "waiting" )
+				return false;
+			if ( variables.lock.take() )
+				return true;
+			sleep( 500 );
+		}
+		return false;
+	}
+
+	/**
+	 * Does the sign-in: waits for you, tries the place and keeps it. The caller holds the lock, because the notes and the unfinished sign-in have one name.
+	 *
+	 * @param service The service.
+	 * @param called The name of the place.
+	 * @param target The target.
+	 *
+	 * @return The result of signIn().
+	 */
+	private function signInAlone(
+		service,
+		called,
+		target
+	) {
 		// a sign-in of its own, made ready beside the one that works, so one that is given up breaks nothing
-		var fresh = target.remote & "-new";
+		var fresh = arguments.target.remote & "-new";
 		forget( fresh );
 		if (
 			!wait(
-				service,
-				called,
+				arguments.service,
+				arguments.called,
 				fresh
 			)
 		) {
@@ -107,18 +151,18 @@ class extends="bxos.core.BaseModel" {
 					: (
 						find( "address already in use", said )
 							? "another program is waiting for a sign-in (port 53682 is in use)"
-							: "you were not signed in to " & service.label & ": " & new bxos.util.Text().tail(
+							: "you were not signed in to " & arguments.service.label & ": " & new bxos.util.Text().tail(
 								said
 							)
 					)
 			);
 		}
 		tidy();
-		var trial = duplicate( target );
+		var trial = duplicate( arguments.target );
 		trial.remote = fresh;
 		var tried = variables.places.attempt(
-			service.label,
-			called,
+			arguments.service.label,
+			arguments.called,
 			trial
 		);
 		if ( len( tried.why ) ) {
@@ -128,13 +172,13 @@ class extends="bxos.core.BaseModel" {
 				{
 					"error": tried.why,
 					"cause": tried.cause,
-					"name": called,
-					"service": service.id
+					"name": arguments.called,
+					"service": arguments.service.id
 				},
 				[ "error: " & tried.why ]
 			);
 		}
-		var renamed = rename( fresh, target.remote );
+		var renamed = rename( fresh, arguments.target.remote );
 		if ( len( renamed ) ) {
 			forget( fresh );
 			return fail(
@@ -142,20 +186,20 @@ class extends="bxos.core.BaseModel" {
 				"could not keep the sign-in: " & renamed
 			);
 		}
-		variables.places.keep( called, target );
+		variables.places.keep( arguments.called, arguments.target );
 		return say(
 			"ok",
 			{
-				"name": called,
-				"service": service.id,
-				"where": variables.data.repositoryOf( called, target ),
+				"name": arguments.called,
+				"service": arguments.service.id,
+				"where": variables.data.repositoryOf( arguments.called, arguments.target ),
 				"has_backups": tried.hasBackups
 			},
 			[
-				"You are signed in to " & service.label & "." & (
+				"You are signed in to " & arguments.service.label & "." & (
 					tried.hasBackups ? " It has backups already: use the passphrase you chose for them." : ""
 				),
-				"Save this machine there: bxos backup machine setup --place=" & called & " --yes"
+				"Save this machine there: bxos backup machine setup --place=" & arguments.called & " --yes"
 			]
 		);
 	}
@@ -197,7 +241,7 @@ class extends="bxos.core.BaseModel" {
 		var argv = [
 			"sh",
 			"-c",
-			"cd ""$1"" || exit 1; shift; echo $$ > pid; exec timeout 600 rclone ""$@"" < /dev/null > output 2>&1",
+			"cd ""$1"" || exit 1; shift; echo ""$$ $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)"" > pid; exec timeout 600 rclone ""$@"" < /dev/null > output 2>&1",
 			"sh",
 			variables.folder,
 			"config",
@@ -224,7 +268,7 @@ class extends="bxos.core.BaseModel" {
 			"link": ""
 		};
 		var process = fileExists( variables.folder & "/pid" ) ? trim( fileRead( variables.folder & "/pid" ) ) : "";
-		if ( !isNumeric( process ) || !variables.proc.alive( process ) )
+		if ( !variables.proc.isStillRunning( process ) )
 			return say(
 				"ok",
 				facts,
@@ -268,7 +312,12 @@ class extends="bxos.core.BaseModel" {
 				[ "No sign-in is waiting." ]
 			);
 		fileWrite( variables.folder & "/stopped", "" );
-		variables.proc.killTree( trim( fileRead( variables.folder & "/pid" ) ) );
+		variables.proc.killTree(
+			listFirst(
+				trim( fileRead( variables.folder & "/pid" ) ),
+				" "
+			)
+		);
 		return say(
 			"ok",
 			{ "stopped": true },

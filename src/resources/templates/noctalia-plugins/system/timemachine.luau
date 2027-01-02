@@ -855,9 +855,9 @@ local function goingBody(items)
 		failed += isFailed and 1 or 0
 		local text = str(step.label) .. (str(step.text) ~= "" and ("  ·  " .. step.text) or "")
 		table.insert(rows, parts.line(isFailed and "alert-circle" or step.status == "done" and "circle-check" or "circle-dashed", text, isFailed and "error" or step.status == "done" and "primary" or "on_surface_variant", "step-" .. str(step.id)))
-		for i, line in ipairs(list(step.left)) do
+		for i, one in ipairs(list(step.left)) do
 			if i <= 5 then
-				table.insert(rows, parts.small(str(line), "left-" .. str(step.id) .. "-" .. i))
+				table.insert(rows, parts.small(str(one.name) .. (str(one.why) ~= "" and (": " .. one.why) or ""), "left-" .. str(step.id) .. "-" .. i))
 			end
 		end
 	end

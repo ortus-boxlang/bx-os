@@ -78,7 +78,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param saved What here() gave on the other machine.
 	 *
-	 * @return { packages, foreign, flatpaks, catalog, hardware, other }: what is missing here. hardware are packages left out because they belong to
+	 * @return { packages, foreign, flatpaks, catalog, hardware, other, gone }: what is missing here. gone are the ones in packages that the repositories do not have any more; hardware are packages left out because they belong to
 	 *   the other computer; other are packages of another kind of distribution, which cannot be installed by name.
 	 */
 	function missing( saved ) {
@@ -88,7 +88,8 @@ class extends="bxos.core.BaseModel" {
 			"flatpaks": [],
 			"catalog": [],
 			"hardware": [],
-			"other": []
+			"other": [],
+			"gone": []
 		};
 		var installed = variables.native.installed();
 		var isSame = ( arguments.saved.packager ?: "" ) == new bxos.util.Distro().packager();
@@ -103,6 +104,14 @@ class extends="bxos.core.BaseModel" {
 				else
 					found.other.append( name );
 			}
+		if ( found.packages.len() ) {
+			var known = variables.native.knownOf( found.packages );
+			found.gone = found.packages.filter(
+				function( name ) {
+					return !arrayFind( known, name );
+				}
+			);
+		}
 		var flatpaks = variables.flatpak.available() ? variables.flatpak.installed() : {};
 		for ( var id in ( arguments.saved.flatpaks ?: [] ) )
 			if ( isName( id ) && !structKeyExists( flatpaks, id ) )
@@ -112,6 +121,15 @@ class extends="bxos.core.BaseModel" {
 			if ( isName( app ) && !arrayFind( apps, app ) )
 				found.catalog.append( app );
 		return found;
+	}
+
+	/**
+	 * The packages that are installed now.
+	 *
+	 * @return A struct with their names as keys.
+	 */
+	function installed() {
+		return variables.native.installed();
 	}
 
 	/**
@@ -147,15 +165,22 @@ class extends="bxos.core.BaseModel" {
 				.packages
 				.len()
 		) {
-			var known = variables.native.knownOf( arguments.wanted.packages );
-			for ( var name in arguments.wanted.packages )
-				if ( !arrayFind( known, name ) )
-					left.append(
-						{
-							"name": name,
-							"why": "it is not in the repositories any more"
-						}
-					);
+			var gone = arguments.wanted.gone;
+			for ( var name in gone )
+				left.append(
+					{
+						"name": name,
+						"why": "it is not in the repositories any more"
+					}
+				);
+			var known = arguments
+				.wanted
+				.packages
+				.filter(
+					function( name ) {
+						return !arrayFind( gone, name );
+					}
+				);
 			if ( known.len() ) {
 				arguments.tell( "Installing " & known.len() & " packages" );
 				var run = variables.proc.exec( variables.native.installArgv( known ), 10800 );

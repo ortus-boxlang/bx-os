@@ -5,6 +5,7 @@
 --   cloud     which one (`bxos backup data places` has the list of services and their fields)
 --   key       the fields of a service with a key; the key is tried first (`bxos backup data connect`)
 --   browser   a service you sign in to (`bxos backup data sign-in`); this page goes on by itself
+-- The window that restores a machine uses the pages how, cloud, key and browser to reach a place that has backups already (M.find).
 -- Keys and the passphrase reach bxos through a file in the private folder in memory, never as an argument.
 
 local kit = require("./kit.luau")
@@ -21,6 +22,10 @@ local openFolders = function() end
 local view = "where"
 local facts = nil -- `backup data places --json`
 local chosen = nil -- { place = NAME or folder, label, icon }
+local isFinding = false -- for a restore: a place with backups is wanted, and the window asks for the passphrase itself
+local found = function(_place) end
+local install = nil -- installs a tool without a terminal, when the window can
+local opensAgain = "bxos/system:panel backups" -- what shows again after the browser
 local isRenewing = false -- only a new key for a place that is in use
 local note = nil
 local isOthers = false -- the services that are not so well known
@@ -49,6 +54,11 @@ local function labelOf(name)
 	return name, "server"
 end
 M.labelOf = labelOf
+
+-- What `backup data places` said; nil before it answered.
+function M.facts()
+	return facts
+end
 
 -- The private folder in memory for a file with a secret; empty when it is not known.
 function M.runtime()
@@ -94,11 +104,10 @@ local function freeName(id)
 end
 
 local function done(answer)
+	-- before "Connected" shows, because its button hands this on. The places are read again for the lists
+	chosen = { place = placeName, label = service.label, icon = service.icon }
 	connected = answer.data
-	M.fetch(function()
-		local label, icon = labelOf(placeName)
-		chosen = { place = placeName, label = label, icon = icon }
-	end)
+	M.fetch()
 	redraw()
 end
 
@@ -152,7 +161,7 @@ local function signIn()
 		end
 		note = { text = parts.sentence(why or "you were not signed in"), tone = "error" }
 		redraw()
-	end, "noctalia msg panel-open bxos/system:panel backups")
+	end, "noctalia msg panel-open " .. opensAgain)
 end
 
 local function stopSignIn()
@@ -271,6 +280,24 @@ function M.setup(render, onLeave, folders, terminal)
 	inTerminal = terminal
 end
 
+-- Lets a restore window use the pages of the cloud. onFound(place) gets { place, label, icon } when one is connected; installer(name) installs a tool;
+-- again is the panel that opens after the sign-in.
+function M.forRestore(render, onLeave, onFound, installer, again)
+	isFinding = true
+	redraw = render
+	leave = onLeave
+	found = onFound
+	install = installer
+	opensAgain = again
+end
+
+-- Shows the clouds to choose from.
+function M.find()
+	isRenewing = false
+	connected = nil
+	goTo("cloud")
+end
+
 -- Starts at the first page.
 function M.start()
 	isRenewing = false
@@ -371,6 +398,10 @@ end
 local function toolCard(name, why)
 	return parts.card({ key = "need-" .. name, glyph = "package", tone = "tertiary", title = name .. " is needed", sub = why, right = {
 		parts.button("install-" .. name, "Install", function()
+			if install ~= nil then
+				install(name)
+				return
+			end
 			inTerminal({ parts.commandLine({ "install", name, "--yes" }) })
 		end, "primary"),
 		parts.button("installed-" .. name, "Look again", function()
@@ -501,7 +532,11 @@ local function serviceGrid(rows, group)
 end
 
 local function cloudBody(items)
-	table.insert(items, parts.back("Which cloud?", "", function()
+	table.insert(items, parts.back("Which cloud?", isFinding and "The one your backups are in" or "", function()
+		if isFinding then
+			leave()
+			return
+		end
 		goTo("where")
 	end, parts.button("cloud-how", "How it works", function()
 		goTo("how")
@@ -541,11 +576,19 @@ local function nextButton()
 		end, "primary", "device-floppy")
 	end
 	return parts.button("connect-next", "Next: passphrase", function()
+		if isFinding then
+			found(chosen)
+			return
+		end
 		goTo("where")
 	end, "primary")
 end
 
 local function worksCard()
+	if isFinding then
+		local hasBackups = connected.has_backups == true
+		return parts.card({ key = "connect-works", glyph = hasBackups and "circle-check" or "alert-triangle", tone = hasBackups and "primary" or "tertiary", isOn = hasBackups, title = hasBackups and "Connected" or "Connected, but there are no backups in it", sub = hasBackups and "Your backups are there." or "Look at the name of the bucket or folder, or choose another cloud." })
+	end
 	return parts.card({ key = "connect-works", glyph = "circle-check", tone = "primary", isOn = true, title = "Connected", sub = isRenewing and "The key works. Your older backups are there." or connected.has_backups == true and "There are backups already. Use the passphrase you chose for them." or "The key works. Only what you back up goes there, locked." })
 end
 
@@ -580,7 +623,7 @@ local function keyBody(items)
 		table.insert(items, parts.small("The key is kept in your keyring, never in a settings file.", "connect-keyring"))
 	end
 	local test = parts.button("connect-test", isTrying and "Trying it..." or connected ~= nil and "Test again" or "Connect", connect, connected == nil and "primary" or nil, nil, isFull and not isTrying and facts.restic == true)
-	table.insert(items, parts.buttons("connect-buttons", connected ~= nil and { "", test, nextButton() } or { "", test }))
+	table.insert(items, parts.buttons("connect-buttons", connected ~= nil and { "", test, (not isFinding or connected.has_backups == true) and nextButton() or nil } or { "", test }))
 end
 
 local function browserBody(items)
@@ -594,7 +637,7 @@ local function browserBody(items)
 	if connected ~= nil then
 		table.insert(items, worksCard())
 		table.insert(items, parts.card({ key = "browser-folder", glyph = "folder", title = "Folder", sub = "BxOS-Backups" }))
-		table.insert(items, parts.buttons("browser-next", { "", nextButton() }))
+		table.insert(items, parts.buttons("browser-next", { "", (not isFinding or connected.has_backups == true) and nextButton() or parts.button("browser-other", "Choose another", backFromService) }))
 		return
 	end
 	table.insert(items, parts.hero("browser-hero", "world", "Finish in your browser", { "Sign in to " .. service.label .. " and allow it.", "BxOS never sees your password. The sign-in is kept in a file only you can read." }, {

@@ -25,8 +25,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * What can be chosen, for `backup data places`. Nothing is read over the network.
 	 *
-	 * @return The result, with { places: [ { name, label, icon, type, service, where, fields } ], disks: [ { path, label, free, free_text } ], services, restic, rclone,
-	 *   runtime }: runtime is the private folder where a screen writes a file with keys.
+	 * @return The result, with { places: [ { name, label, icon, type, service, where, fields } ], disks: [ { path, label, free, free_text, has_backups } ], files: [ { path, label, size_text } ], services, restic, rclone,
+	 *   runtime }: files are backups of a whole machine in one file, on a connected disk, in your home folder or in Downloads; runtime is the private folder where a screen writes a file with keys.
 	 */
 	function list() {
 		var settings = variables.data.readAll();
@@ -45,7 +45,12 @@ class extends="bxos.core.BaseModel" {
 		var disks = mounted( settings );
 		for ( var disk in disks )
 			lines.append(
-				disk.path & "   a disk, " & disk.free_text & " free"
+				disk.path & "   a disk, " & disk.free_text & " free" & ( disk.has_backups ? ", with backups" : "" )
+			);
+		var files = machineFiles();
+		for ( var file in files )
+			lines.append(
+				file.path & "   a machine in a file, " & file.size_text
 			);
 		if ( !lines.len() )
 			lines.append(
@@ -65,6 +70,7 @@ class extends="bxos.core.BaseModel" {
 			{
 				"places": rows,
 				"disks": disks,
+				"files": files,
 				"services": variables.services.all(),
 				"restic": variables.proc.has( "restic" ),
 				"rclone": variables.proc.has( "rclone" ),
@@ -152,11 +158,40 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The backups of a whole machine in one file (`bxos backup machine now --to=FILE`), where people keep them.
+	 *
+	 * @return An array of { path, label, size_text }.
+	 */
+	private function machineFiles() {
+		var folders = [ variables.environ.home(), variables.environ.home() & "/Downloads" ];
+		for ( var disk in connected() )
+			folders.append( disk.path );
+		var found = [];
+		for ( var folder in folders )
+			if ( directoryExists( folder ) )
+				for ( var path in directoryList(
+					folder,
+					false,
+					"path",
+					"*.bxos"
+				) )
+					if ( fileExists( path ) )
+						found.append(
+							{
+								"path": path,
+								"label": listLast( path, "/" ),
+								"size_text": variables.formatter.bytes( getFileInfo( path ).size )
+							}
+						);
+		return found;
+	}
+
+	/**
 	 * The disks that are connected and not a place yet.
 	 *
 	 * @param settings The settings (see BackupData.readAll).
 	 *
-	 * @return An array of { path, label, free, free_text }.
+	 * @return An array of { path, label, free, free_text, has_backups }.
 	 */
 	private function mounted( settings ) {
 		var used = {};
@@ -167,6 +202,19 @@ class extends="bxos.core.BaseModel" {
 					"/bxos-backup$",
 					""
 				) ] = true;
+		return connected().filter(
+			function( disk ) {
+				return !structKeyExists( used, disk.path );
+			}
+		);
+	}
+
+	/**
+	 * Every disk that is connected.
+	 *
+	 * @return An array of { path, label, free, free_text, has_backups }.
+	 */
+	private function connected() {
 		var found = [];
 		var run = variables.proc.exec(
 			[
@@ -187,10 +235,7 @@ class extends="bxos.core.BaseModel" {
 				" ",
 				"all"
 			);
-			if (
-				!reFind( "^(/run/media/|/media/|/mnt/)", path ) || find( "\x", path ) ||
-					structKeyExists( used, path )
-			)
+			if ( !reFind( "^(/run/media/|/media/|/mnt/)", path ) || find( "\x", path ) )
 				continue;
 			var free = val( listLast( line, " " ) );
 			found.append(
@@ -198,7 +243,9 @@ class extends="bxos.core.BaseModel" {
 					"path": path,
 					"label": listLast( path, "/" ),
 					"free": free,
-					"free_text": variables.formatter.bytes( free )
+					"free_text": variables.formatter.bytes( free ),
+					"has_backups": fileExists( path & "/bxos-backup/config" ) ||
+						( fileExists( path & "/config" ) && directoryExists( path & "/snapshots" ) )
 				}
 			);
 		}

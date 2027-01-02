@@ -155,6 +155,14 @@ homes.checkAnswer(
 		!find( "B2_ACCOUNT", bxos( "secrets list" ).output )
 );
 homes.checkAnswer(
+	"a service that fails without a word is refused too",
+	connect( "silent" ) == 6 && find( "Backblaze did not answer", last.output ) &&
+		!homes
+			.facts( ana, "backup data places" )
+			.places
+			.len()
+);
+homes.checkAnswer(
 	"--dry-run tries it and keeps nothing",
 	connect( "good", " --dry-run" ) == 0 &&
 		!homes
@@ -258,6 +266,29 @@ homes.checkAnswer(
 		fileRead( ana & "/.config/rclone/rclone.conf" ) == text
 );
 testkit.sh( "rmdir '#ana#/.config/rclone/rclone.conf.bxos'" );
+testkit.sh(
+	"mkdir -p '#runtime#/sign-in'; sleep 30 > /dev/null 2>&1 & echo $! > '#work#/sleeper'"
+);
+sleeper = trim( fileRead( work & "/sleeper" ) );
+testkit.text( runtime & "/sign-in/pid", sleeper & " 1" );
+homes.checkAnswer(
+	"a program that got the number of an old sign-in is not one, and --cancel leaves it alone",
+	homes.facts( ana, "backup data sign-in --status" ).state == "none" &&
+			!homes.facts( ana, "backup data sign-in --cancel" ).stopped &&
+		testkit.sh( "kill -0 #sleeper#" ).exitCode == 0
+);
+testkit.sh(
+	"set -- #sleeper#; printf '%s' ""$1 $(sed 's/.*) //' /proc/$1/stat | cut -d' ' -f20)"" > '#ana#/.local/state/bxos/sign-in.lock'"
+);
+homes.checkAnswer(
+	"a sign-in that is still tried in the cloud keeps others out",
+	bxos( "backup data sign-in drive --yes" ).exitCode == 4 && find( "being finished", last.output )
+);
+testkit.sh( "kill #sleeper#" );
+homes.checkAnswer(
+	"and when it is gone, the next one works",
+	bxos( "backup data sign-in drive --yes" ).exitCode == 0
+);
 homes.checkAnswer(
 	"Google Drive shows only the files of rclone",
 	find(
@@ -401,6 +432,9 @@ homes.checkAnswer(
 testkit.sh(
 	"kill $(cut -d' ' -f1 '#ana#/.local/state/bxos/backup-progress.lock')"
 );
+testkit.sh(
+	"ln -s first.conf '#ana#/.config/ghostty/changed'; ln -s first.conf '#ana#/.config/ghostty/removed'; ln -s first.conf '#ana#/.config/ghostty/same'"
+);
 homes.checkAnswer(
 	"a whole save",
 	bxos( "backup machine now --yes" ).exitCode == 0 && !directoryExists( runtime & "/backup" )
@@ -457,6 +491,9 @@ testkit.text(
 	"font-size = 14"
 );
 testkit.sh(
+	"cd '#ana#/.config/ghostty' && rm removed && ln -sfn other.conf changed && ln -sfn first.conf same"
+);
+testkit.sh(
 	"touch '#ana#/.config/kitty/kitty.conf'; rm '#ana#/.bashrc'"
 );
 testkit.text(
@@ -486,6 +523,15 @@ homes.checkAnswer(
 				changes( since, "terminal" )
 			) &&
 		!find( "kitty", changes( since, "terminal" ) )
+);
+homes.checkAnswer(
+	"links that point somewhere else or are gone, but not one that was made again",
+	find( "ghostty/changed", changes( since, "terminal" ) ) &&
+			find(
+				"deleted ~/.config/ghostty/removed",
+				changes( since, "terminal" )
+			) &&
+		!find( "ghostty/same", changes( since, "terminal" ) )
 );
 homes.checkAnswer(
 	"shortcuts and apps",

@@ -655,7 +655,7 @@ class extends="bxos.core.BaseModel" {
 		var saved = {};
 		var old = arguments.about.home & "/";
 		for ( var line in listToArray( run.output, char( 10 ) ) ) {
-			if ( !find( """type"":""file""", line ) )
+			if ( !find( """type"":""file""", line ) && !find( """type"":""symlink""", line ) )
 				continue;
 			var file = jsonDeserialize( line );
 			if ( left( file.path, len( old ) ) != old )
@@ -667,6 +667,7 @@ class extends="bxos.core.BaseModel" {
 			);
 			if ( len( groupOf( path, arguments.prefixes ) ) )
 				saved[ path ] = {
+					isLink: file.type == "symlink",
 					size: val( file.size ?: 0 ),
 					exact: variables.data.moments( file )
 				};
@@ -684,7 +685,7 @@ class extends="bxos.core.BaseModel" {
 			var argv = [
 				"sh",
 				"-c",
-				"cd ""$1"" || exit; shift; for file in ""$@""; do stat -c '%.9Y %.9Z %s' -- ""./$file"" 2>/dev/null || echo gone; done",
+				"cd ""$1"" || exit; shift; for file in ""$@""; do stat -c '%f %.9Y %.9Z %s' -- ""./$file"" 2>/dev/null || echo gone; done",
 				"sh",
 				mine
 			];
@@ -702,12 +703,16 @@ class extends="bxos.core.BaseModel" {
 						path: part[ i ],
 						kind: "-"
 					} );
-				else if ( val( listLast( now, " " ) ) != was.size )
+				// the first word is the mode in hexadecimal; a link has a000 in it. The save does not know the size of a link
+				else if (
+					( len( listFirst( now, " " ) ) == 4 && left( now, 1 ) == "a" ) != was.isLink ||
+						( !was.isLink && val( listLast( now, " " ) ) != was.size )
+				)
 					found.append( {
 						path: part[ i ],
 						kind: "M"
 					} );
-				else if ( now != was.exact & " " & was.size )
+				else if ( find( " " & was.exact & " ", now ) == 0 )
 					doubt.append( part[ i ] );
 			}
 		}

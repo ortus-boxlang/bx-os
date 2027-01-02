@@ -325,6 +325,16 @@ local function gear()
 	return ui.button({ key = "machine-gear", glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "Backup settings", onClick = openSettings })
 end
 
+local function openRestore()
+	noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/system:restore", "backups" })
+end
+
+-- A restore that runs, or was stopped.
+local function restoreCard()
+	local isRunning = machine.restore.running == true
+	return parts.card({ key = "machine-restoring", glyph = isRunning and "loader-2" or "player-pause", tone = "tertiary", isOn = true, title = isRunning and "Restoring your machine" or "Your restore is not finished", sub = isRunning and "You can keep using the desktop" or "It goes on from where it was", right = { parts.button("restore-open", isRunning and "Show" or "Go on", openRestore, "primary") } })
+end
+
 local function welcome()
 	return parts.card({ key = "machine-start", glyph = "device-laptop", tone = "primary", title = "My whole machine", sub = "Not saved yet", below = {
 		parts.hero("machine-hero", "device-laptop", "Save your whole machine", { "Settings, themes, plugins, apps, keys, Boxy and AI,", "ready for your next computer" }, {
@@ -332,6 +342,7 @@ local function welcome()
 				places.start()
 				goTo("setup")
 			end, "primary"),
+			parts.button("machine-restore", "Restore a machine", openRestore),
 		}),
 	} })
 end
@@ -476,6 +487,9 @@ local function mainBody(items)
 		return
 	end
 	local rows = {}
+	if type(machine.restore) == "table" and machine.restore.unfinished == true then
+		table.insert(rows, restoreCard())
+	end
 	if progress ~= nil then
 		table.insert(rows, progressCard())
 	elseif machine.ready == true then
@@ -493,6 +507,7 @@ local function mainBody(items)
 	table.insert(items, parts.button("backups-time", "Open BxTimeMachine", function()
 		noctalia.togglePanel("bxos/system:timemachine")
 	end, nil, "history"))
+	table.insert(items, parts.button("backups-restore", "Restore a machine from another place", openRestore, "ghost", "device-laptop"))
 end
 
 -- ---- the settings on screen ----
