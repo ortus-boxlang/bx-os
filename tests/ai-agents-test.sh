@@ -123,7 +123,11 @@ run tui ai-boxlang --json | jq -e '.data.items[0].name == "Boxy" and .data.items
 run ai agents stop Boxy >/dev/null; run ai agents forget Boxy --yes >/dev/null; rm -rf "$H/Agents/Boxy"
 out="$(run ai agents setup || true)"; [[ "$out" == *"Make Boxy"* && "$out" == *"Add --yes"* ]] || fail "the Boxy plan: $out"
 [[ ! -e "$H/Agents/Boxy" ]] || fail 'the plan made files'
-run ai agents setup --yes --no-start >/dev/null
+for off in --no-start --start=false; do
+	out="$(run ai agents setup "$off" || true)"; [[ "$out" == *"Make Boxy"* && "$out" != *"Start it:"* ]] || fail "the Boxy plan with $off: $out"
+done
+: > "$LOG"; run ai agents setup --yes --no-start >/dev/null
+! grep -q 'systemctl --user .*start.*bxos-agent-boxy' "$LOG" || fail "--no-start started Boxy: $(cat "$LOG")"
 for f in Agent.yml instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
 run ai agents --json | jq -e '.data.default == "Boxy" and ([.data.agents[] | select(.name == "Boxy")] | length) == 1' >/dev/null || fail 'Boxy is the default agent'
 # a second setup: nothing to do, then a changed file is refreshed and what was there is kept
