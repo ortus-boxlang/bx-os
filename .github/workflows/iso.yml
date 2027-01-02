@@ -98,9 +98,11 @@ jobs:
           - arch: x86_64
             runner: ubuntu-latest
             bin: bxos-linux-native
+            matchbox: matchbox-linux-x64
           - arch: aarch64
             runner: ubuntu-24.04-arm
             bin: bxos-linux-aarch64
+            matchbox: matchbox-linux-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -122,6 +124,18 @@ jobs:
           path: work/packages
           run-id: ${{ needs.plan.outputs.run }}
           github-token: ${{ github.token }}
+      # the newest stable MatchBox, carried on the ISO: install.sh then never asks the GitHub API for it (runners hit its request limit
+      # and sometimes cannot resolve it); fetched here with this run's GitHub login and checked against the release's SHA256SUMS
+      - name: Get MatchBox for the ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.matchbox }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/matchbox && cd work/matchbox
+          gh release download --repo ortus-boxlang/matchbox --pattern "$ASSET" --pattern SHA256SUMS
+          grep -E " \\*?$ASSET\$" SHA256SUMS | sha256sum -c -
+          mv "$ASSET" matchbox && chmod 755 matchbox
       - name: Build the ISO
         env:
           IMAGE: ${{ needs.plan.outputs.image }}
@@ -135,8 +149,8 @@ jobs:
           chmod +x work/bin/bxos
           mkdir -p out
           sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
-            -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \
-            -e PKG_DIR=/pkgs -e IMAGE -e SNAP -e IMAGE_COMMIT="${IMAGE_COMMIT::7}" -e BXOS_BUILD "$image" \
+            -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/matchbox/matchbox:/matchbox:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \
+            -e PKG_DIR=/pkgs -e MATCHBOX_BINARY=/matchbox -e IMAGE -e SNAP -e IMAGE_COMMIT="${IMAGE_COMMIT::7}" -e BXOS_BUILD "$image" \
             bash /src/try/iso/build-iso.sh
           sudo chown -R "$(id -u)" out
           cat out/iso-report-*.txt 2>/dev/null || true

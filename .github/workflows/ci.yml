@@ -981,9 +981,11 @@ jobs:
           - arch: x86_64
             runner: ubuntu-latest
             bxos: bxos-linux-native
+            matchbox: matchbox-linux-x64
           - arch: aarch64
             runner: ubuntu-24.04-arm
             bxos: bxos-linux-aarch64
+            matchbox: matchbox-linux-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     continue-on-error: true
@@ -999,6 +1001,17 @@ jobs:
         with:
           name: bxos-packages-${{ matrix.arch }}
           path: work/packages
+      # the newest stable MatchBox, carried on the ISO so the installs in job 12 never ask the GitHub API for it (as in iso.yml)
+      - name: Get MatchBox for the ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.matchbox }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/matchbox && cd work/matchbox
+          gh release download --repo ortus-boxlang/matchbox --pattern "$ASSET" --pattern SHA256SUMS
+          grep -E " \\*?$ASSET\$" SHA256SUMS | sha256sum -c -
+          mv "$ASSET" matchbox && chmod 755 matchbox
       - name: Build the ISO
         run: |
           set -euo pipefail
@@ -1006,8 +1019,8 @@ jobs:
           [[ "${{ matrix.arch }}" == aarch64 ]] && image=$(bash scripts/alarm-container.sh)
           mkdir -p out
           sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
-            -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \
-            -e PKG_DIR=/pkgs -e SNAP="$(date -u -d yesterday +%Y/%m)/01" -e IMAGE_COMMIT="${GITHUB_SHA::7}" "$image" \
+            -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/matchbox/matchbox:/matchbox:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \
+            -e PKG_DIR=/pkgs -e MATCHBOX_BINARY=/matchbox -e SNAP="$(date -u -d yesterday +%Y/%m)/01" -e IMAGE_COMMIT="${GITHUB_SHA::7}" "$image" \
             bash /src/try/iso/build-iso.sh
           sudo chown -R "$(id -u)" out
       - name: Report

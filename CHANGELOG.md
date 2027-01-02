@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Channels**: the bleeding-edge channel is now `snapshot` (it was `beta`) everywhere: `bxos update channel`, the installer's `--channel` and `--source`, the S3 folder `bxos/snapshot/`, and the `latest.json` key of the Try images and the ISO. `beta` is no longer accepted. The Mac package is `bxos-mac-VERSION.zip`.
 
 ### Fixed
+- **Live ISO installs**: installing over a partition that held another file system (the manual disk choice) no longer fails to mount the new system, and an install no longer asks the GitHub API for MatchBox: the ISO carries it.
 - **Backups**: the ages of backups were wrong outside the time zone UTC.
 - **Backups**: a save with a key that the cloud refuses waited for many minutes. It now says so in seconds.
 - **Backups**: the plan of `bxos backup repair` said that nothing was lost when files were.
