@@ -147,7 +147,7 @@ grep -qF 'resolvectl flush-caches' "$LOG" || fail '--yes did not run the flush'
 echo "dnsflush-test: ok"
 ```
 
-Then make CI know about it, or `tests/dry-test.sh` fails: add `bash tests/dnsflush-test.sh "$candidate"` next to the other test lines in `.github/workflows/ci.yml`. The shell syntax check finds the script by itself.
+Then make CI know about it, or `tests/dry-test.sh` fails: add `bash tests/dnsflush-test.sh "$candidate"` to `tests/native-tests.txt`. The shell syntax check finds the script by itself.
 
 ## 6. Run it all
 
@@ -167,7 +167,7 @@ bash tests/dry-test.sh
 - [ ] Class in `src/bxos/` with DocBox on the class and every function
 - [ ] Plan, `--dry-run` and `--yes` through `Mutation` (or `ConfigService` for files)
 - [ ] Output through `Out`, so `--json` works
-- [ ] A shell test, listed twice in `ci.yml`
+- [ ] A shell test, listed in `tests/native-tests.txt`
 - [ ] `bash scripts/format.sh` and `bash tests/dry-test.sh` pass
 
 ## Advanced
