@@ -65,5 +65,5 @@ grep -q '^	/+BxOS$' "$fac" && grep -q 'TARGET_OS_NAME="BxOS"' "$fac" || fail 'th
 grep -q '^	    //Snapshots$' "$fac" && grep -q '^	default_entry: 2$' "$fac" || fail 'limine.conf has //Snapshots and boots the kernel entry under /+BxOS'
 grep -q 'snapper --no-dbus -c root create-config /' "$fac" || fail 'the image has a snapper root config'
 grep -q 'Target = limine' "$fac" || fail 'a pacman hook copies a new Limine loader to the ESP'
-grep -q 'pkgs=(bxos-hyprbars limine-snapper-sync bxos-face)' "$root/scripts/build-packages.sh" && bash -n "$root/packaging/limine-snapper-sync/PKGBUILD" || fail 'limine-snapper-sync is built for [bxos] on both CPUs'
+grep -Eq '^\s*pkgs=\(.*\blimine-snapper-sync\b.*\)' "$root/scripts/build-packages.sh" && bash -n "$root/packaging/limine-snapper-sync/PKGBUILD" || fail 'limine-snapper-sync is built for [bxos] on both CPUs'
 echo "full-os-package-test ok"

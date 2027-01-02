@@ -2,9 +2,10 @@
 # Builds the BxOS packages for the CPU it runs on, as root in a clean Arch (x86_64) or Arch Linux ARM (aarch64) container:
 #   scripts/build-packages.sh OUTDIR [PACKAGE...]
 # Default packages: bxos-hyprbars, limine-snapper-sync (snapshots in the Limine boot menu of the Try images) and bxos-face (face sign-in,
-# website/docs/build/bxos-face.md) on both CPUs; ghostty and
+# website/docs/build/bxos-face.md) and bxos-jenv (jenv at a pinned commit for bxos java) on both CPUs; ghostty and
 # bxos-xremap-hypr on aarch64 only (x86_64 gets them from Arch and the AUR). bxos-try, the Try guest package, is built and published
-# by bx-os-try as its own [bxos-try] repository.
+# by bx-os-try as its own [bxos-try] repository. Every AUR package that packaging/aur.txt pins for this CPU is built too, as
+# aur/NAME, from that exact AUR commit.
 # Each one is built with makepkg as a throwaway "builder" user, after root installs its dependencies with pacman. The finished
 # .pkg.tar.zst files land in OUTDIR; scripts/build-pkg-repo.sh turns them into the repository folder. Used by CI job 7.
 # BXOS_PACKAGE_CACHE=DIR: a package whose files are already in DIR/NAME is taken from there and not built, and a package that is built
@@ -33,14 +34,25 @@ keep_in_cache() {
 	return 0
 }
 
+# aur_packages LIST CPU: prints aur/NAME for each package LIST (packaging/aur.txt) pins for CPU, in file order
+aur_packages() {
+	awk -v cpu="$2" '!/^#/ && NF >= 3 && index("," $3 ",", "," cpu ",") { print "aur/" $1 }' "$1"
+}
+
+# aur_commit LIST NAME: prints the AUR commit LIST pins for NAME; fails when NAME is not there
+aur_commit() {
+	awk -v name="$2" '!/^#/ && $1 == name { print $2; found = 1 } END { exit !found }' "$1"
+}
+
 [[ "${BUILD_PACKAGES_LIB:-0}" == 1 ]] && return 0
 out="${1:?output folder}"; shift
 cache="${BXOS_PACKAGE_CACHE:-}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cpu="$(uname -m)"
 if (( $# )); then pkgs=("$@"); else
-	pkgs=(bxos-hyprbars limine-snapper-sync bxos-face)
+	pkgs=(bxos-hyprbars limine-snapper-sync bxos-face bxos-jenv)
 	[[ "$cpu" == aarch64 ]] && pkgs+=(ghostty bxos-xremap-hypr)
+	mapfile -t -O "${#pkgs[@]}" pkgs < <(aur_packages "$root/packaging/aur.txt" "$cpu")
 fi
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 pacman -Syu --noconfirm --needed base-devel git sudo >/dev/null
@@ -61,8 +73,14 @@ deps() {
 
 for p in "${pkgs[@]}"; do
 	dir="$work/packaging/$p"
-	[[ -f "$dir/PKGBUILD" ]] || { echo "no such package: packaging/$p" >&2; exit 2; }
 	from_cache "$p" "$cache" "$dest" && continue
+	if [[ "$p" == aur/* ]]; then
+		# the AUR package at the pinned commit (a full clone, so any pinned commit can be checked out)
+		commit="$(aur_commit "$work/packaging/aur.txt" "${p#aur/}")" || { echo "not in packaging/aur.txt: ${p#aur/}" >&2; exit 2; }
+		dir="$work/$p"
+		su builder -c "git clone -q 'https://aur.archlinux.org/${p#aur/}.git' '$dir' && git -C '$dir' checkout -q '$commit'"
+	fi
+	[[ -f "$dir/PKGBUILD" ]] || { echo "no such package: $p" >&2; exit 2; }
 	before="$(ls "$dest")"
 	echo "==> $p for $cpu"
 	envs=()

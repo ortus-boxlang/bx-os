@@ -1,0 +1,1440 @@
+/**
+ * Keeps the BxOS package mirror: a weekly copy, on our S3, of every Arch Linux (x86_64) and Arch Linux ARM (aarch64)
+ * package the BxOS builds use, so the ISO, the Try images and the factory never download from outside sites
+ * (website/docs/try/mirror.md).
+ *
+ * Apart from `container` and `offline`, it reads and writes only local folders: the workflow (.github/workflows/mirror.yml) downloads what is on S3 first
+ * and uploads OUT afterwards. OUT holds the files at their S3 paths under bxos/mirror/:
+ *
+ *   MIRROR/pool/FILE                 every package file and its .sig, stored once (MIRROR is arch or archlinuxarm)
+ *   MIRROR/pool/manifest.json        name, size and SHA-256 of every file in pool/
+ *   MIRROR/DATE/...                  that week's package indexes only (x86_64: REPO/os/x86_64/REPO.db, aarch64:
+ *                                    aarch64/REPO/REPO.db), DATE as YYYY/MM/DD
+ *   MIRROR/lists/YYYY-MM-DD.txt      the package files that week's install set uses
+ *   MIRROR/latest.json               the newest week; MIRROR/stable.json the newest week that passed the nightly ISO
+ *
+ *   matchbox scripts/mirror.bxs snapshot --arch=ARCH --date=YYYY/MM/DD --lists=FILE[,FILE...] [--manifest=FILE]
+ *                                        [--out=DIR] [--summary=FILE] [--json]
+ *       Reads the week's indexes upstream, resolves the packages the lists name (and their dependencies), downloads the
+ *       files the pool lacks with pacman (which checks each file's SHA-256 and signature), and stages the indexes, the
+ *       new files, the updated manifest, the week's list and latest.json in OUT (default out/mirror). --manifest is the
+ *       published pool/manifest.json (none: an empty pool). Names not in the upstream repositories are reported and
+ *       skipped (for example packages that come from [bxos]). Exits 3, staging nothing, when a file or signature is
+ *       still missing after 5 tries.
+ *   matchbox scripts/mirror.bxs promote --arch=ARCH --date=YYYY/MM/DD --iso-run=ID [--out=DIR]
+ *       Writes MIRROR/stable.json for a week that passed the nightly ISO.
+ *   matchbox scripts/mirror.bxs prune --arch=ARCH --lists-dir=DIR --manifest=FILE --stable=YYYY/MM/DD [--keep=2]
+ *                                     [--out=DIR]
+ *       Keeps the stable week and the newest --keep weeks (their lists are in DIR, as on S3). Writes OUT/delete.txt
+ *       (the S3 paths under bxos/mirror/ to delete: old weeks' indexes and lists, and pool files no kept week uses) and
+ *       the pruned MIRROR/pool/manifest.json.
+ *   matchbox scripts/mirror.bxs servers --arch=ARCH --date=YYYY/MM/DD [--base=URL]
+ *       Prints the pacman Server lines that read from the mirror: the pool, then the week's indexes, then
+ *       the upstream as a safety net (the Arch Linux Archive for x86_64, mirror.archlinuxarm.org for aarch64).
+ *   matchbox scripts/mirror.bxs offline --arch=ARCH --date=YYYY/MM/DD [--base=URL] [--list=FILE] [--out=DIR]
+ *       Copies one week of the mirror for this CPU into OUT (the live ISO's /opt/bxos/offline), in the same layout as on
+ *       S3, so MIRROR_BASE=file://OUT serves a whole install with no network: the week's indexes, every file its list
+ *       names (checked against pool/manifest.json), and this CPU's pinned files (--list, default try/mirror/files.json).
+ *       Reads the network. Exits 3 when a file cannot be downloaded or does not match.
+ *   matchbox scripts/mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]
+ *       Stages the week's build containers: the x86_64 image (`docker save archlinux:latest | gzip`) and the Arch Linux
+ *       ARM root file system tarball, as containers/YYYY-MM-DD/FILE, with containers/latest.json naming them and their
+ *       SHA-256. --alarm-md5 is the .md5 file Arch Linux ARM publishes next to the tarball; a tarball that does not match
+ *       it is refused (exit 3).
+ *   matchbox scripts/mirror.bxs container --arch=ARCH [--base=URL] [--name=IMAGE]
+ *       Makes the build container from the mirror (reads the network, runs docker): downloads containers/latest.json
+ *       and this CPU's file, checks its SHA-256, then loads archlinux:latest (x86_64) or makes the Arch Linux ARM image
+ *       with scripts/alarm-container.sh (aarch64, default name bxos-alarm:latest). When the mirror has none or the file
+ *       does not match, it falls back to the upstream (Docker Hub, os.archlinuxarm.org). Prints the image name.
+ *   matchbox scripts/mirror.bxs files --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]
+ *       Downloads the pinned files the list names (try/mirror/files.json: JDKs, the Rust toolchain) that are not yet
+ *       published with the same SHA-256 (--have, the published files/manifest.json), checks each one's SHA-256 and
+ *       stages it in OUT/files/PATH with the new OUT/files/manifest.json. --cpu keeps only that CPU's files, --from reads
+ *       them from a copy of the mirror (BASE/PATH, for the ISO's offline files) in place of each file's own url.
+ *       Exits 3, keeping nothing of that file, when a download still fails or does not match after 5 tries.
+ *
+ * Settings (environment): PACMAN (default pacman), CURL (default curl), DOCKER (default docker), ALARM_CONTAINER (default
+ * scripts/alarm-container.sh next to this script), MIRROR_UPSTREAM (the upstream Server line, default the archive's
+ * DATE folder for x86_64 and mirror.archlinuxarm.org for aarch64), MIRROR_RETRY_WAIT (seconds before the second try,
+ * doubled after each, default 15), MIRROR_BASE (default https://downloads.ortussolutions.com/ortussolutions/bxos/mirror).
+ *
+ * Exit codes: 0 done, 1 failed, 2 bad arguments, 3 incomplete (files still missing).
+ */
+DEFAULT_BASE = "https://downloads.ortussolutions.com/ortussolutions/bxos/mirror";
+DATE_PATTERN = "^[0-9]{4}/[0-9]{2}/[0-9]{2}$";
+TRIES = 5;
+NEWLINE = char( 10 );
+ARCHITECTURES = {
+	"x86_64": {
+		folder: "arch",
+		repositories: [ "core", "extra" ]
+	},
+	"aarch64": {
+		folder: "archlinuxarm",
+		repositories: [
+			"core",
+			"extra",
+			"alarm",
+			"aur"
+		]
+	}
+};
+USAGE = [
+	"usage:",
+	"  mirror.bxs snapshot --arch=ARCH --date=YYYY/MM/DD --lists=FILE[,FILE...] [--manifest=FILE] [--out=DIR] [--summary=FILE] [--json]",
+	"  mirror.bxs promote  --arch=ARCH --date=YYYY/MM/DD --iso-run=ID [--out=DIR]",
+	"  mirror.bxs prune    --arch=ARCH --lists-dir=DIR --manifest=FILE --stable=YYYY/MM/DD [--keep=2] [--out=DIR]",
+	"  mirror.bxs servers  --arch=ARCH --date=YYYY/MM/DD [--base=URL]",
+	"  mirror.bxs files    --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]",
+	"  mirror.bxs offline  --arch=ARCH --date=YYYY/MM/DD [--base=URL] [--list=FILE] [--out=DIR]",
+	"  mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]",
+	"  mirror.bxs container --arch=ARCH [--base=URL] [--name=IMAGE]",
+	"ARCH is x86_64 or aarch64."
+].toList( NEWLINE );
+
+/**
+ * Prints a line to stderr.
+ *
+ * @param message The line to print.
+ *
+ * @return Nothing.
+ */
+function printError( message ) {
+	systemOutput(
+		arguments.message,
+		true,
+		true
+	);
+}
+
+/**
+ * Reads a text option from the command line.
+ *
+ * @param options The parsed options (CLIGetArgs().options).
+ * @param name The option's name, without the dashes.
+ * @param defaultValue The value when the option is missing or given without a value.
+ *
+ * @return The option's value as a string.
+ */
+function option(
+	options,
+	name,
+	defaultValue = ""
+) {
+	if ( !arguments.options.keyExists( arguments.name ) )
+		return arguments.defaultValue;
+	var value = arguments.options[ arguments.name ];
+	if ( !isSimpleValue( value ) || toString( value ) == "true" )
+		return arguments.defaultValue;
+	return toString( value );
+}
+
+/**
+ * The SHA-256 of a file, read in chunks.
+ *
+ * @param path The file.
+ *
+ * @return The digest as lowercase hex.
+ */
+function sha256( path ) {
+	return lCase(
+		hash(
+			arguments.path,
+			"SHA-256",
+			"utf-8",
+			1,
+			true
+		)
+	);
+}
+
+/**
+ * Writes a text file, creating its folders.
+ *
+ * @param path The file.
+ * @param content The text.
+ *
+ * @return Nothing.
+ */
+function writeText( path, content ) {
+	var folder = getDirectoryFromPath( arguments.path );
+	if ( !directoryExists( folder ) )
+		directoryCreate(
+			folder,
+			true,
+			true
+		);
+	fileWrite( arguments.path, arguments.content );
+}
+
+/**
+ * Reads the names in package list files: one name per line; blank lines and lines starting with a number sign are
+ * skipped.
+ *
+ * @param paths The list files.
+ *
+ * @return The unique names, sorted.
+ */
+function readNames( paths ) {
+	var found = {};
+	for ( var path in arguments.paths ) {
+		if ( !fileExists( path ) )
+			throw( message = "no such list file: " & path );
+		for ( var line in fileRead( path ).listToArray( NEWLINE ) ) {
+			var name = trim( line );
+			if ( len( name ) && left( name, 1 ) != char( 35 ) )
+				found[ name ] = true;
+		}
+	}
+	var names = found.keyArray();
+	names.sort( "textnocase" );
+	return names;
+}
+
+/**
+ * Reads the pool manifest: every file in the pool with its size and SHA-256.
+ *
+ * @param path The manifest file; "" or a missing file means an empty pool.
+ *
+ * @return A struct of file name to { size, sha256 }.
+ */
+function readManifest( path ) {
+	if ( !len( arguments.path ) || !fileExists( arguments.path ) )
+		return {};
+	var data = deserializeJSON( fileRead( arguments.path ) );
+	if ( !isStruct( data ) || !data.keyExists( "files" ) || !isStruct( data.files ) )
+		throw(
+			message = arguments.path & " is not a pool manifest"
+		);
+	return data.files;
+}
+
+/**
+ * Turns a YYYY/MM/DD date into the YYYY-MM-DD form used in file names.
+ *
+ * @param date The date as YYYY/MM/DD.
+ *
+ * @return The date as YYYY-MM-DD.
+ */
+function dashed( date ) {
+	return replace(
+		arguments.date,
+		"/",
+		"-",
+		"all"
+	);
+}
+
+/**
+ * The name S3 looks up when a URL path holds a plus sign: the same name with each plus sign as a space.
+ *
+ * @param file A package file name, for example glibc-2.44+r78-1-x86_64.pkg.tar.zst.
+ *
+ * @return The name with spaces in place of plus signs.
+ */
+function plusAlias( file ) {
+	return replace(
+		arguments.file,
+		"+",
+		" ",
+		"all"
+	);
+}
+
+/**
+ * The folder, under the mirror, that holds one repository's index for a week.
+ *
+ * @param architecture x86_64 or aarch64.
+ * @param date The week as YYYY/MM/DD.
+ * @param repository The repository, for example core.
+ *
+ * @return The path relative to the mirror folder, without a trailing slash.
+ */
+function indexFolder(
+	architecture,
+	date,
+	repository
+) {
+	if ( arguments.architecture == "x86_64" )
+		return arguments.date & "/" & arguments.repository & "/os/x86_64";
+	return arguments.date & "/aarch64/" & arguments.repository;
+}
+
+/**
+ * The upstream pacman Server line the snapshot downloads from.
+ *
+ * @param architecture x86_64 or aarch64.
+ * @param date The week as YYYY/MM/DD (the archive folder for x86_64).
+ *
+ * @return The Server value, with pacman's $repo and $arch words left in.
+ */
+function upstreamServer( architecture, date ) {
+	var configured = getSystemSetting( "MIRROR_UPSTREAM", "" );
+	if ( len( configured ) )
+		return configured;
+	if ( arguments.architecture == "x86_64" )
+		return "https://archive.archlinux.org/repos/" & arguments.date & "/$repo/os/$arch";
+	return "http://mirror.archlinuxarm.org/$arch/$repo";
+}
+
+/**
+ * The pacman Server lines that read from the mirror, in the order pacman should try them.
+ *
+ * @param architecture x86_64 or aarch64.
+ * @param date The week as YYYY/MM/DD.
+ * @param base The mirror's URL (bxos/mirror on the download site).
+ *
+ * @return An array of lines, each "Server = URL".
+ */
+function serverLines(
+	architecture,
+	date,
+	base
+) {
+	var mirror = arguments.base & "/" & ARCHITECTURES[ arguments.architecture ].folder;
+	var lines = [ "Server = " & mirror & "/pool" ];
+	if ( arguments.architecture == "x86_64" ) {
+		lines.append(
+			"Server = " & mirror & "/" & arguments.date & "/$repo/os/$arch"
+		);
+		lines.append(
+			"Server = https://archive.archlinux.org/repos/" & arguments.date & "/$repo/os/$arch"
+		);
+	} else {
+		lines.append(
+			"Server = " & mirror & "/" & arguments.date & "/$arch/$repo"
+		);
+		// Arch Linux ARM keeps no dated archive: its own mirror is the safety net, and may already have newer files
+		lines.append(
+			"Server = http://mirror.archlinuxarm.org/$arch/$repo"
+		);
+	}
+	return lines;
+}
+
+/**
+ * Runs pacman with a configuration file and a database folder of its own.
+ *
+ * @param configuration The pacman.conf to use.
+ * @param database The database folder (--dbpath).
+ * @param words The rest of pacman's arguments.
+ *
+ * @return A struct { exitCode, output, error }.
+ */
+function runPacman(
+	configuration,
+	database,
+	words
+) {
+	var all = [
+		"--config",
+		arguments.configuration,
+		"--dbpath",
+		arguments.database,
+		"--noconfirm"
+	];
+	all.append( arguments.words, true );
+	return systemExecute(
+		getSystemSetting( "PACMAN", "pacman" ),
+		all,
+		3600,
+		true
+	);
+}
+
+/**
+ * Runs a pacman download step up to TRIES times, waiting 15, 30, 60 and 120 seconds between tries (MIRROR_RETRY_WAIT
+ * sets the first wait).
+ *
+ * @param label What the step does, for the messages.
+ * @param configuration The pacman.conf to use.
+ * @param database The database folder.
+ * @param words pacman's arguments.
+ *
+ * @return The last try's struct { exitCode, output, error }.
+ */
+function runPacmanWithRetry(
+	label,
+	configuration,
+	database,
+	words
+) {
+	var wait = val( getSystemSetting( "MIRROR_RETRY_WAIT", "15" ) );
+	var result = {};
+	for ( var attempt = 1; attempt <= TRIES; attempt++ ) {
+		result = runPacman(
+			arguments.configuration,
+			arguments.database,
+			arguments.words
+		);
+		if ( result.exitCode == 0 )
+			return result;
+		if ( attempt < TRIES ) {
+			var seconds = wait * ( 2 ^ ( attempt - 1 ) );
+			printError(
+				"mirror: " & arguments.label & " failed (try " & attempt & " of " & TRIES & "); trying again in " & seconds & " s"
+			);
+			sleep( seconds * 1000 );
+		}
+	}
+	return result;
+}
+
+/**
+ * Writes the pacman.conf the snapshot uses: the upstream repositories for the CPU, with Arch's default signature rule
+ * so pacman checks every package's signature against the system keyring while it downloads.
+ *
+ * @param path Where to write it.
+ * @param architecture x86_64 or aarch64.
+ * @param server The upstream Server value.
+ *
+ * @return Nothing.
+ */
+function writePacmanConfiguration(
+	path,
+	architecture,
+	server
+) {
+	var lines = [
+		"[options]",
+		"Architecture = " & arguments.architecture,
+		"SigLevel = Required DatabaseOptional",
+		"DisableSandbox",
+		"ParallelDownloads = 5"
+	];
+	for ( var repository in ARCHITECTURES[ arguments.architecture ].repositories ) {
+		lines.append( "" );
+		lines.append( "[" & repository & "]" );
+		lines.append( "Server = " & arguments.server );
+	}
+	writeText(
+		arguments.path,
+		lines.toList( NEWLINE ) & NEWLINE
+	);
+}
+
+/**
+ * Makes one week's snapshot: indexes, the install set's files (downloading only what the pool lacks), the updated
+ * manifest, the week's list and latest.json, all staged in the output folder.
+ *
+ * @param options The parsed options: arch, date, lists, manifest, out, summary, json.
+ *
+ * @return The exit code: 0 done, 1 failed, 2 bad arguments, 3 incomplete.
+ */
+function runSnapshot( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var date = option( arguments.options, "date" );
+	var listPaths = option( arguments.options, "lists" ).listToArray( "," );
+	if ( !ARCHITECTURES.keyExists( architecture ) || !reFind( DATE_PATTERN, date ) || !listPaths.len() ) {
+		printError( USAGE );
+		return 2;
+	}
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	var mirror = out & "/" & ARCHITECTURES[ architecture ].folder;
+	var work = out & "/.work-" & architecture;
+	var pool = mirror & "/pool";
+	directoryCreate(
+		work & "/database",
+		true,
+		true
+	);
+	directoryCreate(
+		pool,
+		true,
+		true
+	);
+	var configuration = work & "/pacman.conf";
+	writePacmanConfiguration(
+		configuration,
+		architecture,
+		upstreamServer( architecture, date )
+	);
+	var database = work & "/database";
+
+	var sync = runPacmanWithRetry(
+		"reading the indexes",
+		configuration,
+		database,
+		[ "-Sy" ]
+	);
+	if ( sync.exitCode != 0 ) {
+		printError(
+			"mirror: could not read the upstream indexes: " & trim( sync.output & " " & sync.error )
+		);
+		return 1;
+	}
+
+	// The names the upstream repositories have; a listed name missing there is skipped, not an error (the [bxos]
+	// packages, or a package one CPU does not have).
+	var listing = runPacman(
+		configuration,
+		database,
+		[ "-Slq" ]
+	);
+	if ( listing.exitCode != 0 ) {
+		printError(
+			"mirror: could not list the upstream packages: " & trim( listing.output & " " & listing.error )
+		);
+		return 1;
+	}
+	var available = {};
+	for ( var name in listing.output.listToArray( NEWLINE ) )
+		available[ trim( name ) ] = true;
+	var names = [];
+	var notFound = [];
+	for ( var name in readNames( listPaths ) ) {
+		if ( available.keyExists( name ) )
+			names.append( name );
+		else
+			notFound.append( name );
+	}
+	if ( !names.len() ) {
+		printError(
+			"mirror: none of the listed packages is in the upstream repositories"
+		);
+		return 1;
+	}
+
+	// Every package the install set needs, dependencies included: "NAME FILE" per line.
+	var resolveWords = [
+		"-Sp",
+		"--print-format",
+		"%n %f"
+	];
+	resolveWords.append( names, true );
+	var resolved = runPacman(
+		configuration,
+		database,
+		resolveWords
+	);
+	if ( resolved.exitCode != 0 ) {
+		printError(
+			"mirror: could not resolve the package list: " & trim( resolved.output & " " & resolved.error )
+		);
+		return 1;
+	}
+	var fileOf = {};
+	for ( var line in resolved.output.listToArray( NEWLINE ) ) {
+		var words = trim( line ).listToArray( " " );
+		if ( words.len() == 2 && reFind( "[.]pkg[.]tar[.]", words[ 2 ] ) )
+			fileOf[ words[ 1 ] ] = words[ 2 ];
+	}
+	var manifest = readManifest( option( arguments.options, "manifest" ) );
+	var missingNames = [];
+	for ( var name in fileOf ) {
+		var file = fileOf[ name ];
+		if ( !manifest.keyExists( file ) || !manifest.keyExists( file & ".sig" ) )
+			missingNames.append( name );
+	}
+	missingNames.sort( "textnocase" );
+
+	if ( missingNames.len() ) {
+		var downloadWords = [
+			"-Sddw",
+			"--cachedir",
+			pool
+		];
+		downloadWords.append( missingNames, true );
+		var download = runPacmanWithRetry(
+			"downloading " & missingNames.len() & " packages",
+			configuration,
+			database,
+			downloadWords
+		);
+		if ( download.exitCode != 0 )
+			printError(
+				"mirror: the download ended with an error: " & trim( download.output & " " & download.error )
+			);
+	}
+
+	// Every file and signature must now be in the pool, published or just downloaded.
+	var stillMissing = [];
+	var newFiles = [];
+	var newBytes = 0;
+	for ( var name in fileOf ) {
+		for ( var file in [ fileOf[ name ], fileOf[ name ] & ".sig" ] ) {
+			if ( manifest.keyExists( file ) )
+				continue;
+			if ( !fileExists( pool & "/" & file ) ) {
+				stillMissing.append( file );
+				continue;
+			}
+			var size = getFileInfo( pool & "/" & file ).size;
+			manifest[ file ] = {
+				size: size,
+				sha256: sha256( pool & "/" & file )
+			};
+			newFiles.append( file );
+			newBytes += size;
+		}
+	}
+	if ( stillMissing.len() ) {
+		stillMissing.sort( "textnocase" );
+		printError(
+			"mirror: " & stillMissing.len() & " files are still missing after " & TRIES & " tries:"
+		);
+		for ( var file in stillMissing )
+			printError( "  " & file );
+		directoryDelete( mirror, true );
+		return 3;
+	}
+	// pacman leaves partial downloads and its lock files behind on failure; only package files and signatures stay.
+	for ( var entry in directoryList(
+		pool,
+		false,
+		"name"
+	) )
+		if ( !manifest.keyExists( entry ) )
+			fileDelete( pool & "/" & entry );
+	// S3 can read a plus sign in a URL path as a space, so a file whose name has one is also stored under that name.
+	for ( var file in newFiles )
+		if ( find( "+", file ) )
+			fileCopy(
+				pool & "/" & file,
+				pool & "/" & plusAlias( file )
+			);
+
+	for ( var repository in ARCHITECTURES[ architecture ].repositories ) {
+		var source = database & "/sync/" & repository & ".db";
+		if ( !fileExists( source ) )
+			continue;
+		var target = mirror & "/" & indexFolder(
+			architecture,
+			date,
+			repository
+		) & "/" & repository & ".db";
+		directoryCreate(
+			getDirectoryFromPath( target ),
+			true,
+			true
+		);
+		fileCopy( source, target );
+	}
+
+	var files = [];
+	for ( var name in fileOf ) {
+		files.append( fileOf[ name ] );
+		files.append( fileOf[ name ] & ".sig" );
+	}
+	files.sort( "textnocase" );
+	writeText(
+		mirror & "/lists/" & dashed( date ) & ".txt",
+		files.toList( NEWLINE ) & NEWLINE
+	);
+	writeText(
+		pool & "/manifest.json",
+		jsonSerialize( {
+			schema: 1,
+			files: manifest
+		} )
+	);
+	var latest = {
+		schema: 1,
+		date: date,
+		arch: architecture,
+		packages: fileOf.count(),
+		made: dateTimeFormat( now(), "yyyy-mm-dd'T'HH:nn:ss" ),
+		run: getSystemSetting( "GITHUB_RUN_ID", "" )
+	};
+	writeText(
+		mirror & "/latest.json",
+		jsonSerialize( latest )
+	);
+	directoryDelete( work, true );
+
+	var result = {
+		arch: architecture,
+		date: date,
+		packages: fileOf.count(),
+		new_files: newFiles.len(),
+		new_mb: round( newBytes / 1048576 ),
+		not_found: notFound,
+		missing: [],
+		staged: out
+	};
+	writeSummary( option( arguments.options, "summary" ), result );
+	if ( arguments.options.keyExists( "json" ) )
+		println(
+			jsonSerialize( {
+				schema: 1,
+				data: result
+			} )
+		);
+	else
+		println(
+			"mirror: " & architecture & " " & date & ": " & result.packages & " packages, " & result.new_files & " new files (" & result.new_mb & " MB), " & notFound.len() & " names not upstream"
+		);
+	return 0;
+}
+
+/**
+ * Adds a snapshot's results to the GitHub run page summary, as a Markdown table.
+ *
+ * @param path The summary file ($GITHUB_STEP_SUMMARY); "" writes nothing.
+ * @param result The snapshot's result: arch, date, packages, new_files, new_mb, not_found.
+ *
+ * @return Nothing.
+ */
+function writeSummary( path, result ) {
+	if ( !len( arguments.path ) )
+		return;
+	var lines = [
+		"###### Mirror " & arguments.result.arch & " " & arguments.result.date,
+		"",
+		"| Packages | New files | New MB | Names not upstream |",
+		"|---|---|---|---|",
+		"| " & arguments.result.packages & " | " & arguments.result.new_files & " | " & arguments.result.new_mb & " | " & (
+			arguments
+					.result
+					.not_found
+					.len()
+				? arguments
+					.result
+					.not_found
+					.toList( ", " )
+				: "none"
+		) & " |",
+		""
+	];
+	var existing = fileExists( arguments.path ) ? fileRead( arguments.path ) : "";
+	writeText(
+		arguments.path,
+		existing & lines.toList( NEWLINE ) & NEWLINE
+	);
+}
+
+/**
+ * Writes stable.json for a week that passed the nightly ISO.
+ *
+ * @param options The parsed options: arch, date, iso-run, out.
+ *
+ * @return The exit code: 0 done, 2 bad arguments.
+ */
+function runPromote( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var date = option( arguments.options, "date" );
+	var isoRun = option( arguments.options, "iso-run" );
+	if (
+		!ARCHITECTURES.keyExists( architecture ) || !reFind( DATE_PATTERN, date ) || !reFind( "^[0-9]+$", isoRun )
+	) {
+		printError( USAGE );
+		return 2;
+	}
+	var mirror = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	) & "/" & ARCHITECTURES[ architecture ].folder;
+	writeText(
+		mirror & "/stable.json",
+		jsonSerialize(
+			{
+				schema: 1,
+				date: date,
+				arch: architecture,
+				promoted: dateTimeFormat( now(), "yyyy-mm-dd'T'HH:nn:ss" ),
+				iso_run: isoRun
+			}
+		)
+	);
+	println(
+		"mirror: " & architecture & " stable is now " & date
+	);
+	return 0;
+}
+
+/**
+ * Works out what to delete: weeks older than the stable week and the newest kept weeks, and pool files no kept week
+ * uses.
+ *
+ * @param options The parsed options: arch, lists-dir, manifest, stable, keep, out.
+ *
+ * @return The exit code: 0 done, 1 failed, 2 bad arguments.
+ */
+function runPrune( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var listsFolder = option( arguments.options, "lists-dir" );
+	var manifestPath = option( arguments.options, "manifest" );
+	var stable = option( arguments.options, "stable" );
+	var keep = val(
+		option(
+			arguments.options,
+			"keep",
+			"2"
+		)
+	);
+	if (
+		!ARCHITECTURES.keyExists( architecture ) || !directoryExists( listsFolder ) ||
+					!fileExists( manifestPath ) ||
+				!reFind( DATE_PATTERN, stable ) ||
+			keep < 1
+	) {
+		printError( USAGE );
+		return 2;
+	}
+	var folder = ARCHITECTURES[ architecture ].folder;
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	var weeks = [];
+	for ( var entry in directoryList(
+		listsFolder,
+		false,
+		"name",
+		"*.txt"
+	) ) {
+		var week = replace(
+			reReplace(
+				entry,
+				"[.]txt$",
+				""
+			),
+			"-",
+			"/",
+			"all"
+		);
+		if ( reFind( DATE_PATTERN, week ) )
+			weeks.append( week );
+	}
+	weeks.sort( "text", "desc" );
+	if ( !arrayFind( weeks, stable ) ) {
+		printError(
+			"mirror: the stable week " & stable & " has no list in " & listsFolder & "; nothing pruned"
+		);
+		return 1;
+	}
+	var kept = {};
+	kept[ stable ] = true;
+	for ( var i = 1; i <= min( keep, weeks.len() ); i++ )
+		kept[ weeks[ i ] ] = true;
+
+	var used = {};
+	var deletions = [];
+	for ( var week in weeks ) {
+		if ( kept.keyExists( week ) ) {
+			for ( var line in fileRead( listsFolder & "/" & dashed( week ) & ".txt" ).listToArray( NEWLINE ) )
+				if ( len( trim( line ) ) )
+					used[ trim( line ) ] = true;
+		} else {
+			deletions.append( folder & "/" & week & "/" );
+			deletions.append( folder & "/lists/" & dashed( week ) & ".txt" );
+		}
+	}
+	var manifest = readManifest( manifestPath );
+	for ( var file in manifest.keyArray() ) {
+		if ( used.keyExists( file ) )
+			continue;
+		deletions.append( folder & "/pool/" & file );
+		if ( find( "+", file ) )
+			deletions.append( folder & "/pool/" & plusAlias( file ) );
+		manifest.delete( file );
+	}
+	writeText(
+		out & "/delete.txt",
+		deletions.len() ? deletions.toList( NEWLINE ) & NEWLINE : ""
+	);
+	writeText(
+		out & "/" & folder & "/pool/manifest.json",
+		jsonSerialize( {
+			schema: 1,
+			files: manifest
+		} )
+	);
+	println(
+		"mirror: " & architecture & ": keeping " & kept.count() & " weeks, " & deletions.len() & " paths to delete"
+	);
+	return 0;
+}
+
+/**
+ * Prints the pacman Server lines for a week.
+ *
+ * @param options The parsed options: arch, date, base.
+ *
+ * @return The exit code: 0 done, 2 bad arguments.
+ */
+function runServers( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var date = option( arguments.options, "date" );
+	if ( !ARCHITECTURES.keyExists( architecture ) || !reFind( DATE_PATTERN, date ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var base = option(
+		arguments.options,
+		"base",
+		getSystemSetting( "MIRROR_BASE", DEFAULT_BASE )
+	);
+	for ( var line in serverLines(
+		architecture,
+		date,
+		base
+	) )
+		println( line );
+	return 0;
+}
+
+/**
+ * Downloads one pinned file to a path and checks its SHA-256, up to TRIES times, waiting 15, 30, 60 and 120 seconds
+ * between tries (MIRROR_RETRY_WAIT sets the first wait). A file that does not match is deleted and downloaded again.
+ *
+ * @param url Where to download it from (https:// or file://).
+ * @param path Where to write it; its folder is made when missing.
+ * @param expected The SHA-256 it must have, lowercase hex.
+ *
+ * @return An empty string when the file is there and matches, else the reason of the last try.
+ */
+function downloadChecked(
+	url,
+	path,
+	expected
+) {
+	var wait = val( getSystemSetting( "MIRROR_RETRY_WAIT", "15" ) );
+	var part = arguments.path & ".part";
+	var reason = "";
+	directoryCreate(
+		getDirectoryFromPath( arguments.path ),
+		true,
+		true
+	);
+	for ( var attempt = 1; attempt <= TRIES; attempt++ ) {
+		var result = systemExecute(
+			getSystemSetting( "CURL", "curl" ),
+			[
+				"-fsSL",
+				"-o",
+				part,
+				arguments.url
+			],
+			3600,
+			true
+		);
+		if ( result.exitCode != 0 ) {
+			reason = "download failed (curl exit " & result.exitCode & ")";
+		} else if ( sha256( part ) != arguments.expected ) {
+			reason = "SHA-256 is " & sha256( part ) & ", the list pins " & arguments.expected;
+		} else {
+			fileMove( part, arguments.path );
+			return "";
+		}
+		if ( fileExists( part ) )
+			fileDelete( part );
+		if ( attempt < TRIES ) {
+			var seconds = wait * ( 2 ^ ( attempt - 1 ) );
+			printError(
+				"mirror: " & arguments.url & ": " & reason & " (try " & attempt & " of " & TRIES & "); trying again in " & seconds & " s"
+			);
+			sleep( seconds * 1000 );
+		}
+	}
+	return reason;
+}
+
+/**
+ * Stages the pinned files of a list that the mirror does not have yet (or has with another SHA-256), and the new
+ * files/manifest.json.
+ *
+ * @param options The parsed options: list, have, cpu, from, out.
+ *
+ * @return The exit code: 0 done, 2 bad arguments, 3 a file could not be downloaded or does not match.
+ */
+function runFiles( options ) {
+	var listPath = option( arguments.options, "list" );
+	var cpu = option( arguments.options, "cpu" );
+	var from = option( arguments.options, "from" );
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	if ( !len( listPath ) || !fileExists( listPath ) || ( len( cpu ) && !ARCHITECTURES.keyExists( cpu ) ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var list = jsonDeserialize( fileRead( listPath ) );
+	var havePath = option( arguments.options, "have" );
+	var have = len( havePath ) && fileExists( havePath ) ? jsonDeserialize( fileRead( havePath ) ).files : {};
+	var manifest = {};
+	var fetched = 0;
+	var kept = 0;
+	for ( var entry in list.files ) {
+		if ( len( cpu ) && !arrayFind( entry.cpus, cpu ) )
+			continue;
+		manifest[ entry.path ] = { sha256: entry.sha256 };
+		if ( have.keyExists( entry.path ) && have[ entry.path ].sha256 == entry.sha256 ) {
+			kept++;
+			continue;
+		}
+		var source = len( from )
+			? reReplace(
+				from,
+				"/+$",
+				""
+			) & "/" & entry.path
+			: entry.url;
+		var reason = downloadChecked(
+			source,
+			out & "/files/" & entry.path,
+			entry.sha256
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & entry.path & ": " & reason );
+			return 3;
+		}
+		fetched++;
+	}
+	writeText(
+		out & "/files/manifest.json",
+		jsonSerialize( {
+			schema: 1,
+			files: manifest
+		} )
+	);
+	println(
+		"mirror: files: " & fetched & " downloaded, " & kept & " already on the mirror"
+	);
+	return 0;
+}
+
+/**
+ * Downloads one file of the mirror to a path unless it is already there with the right SHA-256.
+ *
+ * @param base The mirror's URL.
+ * @param path The file's path under the mirror (for example arch/pool/FILE).
+ * @param out The folder that stands for the mirror.
+ * @param expected The SHA-256 it must have; "" when the mirror does not list one (indexes), then it is always fetched.
+ *
+ * @return An empty string when the file is there, else why it is not.
+ */
+function copyFromMirror(
+	base,
+	path,
+	out,
+	expected
+) {
+	var target = arguments.out & "/" & arguments.path;
+	if ( len( arguments.expected ) && fileExists( target ) && sha256( target ) == arguments.expected )
+		return "";
+	// S3 reads a plus sign in a path as a space: ask for the file by its real name
+	var url = arguments.base & "/" & replace(
+		arguments.path,
+		"+",
+		"%2B",
+		"all"
+	);
+	if ( len( arguments.expected ) )
+		return downloadChecked(
+			url,
+			target,
+			arguments.expected
+		);
+	directoryCreate(
+		getDirectoryFromPath( target ),
+		true,
+		true
+	);
+	var result = systemExecute(
+		getSystemSetting( "CURL", "curl" ),
+		[
+			"-fsSL",
+			"--retry",
+			"5",
+			"-o",
+			target,
+			url
+		],
+		600,
+		true
+	);
+	return result.exitCode == 0 ? "" : "download failed (curl exit " & result.exitCode & ")";
+}
+
+/**
+ * Copies one week of the mirror for a CPU into a local folder with the mirror's layout: the week's indexes, the
+ * files its list names, and the CPU's pinned files.
+ *
+ * @param options The parsed options: arch, date, base, list, out.
+ *
+ * @return The exit code: 0 done, 1 failed, 2 bad arguments, 3 a file could not be downloaded or does not match.
+ */
+function runOffline( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var date = option( arguments.options, "date" );
+	if ( !ARCHITECTURES.keyExists( architecture ) || !reFind( DATE_PATTERN, date ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var base = reReplace(
+		option(
+			arguments.options,
+			"base",
+			getSystemSetting( "MIRROR_BASE", DEFAULT_BASE )
+		),
+		"/+$",
+		""
+	);
+	var out = option(
+		arguments.options,
+		"out",
+		"out/offline"
+	);
+	var folder = ARCHITECTURES[ architecture ].folder;
+	var reason = "";
+	// the week's list and the pool's manifest say which files to copy and what each must hash to
+	for ( var path in [ folder & "/lists/" & dashed( date ) & ".txt", folder & "/pool/manifest.json" ] ) {
+		reason = copyFromMirror(
+			base,
+			path,
+			out,
+			""
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & base & "/" & path & ": " & reason );
+			return 3;
+		}
+	}
+	for ( var repository in ARCHITECTURES[ architecture ].repositories ) {
+		var index = folder & "/" & indexFolder(
+			architecture,
+			date,
+			repository
+		) & "/" & repository & ".db";
+		reason = copyFromMirror(
+			base,
+			index,
+			out,
+			""
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & base & "/" & index & ": " & reason );
+			return 3;
+		}
+	}
+	var manifest = readManifest( out & "/" & folder & "/pool/manifest.json" );
+	var names = readNames(
+		[ out & "/" & folder & "/lists/" & dashed( date ) & ".txt" ]
+	);
+	var copied = 0;
+	for ( var name in names ) {
+		if ( !manifest.keyExists( name ) ) {
+			printError(
+				"mirror: " & name & " is in the week's list but not in the pool's manifest"
+			);
+			return 3;
+		}
+		reason = copyFromMirror(
+			base,
+			folder & "/pool/" & name,
+			out,
+			manifest[ name ].sha256
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & name & ": " & reason );
+			return 3;
+		}
+		copied++;
+	}
+	// the manifest and the list have done their job: the copy is read by pacman, which needs neither
+	fileDelete( out & "/" & folder & "/pool/manifest.json" );
+	directoryDelete( out & "/" & folder & "/lists", true );
+	var pinned = runFiles(
+		{
+			list: option(
+				arguments.options,
+				"list",
+				getDirectoryFromPath( getCurrentTemplatePath() ) & "../try/mirror/files.json"
+			),
+			cpu: architecture,
+			from: base & "/files",
+			out: out
+		}
+	);
+	if ( pinned != 0 )
+		return pinned;
+	println(
+		"mirror: offline copy of " & date & " for " & architecture & ": " & copied & " files in " & out
+	);
+	return 0;
+}
+
+/**
+ * Stages the week's build containers and containers/latest.json.
+ *
+ * @param options The parsed options: date, x86, alarm, alarm-md5, out.
+ *
+ * @return The exit code: 0 done, 2 bad arguments, 3 the Arch Linux ARM tarball does not match its .md5 file.
+ */
+function runContainers( options ) {
+	var date = option( arguments.options, "date" );
+	var x86 = option( arguments.options, "x86" );
+	var alarm = option( arguments.options, "alarm" );
+	if ( !reFind( DATE_PATTERN, date ) || !fileExists( x86 ) || !fileExists( alarm ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var md5Path = option( arguments.options, "alarm-md5" );
+	if ( len( md5Path ) ) {
+		var expected = lCase( listFirst( trim( fileRead( md5Path ) ), " " ) );
+		var actual = lCase(
+			hash(
+				alarm,
+				"MD5",
+				"utf-8",
+				1,
+				true
+			)
+		);
+		if ( expected != actual ) {
+			printError(
+				"mirror: the Arch Linux ARM tarball's MD5 is " & actual & ", its .md5 file says " & expected
+			);
+			return 3;
+		}
+	}
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	var folder = "containers/" & dashed( date );
+	var entries = {
+		"x86_64": {
+			path: folder & "/archlinux-x86_64.tar.gz",
+			source: x86
+		},
+		"aarch64": {
+			path: folder & "/ArchLinuxARM-aarch64.tar.gz",
+			source: alarm
+		}
+	};
+	var latest = {
+		schema: 1,
+		date: date
+	};
+	for ( var cpu in entries ) {
+		var target = out & "/" & entries[ cpu ].path;
+		directoryCreate(
+			getDirectoryFromPath( target ),
+			true,
+			true
+		);
+		fileCopy( entries[ cpu ].source, target );
+		latest[ cpu ] = {
+			path: entries[ cpu ].path,
+			sha256: sha256( target ),
+			size: getFileInfo( target ).size
+		};
+	}
+	writeText(
+		out & "/containers/latest.json",
+		jsonSerialize( latest )
+	);
+	println( "mirror: containers for " & date & " staged" );
+	return 0;
+}
+
+/**
+ * Makes the build container for a CPU from the mirror, or from the upstream when the mirror has none.
+ *
+ * @param options The parsed options: arch, base, name.
+ *
+ * @return The exit code: 0 done (the image name is printed), 1 failed, 2 bad arguments.
+ */
+function runContainer( options ) {
+	var architecture = option( arguments.options, "arch" );
+	if ( !ARCHITECTURES.keyExists( architecture ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var base = reReplace(
+		option(
+			arguments.options,
+			"base",
+			getSystemSetting( "MIRROR_BASE", DEFAULT_BASE )
+		),
+		"/+$",
+		""
+	);
+	var name = option(
+		arguments.options,
+		"name",
+		architecture == "x86_64" ? "archlinux:latest" : "bxos-alarm:latest"
+	);
+	var docker = getSystemSetting( "DOCKER", "docker" );
+	var alarmScript = getSystemSetting(
+		"ALARM_CONTAINER",
+		getDirectoryFromPath( getCurrentTemplatePath() ) & "alarm-container.sh"
+	);
+	var work = getTempDirectory() & "/bxos-container-" & createUUID();
+	var tarball = "";
+	directoryCreate(
+		work,
+		true,
+		true
+	);
+	if ( base != "none" ) {
+		var index = work & "/latest.json";
+		var fetched = systemExecute(
+			getSystemSetting( "CURL", "curl" ),
+			[
+				"-fsSL",
+				"--retry",
+				"3",
+				"-o",
+				index,
+				base & "/containers/latest.json"
+			],
+			300,
+			true
+		);
+		if ( fetched.exitCode == 0 && fileExists( index ) ) {
+			var latest = jsonDeserialize( fileRead( index ) );
+			if ( latest.keyExists( architecture ) ) {
+				var file = work & "/" & listLast( latest[ architecture ].path, "/" );
+				var reason = downloadChecked(
+					base & "/" & latest[ architecture ].path,
+					file,
+					latest[ architecture ].sha256
+				);
+				if ( len( reason ) )
+					printError(
+						"mirror: container from the mirror: " & reason & "; using the upstream"
+					);
+				else
+					tarball = file;
+			}
+		} else {
+			printError(
+				"mirror: the mirror has no containers/latest.json; using the upstream"
+			);
+		}
+	}
+	var result = {};
+	if ( architecture == "x86_64" ) {
+		result = len( tarball )
+			? systemExecute(
+				docker,
+				[
+					"load",
+					"-i",
+					tarball
+				],
+				1800,
+				true
+			)
+			: systemExecute(
+				docker,
+				[ "pull", "archlinux:latest" ],
+				1800,
+				true
+			);
+		if ( result.exitCode == 0 && name != "archlinux:latest" )
+			result = systemExecute(
+				docker,
+				[
+					"tag",
+					"archlinux:latest",
+					name
+				],
+				60,
+				true
+			);
+	} else {
+		// alarm-container.sh reads ALARM_TARBALL from its environment: an empty one downloads from os.archlinuxarm.org;
+		// ALARM_MIRRORLIST points its first update at the mirror's newest week, when there is one
+		var mirrorList = "";
+		var week = work & "/week.json";
+		if (
+			base != "none" &&
+				systemExecute(
+						getSystemSetting( "CURL", "curl" ),
+						[
+							"-fsSL",
+							"--retry",
+							"3",
+							"-o",
+							week,
+							base & "/archlinuxarm/latest.json"
+						],
+						300,
+						true
+					).exitCode ==
+					0
+		)
+			mirrorList = serverLines(
+				"aarch64",
+				jsonDeserialize( fileRead( week ) ).date,
+				base
+			).toList( NEWLINE );
+		result = systemExecute(
+			"env",
+			[
+				"ALARM_TARBALL=" & tarball,
+				"ALARM_MIRRORLIST=" & mirrorList,
+				"bash",
+				alarmScript,
+				name
+			],
+			7200,
+			true
+		);
+	}
+	if ( directoryExists( work ) )
+		directoryDelete( work, true );
+	if ( result.exitCode != 0 ) {
+		printError(
+			"mirror: could not make the " & architecture & " container: " & trim( result.error )
+		);
+		return 1;
+	}
+	println( name );
+	return 0;
+}
+
+/**
+ * Runs the command the arguments name.
+ *
+ * @param commandLine The parsed command line (CLIGetArgs()): positionals and options.
+ *
+ * @return The exit code (2 for a usage error).
+ */
+function main( commandLine ) {
+	var command = arguments
+			.commandLine
+			.positionals
+			.len()
+		? arguments.commandLine.positionals[ 1 ]
+		: "";
+	var options = arguments.commandLine.options;
+	try {
+		if ( command == "snapshot" )
+			return runSnapshot( options );
+		if ( command == "promote" )
+			return runPromote( options );
+		if ( command == "prune" )
+			return runPrune( options );
+		if ( command == "servers" )
+			return runServers( options );
+		if ( command == "files" )
+			return runFiles( options );
+		if ( command == "offline" )
+			return runOffline( options );
+		if ( command == "containers" )
+			return runContainers( options );
+		if ( command == "container" )
+			return runContainer( options );
+	} catch ( any error ) {
+		printError( "mirror: " & error.message );
+		return 1;
+	}
+	printError( USAGE );
+	return 2;
+}
+
+CLIExit( main( CLIGetArgs() ) );

@@ -39,8 +39,12 @@
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
 #   SRC=/src                  a bx-os checkout (bootstrap/install.sh, box.json, packaging/bxos-full-os)
 #   BXOS_BINARY=/bxos         the bxos program to install (the CI build for this CPU)
-#   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64). Arch Linux ARM keeps no snapshots: an aarch64 build uses its
-#                             live mirror (MIRROR_AARCH64) and records SNAP only as the date of the package set
+#   SNAP=2026/12/01           the package mirror week (YYYY/MM/DD) the build reads (try/mirror/servers.sh: the pool, that week,
+#                             then upstream); MIRROR_BASE=URL another mirror, or none for Arch's own servers. The finished system keeps
+#                             the upstream line: the Arch Linux Archive for SNAP (x86_64), mirror.archlinuxarm.org (aarch64).
+#                             Rust (RUSTUP_DIST_SERVER) and the JDKs (BXOS_JAVA_MIRROR) come from the mirror's files/ folder too.
+#                             MIRROR_BASE=file:///PATH (the live ISO's /opt/bxos/offline) is bind-mounted at the same path in the new
+#                             system while it is built, so a whole install reads it with no network
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
 #   TRY_PKG_URL=URL           the Try guest package repository ([bxos-try], published by bx-os-try, signed with the same key as [bxos])
@@ -75,9 +79,15 @@ SIZE=${SIZE:-48G}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
 	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
-	aarch64) MIRROR="${MIRROR_AARCH64:-http://mirror.archlinuxarm.org/\$arch/\$repo}"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
+	aarch64) MIRROR="http://mirror.archlinuxarm.org/\$arch/\$repo"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
 	*) echo "no image for $ARCH (x86_64 and aarch64)" >&2; exit 2 ;;
 esac
+# MIRROR is what the finished system keeps; the build itself reads the BxOS package mirror first (try/mirror/servers.sh)
+. "$SRC/try/mirror/servers.sh"; BUILD_SERVERS=$(mirror_servers "$ARCH" "$SNAP")
+# the pinned files the build downloads from the mirror too: rustup's toolchain and bxos java's JDKs (try/mirror/files.json)
+MIRROR_FILES=$(mirror_files)
+MIRROR_ENV=()
+[[ -z "$MIRROR_FILES" ]] || MIRROR_ENV=(RUSTUP_DIST_SERVER="$MIRROR_FILES/rust" BXOS_JAVA_MIRROR="$MIRROR_FILES")
 # the initramfs the kernel's mkinitcpio preset makes (pacman rebuilds it there on every kernel update)
 INITRAMFS_FILE=initramfs-linux.img
 if [[ "$EDITION" == mac ]]; then KERNEL=linux-asahi; KERNEL_FILE=vmlinuz-linux-asahi; INITRAMFS_FILE=initramfs-linux-asahi.img; fi
@@ -174,6 +184,25 @@ mount_all() {
 	mount -t btrfs -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
 	mount -t btrfs -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
 	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
+	bind_local_mirror
+}
+# local_mirror_path: the folder of a local package mirror (MIRROR_BASE=file:///PATH, the live ISO's /opt/bxos/offline), or nothing
+local_mirror_path() { if [[ "${MIRROR_BASE:-}" == file://* ]]; then echo "${MIRROR_BASE#file://}"; fi; }
+# bind_local_mirror: the local mirror at the same path in the new system, read-only, so the chroot's pacman, rustup and bxos java
+# read it by the same file:// URLs as the host
+bind_local_mirror() {
+	local path; path=$(local_mirror_path)
+	[[ -n "$path" && -d "$path" ]] || return 0
+	mkdir -p "$mnt$path"; mountpoint -q "$mnt$path" || mount --bind -o ro "$path" "$mnt$path"
+}
+# unbind_local_mirror: takes it out again, with the empty folders it needed
+unbind_local_mirror() {
+	local path dir; path=$(local_mirror_path)
+	[[ -n "$path" ]] || return 0
+	if mountpoint -q "$mnt$path"; then umount "$mnt$path"; fi
+	dir="$mnt$path"
+	while [[ "$dir" != "$mnt" && "$dir" != / ]] && rmdir "$dir" 2>/dev/null; do dir=$(dirname "$dir"); done
+	return 0
 }
 # asahi_section CONF: Asahi Alarm's repository in a pacman.conf, before [core] as Asahi Alarm asks, so its kernel and boot packages win
 asahi_section() {
@@ -203,7 +232,7 @@ host_setup() {
 		return 0
 	fi
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
-	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
+	echo "$BUILD_SERVERS" > /etc/pacman.d/mirrorlist
 	pac_retry pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
 	# the Mac image: pacstrap checks Asahi Alarm's packages with this keyring, and the package phase zips
 	if [[ "$EDITION" == mac ]]; then
@@ -236,7 +265,7 @@ pac_retry() {
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
 # BXOS_EDITION tells install.sh which image it builds (a Try image gets no Rust toolchain); RUSTUP_AUTO_INSTALL=0 keeps a cargo or rustc
 # run during the build from fetching the toolchain the image leaves for first use
-as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0 http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
+as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0 "${MIRROR_ENV[@]}" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
 # make_target: the disk file and its two partitions, formatted (TARGET=image); or the caller's partitions formatted (TARGET=disk): the
 # root always, the ESP only with ESP_FORMAT=1. An ESP that is kept must already be FAT.
@@ -266,18 +295,20 @@ make_target() {
 }
 
 phase_base() {
-	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from $MIRROR"
+	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from the package mirror, week $SNAP"
 	make_target || return 1
 	mount -t btrfs "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
 	mount_all
 	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
 	sed '/^NoExtract/d' /etc/pacman.conf > /tmp/pacman.conf
+	# the base list is shared with the package mirror; comments and blank lines are skipped
+	local base; mapfile -t base < <(grep -v -e "^#" -e "^$" "$SRC/try/factory/base-packages.txt")
 	local extra=()
 	if [[ "$EDITION" == mac ]]; then asahi_section /tmp/pacman.conf || return 1; extra=("${MAC_PKGS[@]}"); fi
 	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
 	local try
 	for try in 1 2 3 4 5; do
-		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KEYRING-keyring" "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync ${extra[@]+"${extra[@]}"} > "$OUT/pacstrap.log" 2>&1 && break
+		pacstrap -C /tmp/pacman.conf -K "$mnt" "${base[@]}" "$KEYRING-keyring" "$KERNEL" ${extra[@]+"${extra[@]}"} > "$OUT/pacstrap.log" 2>&1 && break
 		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
 	done
 	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"
@@ -287,7 +318,8 @@ phase_base() {
 	local u; u=$(blkid -s UUID -o value "$P2")
 	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
 	echo "UUID=$(blkid -s UUID -o value "$P1") /boot vfat rw,relatime,fmask=0077,dmask=0077 0 2" >> "$mnt/etc/fstab"
-	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
+	# the build installs from the mirror too; phase_finish gives the system its upstream line
+	echo "$BUILD_SERVERS" > "$mnt/etc/pacman.d/mirrorlist"
 	sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"; echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"
 	echo bxos > "$mnt/etc/hostname"; ln -sf /usr/share/zoneinfo/UTC "$mnt/etc/localtime"
 	chroot_run locale-gen >/dev/null
@@ -327,6 +359,10 @@ add_bxos_repo() {
 	install -m 644 /tmp/pacman.conf.bxos "$mnt/etc/pacman.conf"
 	pac_retry chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
 	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
+	# jenv at a pinned commit, so `bxos java setup` copies /usr/share/bxos/jenv and needs no network (older repositories lack it)
+	if chroot_run pacman -Si bxos-jenv >/dev/null 2>&1; then
+		pac_retry chroot_run pacman -S --noconfirm --needed bxos-jenv >/dev/null || { echo "install: bxos-jenv did not install" >&2; return 1; }
+	fi
 }
 
 # boot_snapshots: snapper's root config, and limine-snapper-sync (from [bxos]) so every snapshot, such as the one `bxos update all` takes
@@ -625,6 +661,10 @@ phase_install() {
 	log "the full OS marker package"
 	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} BXOS_IMAGE_BUILD=$IMAGE_BUILD BXOS_IMAGE_BUILT=$IMAGE_BUILT BXOS_IMAGE_COMMIT=$IMAGE_COMMIT BXOS_IMAGE_BXOS=$BXOS_BUILD PKGEXT=.pkg.tar.zst makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
 	chroot_run cat /usr/lib/bxos/full-os.json
+	# what a full install ends up with, before the Try image drops anything: the package mirror copies these names every week
+	# (scripts/mirror.bxs), and the ISO install tests read the file back from the disk
+	mkdir -p "$mnt/var/lib/bxos"; chroot_run pacman -Qq > "$mnt/var/lib/bxos/packages-installed.txt"
+	cp "$mnt/var/lib/bxos/packages-installed.txt" "$OUT/packages-installed-$ARCH.txt"
 	slim_packages || return 1
 	echo "install: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
@@ -687,6 +727,9 @@ phase_finish() {
 	log "finish: build user out, first boot in, bootloader"
 	attach; mount_all
 	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src /var/tmp/bxos-pkgs"
+	# the finished system reads Arch's own servers, not the build mirror (nor the live ISO's local copy of it)
+	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
+	unbind_local_mirror
 	# a build served from PKG_DIR: the image keeps the published repository
 	if [[ -f "$mnt/etc/pacman.d/bxos-mirrorlist" ]]; then
 		echo "Server = $PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-mirrorlist"

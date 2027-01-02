@@ -179,4 +179,19 @@ mkdir -p "$tmp/grubroot/var/lib/pacman/local/grub-2:2.16-3"
 	attach() { :; }; blkid() { echo vfat; }; wipefs() { echo "wipefs $*" >> "$tmp/mkfs.log"; }; mkfs.btrfs() { echo "mkfs.btrfs $*" >> "$tmp/mkfs.log"; }
 	make_target) || fail 'make_target with a kept ESP failed'
 grep -q vda1 "$tmp/mkfs.log" && fail "a kept ESP is not wiped: $(cat "$tmp/mkfs.log")"
+# a local package mirror (MIRROR_BASE=file://..., the live ISO's copy): bound read-only at the same path in the new system, then taken out
+mkdir -p "$tmp/offline/arch/pool" "$tmp/newroot/opt"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" MIRROR_BASE="file://$tmp/offline"; . "$root/try/factory/build-image.sh"; mnt="$tmp/newroot"
+	mount() { echo "mount $*" >> "$tmp/bind.log"; }; umount() { echo "umount $*" >> "$tmp/bind.log"; }
+	mountpoint() { grep -q "^mount .* $2\$" "$tmp/bind.log" 2>/dev/null && ! grep -q "^umount $2\$" "$tmp/bind.log"; }
+	bind_local_mirror; bind_local_mirror; [[ -d "$mnt$tmp/offline" ]] || exit 1
+	unbind_local_mirror) || fail 'bind_local_mirror or unbind_local_mirror failed'
+[[ "$(grep -c "^mount --bind -o ro $tmp/offline $tmp/newroot$tmp/offline$" "$tmp/bind.log")" == 1 ]] || fail "the mirror is bound once, read-only: $(cat "$tmp/bind.log")"
+grep -q "^umount $tmp/newroot$tmp/offline$" "$tmp/bind.log" || fail 'finish takes the mirror out'
+top=$(cut -d/ -f2 <<< "$tmp")
+[[ ! -e "$tmp/newroot/$top" && -d "$tmp/newroot/opt" ]] || fail "the folders made for it are removed, the rest kept: $(find "$tmp/newroot" | head)"
+: > "$tmp/bind.log"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" MIRROR_BASE=https://example.com/mirror; . "$root/try/factory/build-image.sh"; mnt="$tmp/newroot"
+	mount() { echo "mount $*" >> "$tmp/bind.log"; }; bind_local_mirror) || fail 'bind_local_mirror with a web mirror failed'
+[[ ! -s "$tmp/bind.log" ]] || fail 'a web mirror is not bound'
 echo 'factory target tests passed'

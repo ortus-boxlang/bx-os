@@ -11,6 +11,8 @@
  *         ENGINE_FILE        Asahi's engine, installer-vX.Y.Z.tar.gz, already checked against the lock file
  *         ENGINE_VERSION     the engine's version, for example 0.9.2
  *         SIGNING_KEY_FILE   the Ed25519 private key, PEM (the BXOS_SIGNING_KEY secret written to a file)
+ *         BUILD_ID           stable only: the build id, the build date as YYYYMMDD (try/factory/plan.sh). A stable image is served from
+ *                            VERSION/BUILD_ID/, so the monthly rebuild of a version never replaces an earlier build; a snapshot from VERSION/
  *       Optional:
  *         PREVIOUS           the catalog published now on this channel, with its signature next to it (PREVIOUS.sig): the new sequence
  *                            is its sequence plus 1 (without it, 1). Its signature must check with the public key, so a changed copy
@@ -328,6 +330,7 @@ function buildSettings() {
 		engineFile: getSystemSetting( "ENGINE_FILE", "" ),
 		engineVersion: getSystemSetting( "ENGINE_VERSION", "" ),
 		signingKeyFile: getSystemSetting( "SIGNING_KEY_FILE", "" ),
+		buildId: getSystemSetting( "BUILD_ID", "" ),
 		previousFile: getSystemSetting( "PREVIOUS", "" ),
 		published: getSystemSetting( "PUBLISHED", utcNow() ),
 		baseUrl: reReplace(
@@ -354,6 +357,8 @@ function readInputs( settings ) {
 	var result = { problem: "" };
 	if ( !arrayFind( CHANNELS, settings.channel ) )
 		return { problem: "build: CHANNEL must be stable or snapshot" };
+	if ( settings.channel == "stable" && !reFind( "^[0-9]{8}$", settings.buildId ) )
+		return { problem: "build: a stable image needs BUILD_ID as YYYYMMDD" };
 	if (
 		!directoryExists( settings.packageFolder ) || !fileExists( settings.packageFolder & "/BUILD" ) ||
 			!fileExists( settings.packageFolder & "/installer_data.json" )
@@ -439,8 +444,12 @@ function readInputs( settings ) {
  * @return An ordered struct.
  */
 function catalogData( settings, inputs ) {
-	var baseUrl = arguments.settings.baseUrl;
 	var version = arguments.inputs.imageVersion;
+	// a stable build has its own folder; the zip keeps its name, because installer_data.json names it
+	var baseUrl = arguments.settings.baseUrl;
+	var folder = baseUrl & "/" & version;
+	if ( arguments.settings.channel == "stable" )
+		folder &= "/" & arguments.settings.buildId;
 	var models = [];
 	for ( var model in arguments.inputs.models )
 		models.append(
@@ -464,8 +473,8 @@ function catalogData( settings, inputs ) {
 		],
 		"image": [
 			"version": version,
-			"installer_data": baseUrl & "/" & version & "/installer_data.json",
-			"package": baseUrl & "/" & version & "/bxos-mac-" & version & ".zip",
+			"installer_data": folder & "/installer_data.json",
+			"package": folder & "/bxos-mac-" & version & ".zip",
 			"sha256": sha256( arguments.inputs.zipFile ),
 			"bytes": fileBytes( arguments.inputs.zipFile )
 		],

@@ -21,7 +21,9 @@
 #    config, and the installed system's own journal (journalctl in an Arch container: Ubuntu's may not read Arch's journal format).
 #    The boot passes when that journal shows the graphical target reached. With a fixture, "test.expect" is checked too: the partitions
 #    kept still have their file system and marker (an ESP its loader files), the sizes ("size_bytes", by partition number), the
-#    partitions gone ("gone": no file system with their UUID left), and Limine's menu entries ("menu").
+#    partitions gone ("gone": no file system with their UUID left), and Limine's menu entries ("menu"). "test.network": false runs the
+#    install and the boot with no network card (-nic none), and "test.expect.finished": true checks that the whole of BxOS was installed
+#    (a package list, no /var/lib/bxos/finish-online.json): the offline scenario, which the packaged ISO must pass from its own mirror copy.
 # The answers handed to the installer are the scenario file without its "test" block.
 # pages (x86_64): the ISO boots with QEMU fw_cfg opt/bxos/demo=pages and no answers, so installer auto installs nothing and writes
 #    /run/bxos-demo.json; the live session's `live welcome --boot` then shows the Welcome card and every installer page in turn with
@@ -72,6 +74,9 @@ disk_size() {
 
 # answer FILE FILTER: one value from the answers file (jq), "" when missing
 answer() { jq -r "$2 // empty" "$1"; }
+# no_network FILE: whether the scenario runs with no network ("test.network": false, the packaged ISO's offline install)
+# (jq's // takes false as missing, so compare instead)
+no_network() { [[ "$(jq -r '.test.network == false' "$1")" == true ]]; }
 # encrypted FILE: the scenario's root is encrypted
 encrypted() { [[ "$(answer "$1" '.encryption.enabled')" == true ]]; }
 
@@ -208,8 +213,9 @@ qemu_args() {
 		-drive "if=pflash,format=raw,readonly=on,file=$code" -drive "if=pflash,format=raw,file=$out/vars.fd" \
 		-drive "file=$out/disk.qcow2,if=none,id=hd,format=qcow2" -device virtio-blk-pci,drive=hd \
 		-chardev "socket,id=chrtpm,path=$out/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm \
-		-display none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
-		-serial "file:$out/serial-$tag.log" -qmp "unix:$out/qmp.sock,server,nowait"
+		-display none -serial "file:$out/serial-$tag.log" -qmp "unix:$out/qmp.sock,server,nowait"
+	# "test.network": false: no network card at all, so the install and the first boot cannot reach anything
+	if [[ -n "${ANSWERS:-}" ]] && no_network "$ANSWERS"; then printf '%s\n' -nic none; else printf '%s\n' -netdev user,id=n0 -device virtio-net-pci,netdev=n0; fi
 	if [[ "$ARCH" == aarch64 ]]; then
 		printf '%s\n' -device tpm-tis-device,tpmdev=tpm0 -device virtio-gpu-pci -device virtio-scsi-pci,id=scsi0
 		[[ -n "$iso" ]] && printf '%s\n' -drive "file=$iso,media=cdrom,if=none,id=cd,readonly=on" -device scsi-cd,drive=cd,bus=scsi0.0
@@ -403,6 +409,14 @@ inspect() {
 	if sudo mount -o ro,subvol=@ "$root" "$mnt"; then
 		sudo test -d "$mnt/home/$user" 2>/dev/null || sudo mount -o ro,subvol=@home "$root" "$mnt/home" 2>/dev/null || true
 		if sudo test -d "$mnt/home/$user"; then report "check: /home/$user exists"; else report "check: /home/$user is missing"; bad=1; fi
+		# the package names the install ended with (the factory writes them): iso.yml gives them to the package mirror
+		sudo cat "$mnt/var/lib/bxos/packages-installed.txt" > "$OUT/packages-installed.txt" 2>/dev/null || rm -f "$OUT/packages-installed.txt"
+		# "test.expect.finished": the whole of BxOS was installed, nothing was left for the first sign-in (finish-online.json)
+		if [[ "$(jq -r '.test.expect.finished // false' "$ANSWERS")" == true ]]; then
+			if sudo test -e "$mnt/var/lib/bxos/finish-online.json"; then report "check: the install left BxOS to finish online"; bad=1
+			elif [[ ! -s "$OUT/packages-installed.txt" ]]; then report "check: the install wrote no package list"; bad=1
+			else report "check: all of BxOS installed, nothing left for the first sign-in ($(grep -c . "$OUT/packages-installed.txt") packages)"; fi
+		fi
 		sudo umount -R "$mnt"
 	else
 		report "check: the root does not mount"; bad=1

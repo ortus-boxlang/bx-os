@@ -3,11 +3,13 @@ name: BxOS Mac image
 # with Asahi's engine and a signed catalog to https://downloads.ortussolutions.com/ortussolutions/bxos/mac/ (bx-os-installer-mac
 # docs/CONTRACT.md, section 5). Like the live ISO (iso.yml) it takes bxos and the packages from a BxOS CI run and never rebuilds them;
 # the image version is the BxOS version it ships: X.Y.Z-snapshot (snapshot channel, replaced by the next snapshot) or X.Y.Z (stable).
+# A stable image has a build id (the build date, YYYYMMDD) and its own folder, VERSION/BUILD_ID/; the monthly rebuild makes a new one.
 # The catalog is signed with the BxOS release key (the secret BXOS_SIGNING_KEY); there is no unsigned catalog, on either channel.
 # Upload order: the image folder and the engine first, the catalog and latest.json last, so a catalog never names a file not yet there.
 on:
   schedule:
     - cron: '37 6 * * *'   # nightly, after the Try images and the ISO; skipped when the snapshot image already has development's commit
+    - cron: '17 10 * * 2'  # monthly (MONTHLY_CRON below): the newest release rebuilt on the mirror's stable week; first Tuesday only, skipped within 7 days of a stable build
   # a release: BxOS CI finished on main, so the stable image is built from that run
   workflow_run:
     workflows: [BxOS CI]
@@ -46,6 +48,7 @@ jobs:
       revision: ${{ steps.p.outputs.revision }}
       bxos: ${{ steps.p.outputs.bxos }}
       skip: ${{ steps.p.outputs.skip }}
+      build_id: ${{ steps.p.outputs.build_id }}
       build: ${{ github.run_number }}
       built: ${{ steps.d.outputs.built }}
       publish: ${{ steps.d.outputs.publish }}
@@ -61,6 +64,7 @@ jobs:
           IN_RUN: ${{ inputs.ci_run }}
           # the same plan as the Try images and the ISO, with this workflow's nightly; the Mac image is aarch64 only
           NIGHTLY_CRON: '37 6 * * *'
+          MONTHLY_CRON: '17 10 * * 2'
           PLAN_CPUS: aarch64
         run: |
           set -euo pipefail
@@ -122,6 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CHANNEL: ${{ needs.plan.outputs.channel }}
+      # the stable build id, YYYYMMDD (empty on the snapshot channel): mac-publish.bxs and mac-catalog.bxs put the image in VERSION/BUILD_ID/
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
     steps:
       # the publish scripts, the engine pin, the supported Macs and the public key from the commit the image comes from
       - uses: actions/checkout@v7

@@ -153,19 +153,36 @@ Every build says exactly which one it is, so a running program or VM can be matc
 | When | Image | Channel |
 |---|---|---|
 | Nightly, 04:17 UTC, when `development` moved since the snapshot image | `1.0.0-snapshot`, replaces the last one | `snapshot` |
-| The 1st of each month (a new Arch snapshot) | `1.0.0-snapshot` | `snapshot` |
 | By hand (Actions tab) | the chosen run's version | from that version |
-| A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
+| A release (BxOS CI succeeded on `main`) | `1.0.0`, build `YYYYMMDD` | `stable` |
+| Monthly, the first Tuesday, 07:23 UTC | the newest release again, a new build `YYYYMMDD` | `stable` |
+
+### Stable builds and build ids
+
+Every stable build has a build id, the build date as `YYYYMMDD` (`try/factory/plan.sh`, decided 2027-01-02). It goes in the folder and
+the file name, so a build is never replaced: `1.2.0/20270201/bxos-1.2.0-20270201-x86_64.iso`, the same for the Try images
+(`bxos-try-1.2.0-20270201-x86_64.img.zst`). The Mac image keeps its zip name, because its `installer_data.json` names it, in the same
+`1.2.0/20270201/` folder. Each manifest and `latest.json` entry carries `buildId`, and
+`latest.json` points the stable channel at the newest build. Snapshot builds have no build id and replace the last one.
+
+- **A merge to `main`:** a new version `X.Y.Z` and that day's build.
+- **Monthly:** the ISO, the Try images and the Mac image are rebuilt from the same `main` code, with packages from the package mirror's
+  stable week ([Package mirror](../try/mirror.md)), and a new build id. It runs on the first Tuesday of the month (the day after the
+  mirror's Monday run) and skips when a stable build went out in the last 7 days.
+- **A failed build** publishes nothing; the previous build stays current.
 
 ### Live ISO
 
-`.github/workflows/iso.yml` builds the live ISO for both CPUs from a finished CI run, the same way, installs each one under QEMU, and publishes those whose installs pass to `ortussolutions/bxos/iso/VERSION/`, with `latest.json` naming the newest of each channel ([Live ISO installer](../try/live-iso-plan.md)):
+`.github/workflows/iso.yml` builds the live ISO for both CPUs from a finished CI run, the same way, installs each one under QEMU, and publishes those whose installs pass to `ortussolutions/bxos/iso/VERSION/` (a stable ISO to `VERSION/BUILD_ID/`), with `latest.json` naming the newest of each channel ([Live ISO installer](../try/live-iso-plan.md)):
 
 | When | ISO | Channel |
 |---|---|---|
 | Nightly, 05:17 UTC, when `development` moved since the snapshot ISO | `1.0.0-snapshot`, replaces the last one | `snapshot` |
 | By hand (Actions tab) | the chosen run's version | from that version |
-| A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
+| A release (BxOS CI succeeded on `main`) | `1.0.0`, build `YYYYMMDD` | `stable` |
+| Monthly, the first Tuesday, 08:47 UTC | the newest release again, a new build `YYYYMMDD` | `stable` |
+
+The Mac image (`.github/workflows/mac.yml`) follows the same table: nightly at 06:37 UTC, monthly on the first Tuesday at 10:17 UTC.
 
 An ISO whose installs fail is held back and the run turns red; the aarch64 ISO is published marked `untested` until an aarch64 install has passed once.
 

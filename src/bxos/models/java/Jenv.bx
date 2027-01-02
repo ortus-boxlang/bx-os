@@ -35,6 +35,24 @@ class extends="bxos.core.BaseModel" {
 		return variables.environ.named( "jenvRepo", "https://github.com/jenv/jenv.git" );
 	}
 
+	/**
+	 * The jenv tag BxOS installs, the same one the bxos-jenv package holds (packaging/bxos-jenv/PKGBUILD).
+	 *
+	 * @return The tag, "0.6.0" unless BXOS_JENV_REF names another one.
+	 */
+	function ref() {
+		return variables.environ.named( "jenvRef", "0.6.0" );
+	}
+
+	/**
+	 * The packaged copy of jenv that an install copies instead of cloning (the bxos-jenv package, on the ISO and in images).
+	 *
+	 * @return The folder, /usr/share/bxos/jenv unless BXOS_JENV_SEED names another one. It may not exist.
+	 */
+	function seed() {
+		return variables.environ.named( "jenvSeed", "/usr/share/bxos/jenv" );
+	}
+
 	/** True when jenv is installed in the root. */
 	function installed() {
 		return fileExists( bin() );
@@ -75,8 +93,10 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Clones jenv into the root (a shallow clone).
-	 * @return { exitCode, output }
+	 * Puts jenv into the root: a copy of the packaged one when the bxos-jenv package is there (no network needed), otherwise a
+	 * shallow clone of the pinned tag (ref()).
+	 *
+	 * @return { exitCode, output } of the copy or the clone; exit 0 with no output when jenv is already there.
 	 */
 	function install() {
 		if ( installed() )
@@ -89,12 +109,25 @@ class extends="bxos.core.BaseModel" {
 			true,
 			true
 		);
+		if ( fileExists( seed() & "/bin/jenv" ) )
+			return variables.proc.exec(
+				[
+					"cp",
+					"-a",
+					// the contents: the root folder was made above
+					seed() & "/.",
+					root()
+				],
+				120
+			);
 		return variables.proc.exec(
 			[
 				"git",
 				"clone",
 				"--depth",
 				"1",
+				"--branch",
+				ref(),
 				repo(),
 				root()
 			],
