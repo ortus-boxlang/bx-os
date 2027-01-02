@@ -130,10 +130,20 @@ grep -qx 'PKG_DIR=/usr/share/bxos/packages/x86_64' "$envf" || fail "installer.en
 grep -qx 'IMAGE=1.2.3-snapshot' "$envf" || fail 'installer.env has the version'
 grep -qx 'PKG_URL=https://example.com/bxos' "$envf" || fail 'installer.env keeps PKG_URL with PKG_DIR (the installed system updates from it)'
 grep -qE '^(TARGET|EDITION|SRC|BXOS_BINARY|ESP_DEV|ROOT_DEV|OUT)=' "$envf" && fail 'installer.env sets keys apply owns'
+grep -q "^MATCHBOX_FILE=" "$envf" && fail "installer.env names no MatchBox when none is carried"
+[[ ! -e "$P/airootfs/usr/share/bxos/factory/matchbox" ]] || fail "no MatchBox is carried without MATCHBOX_BINARY"
 [[ -f "$P/airootfs/usr/share/bxos/packages/x86_64/ghostty-1-1-x86_64.pkg.tar.zst" ]] || fail 'the packages are bundled'
 for f in box.json bootstrap/install.sh packaging/bxos-full-os/PKGBUILD assets; do
 	[[ -e "$P/airootfs/usr/share/bxos/src/$f" ]] || fail "the factory's source lacks $f"
 done
+# MATCHBOX_BINARY: the MatchBox is carried in the factory folder, mode 755, and installer.env hands it to install.sh as MATCHBOX_FILE
+printf '#!/bin/sh\necho matchbox\n' > "$tmp/matchbox"; chmod 644 "$tmp/matchbox"
+P="$tmp/pmb"
+iso "${common[@]}" ARCH=x86_64 PROFILE="$P" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/matchbox" -- check_inputs make_profile >/dev/null || fail 'make_profile with MATCHBOX_BINARY failed'
+cmp -s "$tmp/matchbox" "$P/airootfs/usr/share/bxos/factory/matchbox" || fail 'the MatchBox is carried on the ISO'
+grep -qx 'MATCHBOX_FILE=/usr/share/bxos/factory/matchbox' "$P/airootfs/usr/share/bxos/factory/installer.env" || fail "installer.env names the MatchBox: $(cat "$P/airootfs/usr/share/bxos/factory/installer.env")"
+grep -qF '["/usr/share/bxos/factory/matchbox"]="0:0:755"' "$P/profiledef.sh" || fail 'the carried MatchBox is listed as a program (mode 755)'
+iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/pmb2" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/nothing" -- check_inputs >/dev/null 2>&1 && fail 'a missing MATCHBOX_BINARY is refused'
 [[ -e "$P/airootfs/usr/share/bxos/src/src/bxos" ]] && fail 'the BoxLang sources are not needed on the ISO'
 # the published repository (curl answers) and the signing key
 stub curl 'exit 0'

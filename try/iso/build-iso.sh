@@ -29,13 +29,15 @@
 #   OUT=/out                  where the ISO, iso-report-ARCH.txt and mkarchiso-ARCH.log go
 #   SRC=/src                  a bx-os checkout
 #   BXOS_BINARY=/bxos         the bxos program for this CPU (the CI build)
+#   MATCHBOX_BINARY=PATH      optional: the MatchBox program for this CPU, carried on the ISO so install.sh does not ask GitHub for it
+#                             (the install gets it as MATCHBOX_FILE in installer.env)
 #   PKG_URL=URL               the BxOS package repository; PKG_DIR=PATH a folder of fresh packages (this CPU's) used instead
 #   SNAP=2026/12/01           the Arch Linux Archive snapshot the installs use (x86_64), written to installer.env
 #   IMAGE=1.0.0-snapshot      the ISO version (box.json plus -snapshot by default); IMAGE_COMMIT and BXOS_BUILD go to installer.env too
 #   PROFILE=/var/tmp/bxos-iso-profile   where the profile is assembled; RELENG the profile it starts from
 #   CA=/ca.crt                optional: a proxy CA trusted by the build machine only (never put in the ISO)
 set -euo pipefail
-OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
+OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}; MATCHBOX_BINARY=${MATCHBOX_BINARY:-}
 ARCH=${ARCH:-$(uname -m)}
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
 SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}
@@ -59,6 +61,7 @@ check_inputs() {
 	[[ "$ARCH" == x86_64 || "$ARCH" == aarch64 ]] || { echo "iso: ARCH must be x86_64 or aarch64, not $ARCH" >&2; return 1; }
 	[[ -f "$SRC/box.json" && -f "$SRC/try/factory/build-image.sh" ]] || { echo "iso: SRC=$SRC is not a bx-os checkout" >&2; return 1; }
 	[[ -s "$BXOS_BINARY" ]] || { echo "iso: BXOS_BINARY=$BXOS_BINARY is missing" >&2; return 1; }
+	[[ -z "$MATCHBOX_BINARY" || -s "$MATCHBOX_BINARY" ]] || { echo "iso: MATCHBOX_BINARY=$MATCHBOX_BINARY is missing" >&2; return 1; }
 	[[ -z "$PKG_DIR" || -f "$PKG_DIR/bxos.db" ]] || { echo "iso: PKG_DIR=$PKG_DIR has no bxos.db" >&2; return 1; }
 	[[ "$IMAGE" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "iso: IMAGE=$IMAGE is not a version" >&2; return 1; }
 	[[ "$SNAP" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "iso: SNAP=$SNAP is not YYYY/MM/DD" >&2; return 1; }
@@ -219,6 +222,7 @@ make_profile() {
 	# bxos, the factory and its settings, the sources it installs from, and with PKG_DIR the packages
 	install -D -m 755 "$BXOS_BINARY" "$P/airootfs/usr/local/bin/bxos"
 	install -D -m 644 "$SRC/try/factory/build-image.sh" "$P/airootfs$LIVE_FACTORY/build-image.sh"
+	[[ -z "$MATCHBOX_BINARY" ]] || install -D -m 755 "$MATCHBOX_BINARY" "$P/airootfs$LIVE_FACTORY/matchbox"
 	installer_env > "$P/airootfs$LIVE_FACTORY/installer.env"
 	install -d "$P/airootfs$LIVE_SRC/src/resources"
 	cp -r "$SRC/bootstrap" "$SRC/box.json" "$SRC/assets" "$SRC/packaging" "$P/airootfs$LIVE_SRC/"
@@ -227,6 +231,7 @@ make_profile() {
 
 	# mkarchiso copies airootfs without its modes: the programs are listed
 	local perm='  ["/usr/local/bin/bxos"]="0:0:755"\n  ["/usr/local/bin/bxos-live-user"]="0:0:755"\n  ["/etc/sudoers.d/bxos-live"]="0:0:440"\n'
+	[[ -z "$MATCHBOX_BINARY" ]] || perm+="  [\"$LIVE_FACTORY/matchbox\"]=\"0:0:755\"\\n"
 	grep -q '^file_permissions=(' "$P/profiledef.sh" || { echo "iso: profiledef.sh has no file_permissions, look again" >&2; return 1; }
 	sed -i "s|^file_permissions=(|file_permissions=(\n$perm|" "$P/profiledef.sh"
 	sed -i "s/^iso_name=.*/iso_name=\"bxos\"/; s/^iso_label=.*/iso_label=\"BXOS_$(date -u +%Y%m)\"/; s/^iso_version=.*/iso_version=\"$IMAGE\"/" "$P/profiledef.sh"
@@ -247,6 +252,8 @@ installer_env() {
 	[[ -n "$PKG_DIR" ]] && echo "PKG_DIR=$LIVE_PKGS/$ARCH"
 	[[ -n "$IMAGE_COMMIT" ]] && echo "IMAGE_COMMIT=$IMAGE_COMMIT"
 	[[ -n "$BXOS_BUILD" ]] && echo "BXOS_BUILD=$BXOS_BUILD"
+	# the MatchBox on the ISO: install.sh uses it (BXOS_MATCHBOX_FILE) and does not ask GitHub, which CI runners and offline installs cannot count on
+	[[ -n "$MATCHBOX_BINARY" ]] && echo "MATCHBOX_FILE=$LIVE_FACTORY/matchbox"
 	return 0
 }
 
