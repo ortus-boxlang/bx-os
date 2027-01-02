@@ -241,6 +241,7 @@ local function renderBoxy()
 			onSubmit = "onSubmit",
 		}),
 		ui.label({ text = "Boxy", fontSize = 11, color = "tertiary" }),
+		ui.button({ glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "Boxy settings", onClick = "onBoxySettings" }),
 		ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", tooltip = "Close Boxy", onClick = "onCloseBoxy" }),
 	})
 
@@ -429,6 +430,11 @@ function onOpenWeb()
 	bxos.run({ "ai", "agents", "open" }, function()
 		panel.close()
 	end, 10000)
+end
+
+-- The gear in the chat header: every Boxy setting in its own window.
+function onBoxySettings()
+	noctalia.togglePanel("bxos/boxy-settings:panel")
 end
 
 function onCloseBoxy()

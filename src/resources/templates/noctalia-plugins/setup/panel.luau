@@ -384,7 +384,9 @@ local function takeProgress()
 		return d
 	end
 	noctalia.removeFile(progressFile())
-	if type(d) ~= "table" or noctalia.nowMs() - (d.at or 0) > 180000 then
+	-- `keep`: the person left for another panel on purpose, so the answers wait for a day, not for the three minutes of a reload
+	local oldest = type(d) == "table" and d.keep == true and 86400000 or 180000
+	if type(d) ~= "table" or noctalia.nowMs() - (d.at or 0) > oldest then
 		return nil
 	end
 	return d
@@ -840,6 +842,13 @@ local function doneBody(page)
 	return kids
 end
 
+-- Boxy's settings are their own window. This one closes for it, so the answers are kept for when Setup opens again.
+local function customizeBoxy()
+	saveAnswers()
+	writeProgress({ phase = "pages", next = current, keep = true })
+	noctalia.togglePanel("bxos/boxy-settings:panel")
+end
+
 local function pageBody(page)
 	if page.kind == "done" then
 		return doneBody(page)
@@ -852,6 +861,10 @@ local function pageBody(page)
 		if q.visible ~= false then
 			table.insert(kids, questionBlock(q))
 		end
+	end
+	if page.id == "boxy_page" then
+		table.insert(kids, ui.row({ gap = 10, align = "center" }, { kit.pill("boxy-customize", "settings", "Customize Boxy...", customizeBoxy) }))
+		table.insert(kids, ui.label({ text = "Opens Boxy settings. Open Setup again to carry on from this page.", fontSize = 11, color = "on_surface_variant" }))
 	end
 	return kids
 end
