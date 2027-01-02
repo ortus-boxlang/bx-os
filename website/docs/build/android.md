@@ -16,7 +16,7 @@ bxos android setup                 # the plan: what would be installed and downl
 bxos android setup --yes           # do it (Google Play); --vanilla for no Google
 ```
 
-<video src="../../assets/clips/android-cli.webm" poster="../../assets/screenshots/android-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/android-cli.webm" poster="/assets/screenshots/android-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Check what you need
 

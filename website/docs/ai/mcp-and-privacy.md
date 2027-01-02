@@ -16,7 +16,7 @@ bxos privacy                     # what leaves this machine
 bxos privacy local-only --yes    # use your local model where an agent can
 ```
 
-<video src="../../assets/clips/mcp-cli.webm" poster="../../assets/screenshots/mcp-cli.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/mcp-cli.webm" poster="/assets/screenshots/mcp-cli.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Give your agent BxOS's tools
 

@@ -14,7 +14,7 @@ summary: BxOS brings an opinionated, beautiful and efficient desktop to Linux, b
 
 ![BxOS: the BxOS theme with its wallpaper, the bar and a themed terminal](../assets/screenshots/themes/bxos.webp)
 
-<video src="../assets/clips/theme-switcher.webm" poster="../assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/theme-switcher.webm" poster="/assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
 
 Twenty-four themes, each with its own wallpaper: see them all in [Themes](customize/themes.md).
 

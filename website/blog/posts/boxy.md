@@ -15,4 +15,3 @@ You ask, Boxy plans, you approve, and BxOS commands do the work.
 ## Your choice of model
 
 Use a local model or your own provider.
-

@@ -21,7 +21,7 @@ The install itself asks nothing. `bxos init --defaults` sets up the base system 
 
 `bxos init` asks the same questions ahead of time, in a full-screen form with the Setup pages: **Theme**, **Desktop feel**, **Input extras**, **Developer**, **Toolchains**, **Containers**, **Apps**, the three AI pages, then the optional **Backups and NAS** and **VMs and Android**, and a review screen that lists exactly the commands it will run. With the Customize choice on the Apps page there is one more page per catalog group. Nothing runs until you confirm. Before Setup has run, it installs the base system and saves your answers, and Setup opens at the next login with them filled in. Once Setup has been done, `bxos init` runs every step.
 
-<video src="../../assets/clips/wizard.webm" poster="../../assets/screenshots/wizard-welcome.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/wizard.webm" poster="/assets/screenshots/wizard-welcome.webp" autoplay loop muted playsinline width="100%"></video>
 
 | | |
 | --- | --- |
