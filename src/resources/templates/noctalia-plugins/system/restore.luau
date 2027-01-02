@@ -538,6 +538,8 @@ end
 local function close()
 	reopens = 0
 	undoneMs = -SETTLE_MS
+	-- onClose() keeps them on the page of the cloud, for when the browser closes this window
+	forgetSecrets()
 	panel.close()
 end
 

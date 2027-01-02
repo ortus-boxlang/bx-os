@@ -63,7 +63,7 @@ for ( name in [ "one", "two", "it's [odd]" ] ) {
 	fileWrite( folder & "/" & name, "a" );
 	fileWrite( folder & "/second/" & name, name == "two" ? "b" : "a" );
 }
-real.exec( [ "sh", "-c", "ln -s ""$(command -v sha256sum)"" ""$1/bin/""; ln -s ""$(command -v sh)"" ""$1/bin/""", "sh", folder ], 10 );
+real.exec( [ "sh", "-c", "ln -s ""$(command -v sha256sum)"" ""$1/bin/""; ln -s ""$(command -v readlink)"" ""$1/bin/""; ln -s ""$(command -v sh)"" ""$1/bin/""", "sh", folder ], 10 );
 without = new bxos.util.Proc( function( argv, timeout ) {
 	var words = [ "PATH=" & folder & "/bin" ];
 	for ( var word in argv )
@@ -73,5 +73,11 @@ without = new bxos.util.Proc( function( argv, timeout ) {
 testkit.check( "isSameFile compares the content without cmp too", without.isSameFile( folder & "/one", folder & "/two" ) && !without.isSameFile( folder & "/one", folder & "/other" ) && !without.isSameFile( folder & "/none", folder & "/none2" ) );
 for ( one in [ real, without ] )
 	testkit.check( "differentFiles names the files that differ, with cmp and without", one.differentFiles( folder, folder & "/second", [ "one", "two", "it's [odd]", "none" ] ).toList() == "two,none" );
+testkit.sh( "cd '#folder#' && ln -s a here && ln -s a second/here && ln -s a there && ln -s b second/there && ln -s one plain && cp one second/plain" );
+for ( one in [ real, without ] )
+	testkit.check( "differentFiles compares where links point to", one.differentFiles( folder, folder & "/second", [ "here", "there", "plain" ] ).toList() == "there,plain" );
+me = real.identity();
+testkit.check( "identity names this program, and isStillRunning finds it", reFind( "^[0-9]+ [0-9]+$", me ) == 1 && real.isStillRunning( me ) && real.identity( listFirst( me, " " ) ) == me );
+testkit.check( "another start time or no program is not it", !real.isStillRunning( listFirst( me, " " ) & " 1" ) && !real.isStillRunning( "" ) && real.identity( "999999999" ) == "" );
 directoryDelete( folder, true );
 testkit.done( "proc tests passed" );

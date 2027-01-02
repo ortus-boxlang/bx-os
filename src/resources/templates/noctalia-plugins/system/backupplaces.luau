@@ -104,11 +104,10 @@ local function freeName(id)
 end
 
 local function done(answer)
+	-- before "Connected" shows, because its button hands this on. The places are read again for the lists
+	chosen = { place = placeName, label = service.label, icon = service.icon }
 	connected = answer.data
-	M.fetch(function()
-		local label, icon = labelOf(placeName)
-		chosen = { place = placeName, label = label, icon = icon }
-	end)
+	M.fetch()
 	redraw()
 end
 

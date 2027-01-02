@@ -29,8 +29,9 @@ class {
 			return true;
 		directoryCreate( getDirectoryFromPath( variables.file ), true, true );
 		// the holder is its process number and start time, because a number is used again. ln makes the file with its content in one go, or fails.
-		// two programs that both find a lock of a dead one take turns (flock), so the second cannot throw away the new lock of the first
-		var script = "exec 9>> ""$1.guard""; flock -w 5 9 2>/dev/null; " & who() & "me=$(who $PPID); printf '%s' ""$me"" > ""$1.$PPID""; for try in 1 2; do if ln ""$1.$PPID"" ""$1"" 2>/dev/null; then rm -f ""$1.$PPID""; exit 0; fi; held=$(cat ""$1"" 2>/dev/null); [ -n ""$held"" ] && [ ""$(who ${held%% *})"" = ""$held"" ] && break; mv ""$1"" ""$1.$PPID.old"" 2>/dev/null; rm -f ""$1.$PPID.old""; done; rm -f ""$1.$PPID""; exit 1";
+		// two programs that both find a lock of a dead one take turns (flock), so the second cannot throw away the new lock of the first.
+		// without a turn there is no lock: better no save than two at the same time
+		var script = "exec 9>> ""$1.guard""; flock -w 5 9 2>/dev/null || exit 1; " & who() & "me=$(who $PPID); printf '%s' ""$me"" > ""$1.$PPID""; for try in 1 2; do if ln ""$1.$PPID"" ""$1"" 2>/dev/null; then rm -f ""$1.$PPID""; exit 0; fi; held=$(cat ""$1"" 2>/dev/null); [ -n ""$held"" ] && [ ""$(who ${held%% *})"" = ""$held"" ] && break; mv ""$1"" ""$1.$PPID.old"" 2>/dev/null; rm -f ""$1.$PPID.old""; done; rm -f ""$1.$PPID""; exit 1";
 		variables.isHeld = variables.proc.exec( [ "sh", "-c", script, "sh", variables.file ], 10 ).exitCode == 0;
 		return variables.isHeld;
 	}
@@ -44,18 +45,6 @@ class {
 		if ( variables.isHeld )
 			variables.proc.exec( [ "rm", "-f", "--", variables.file ], 5 );
 		variables.isHeld = false;
-	}
-
-	/**
-	 * Tells whether a program that still runs has the lock, without taking it.
-	 *
-	 * @return True when one does.
-	 */
-	function isTaken() {
-		if ( !fileExists( variables.file ) )
-			return false;
-		var script = who() & "held=$(cat ""$1"" 2>/dev/null); [ -n ""$held"" ] && [ ""$(who ${held%% *})"" = ""$held"" ]";
-		return variables.proc.exec( [ "sh", "-c", script, "sh", variables.file ], 10 ).exitCode == 0;
 	}
 
 	/**

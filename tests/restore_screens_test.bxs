@@ -125,14 +125,33 @@ for ( one in stopped.steps )
 		one.status = "waiting";
 fileWrite( stateFile, jsonSerialize( stopped ) );
 homes.checkAnswer( "the keys are read from the backup again, so it is needed", state().needs_passphrase );
-// ---- a program that is dead but not cleaned up yet does not hold the lock ----
+// ---- who works on it ----
 lockFile = luis & "/.local/state/bxos/machine-backup.lock";
-testkit.sh( "sh -c 'true & echo $! > ""$1/dead""; exec sleep 20' sh '#work#' > /dev/null 2>&1 & echo $! > '#work#/parent'; sleep 1" );
-holder = "$1 $(sed 's/.*) //' ""/proc/$1/stat"" | cut -d' ' -f20)";
-testkit.sh( "set -- $(cat '#work#/parent'); printf '%s' ""#holder#"" > '#lockFile#'" );
-homes.checkAnswer( "a program that runs holds the lock", state().running );
-testkit.sh( "set -- $(cat '#work#/dead'); printf '%s' ""#holder#"" > '#lockFile#'" );
-homes.checkAnswer( "a dead one does not", find( " ", fileRead( lockFile ) ) && testkit.sh( "grep -q ') Z ' /proc/$(cat '#work#/dead')/stat" ).exitCode == 0 && !state().running );
+testkit.sh( "sh -c 'true & echo $! > ""$1/dead""; exec sleep 30' sh '#work#' > /dev/null 2>&1 & echo $! > '#work#/parent'; sleep 1" );
+/**
+ * Names a program like the lock and the state do.
+ *
+ * @param file The file in the work folder with its process number.
+ *
+ * @return The number and the start time.
+ */
+function named( file ) {
+	return trim( testkit.sh( "set -- $(cat '#work#/#arguments.file#'); echo ""$1 $(sed 's/.*) //' ""/proc/$1/stat"" | cut -d' ' -f20)""" ).output );
+}
+stopped.owner = named( "parent" );
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "a program that runs works on the restore", state().running );
+stopped.owner = named( "dead" );
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "a dead one that is not cleaned up yet does not", find( " ", stopped.owner ) && testkit.sh( "grep -q ') Z ' /proc/$(cat '#work#/dead')/stat" ).exitCode == 0 && !state().running );
+fileWrite( lockFile, named( "parent" ) );
+homes.checkAnswer( "a save of this machine is not the restore", !state().running && state().unfinished );
+homes.checkAnswer( "but it waits for the save", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 4 && find( "is running", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).output ) );
+// the lock of a dead program is thrown away by one program at a time; one that gets no turn gives up
+fileWrite( lockFile, named( "dead" ) );
+testkit.sh( "flock '#lockFile#.guard' sleep 8 > /dev/null 2>&1 &" );
+sleep( 300 );
+homes.checkAnswer( "without a turn there is no lock", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 4 && fileRead( lockFile ) == named( "dead" ) );
 testkit.sh( "kill $(cat '#work#/parent'); rm -f '#lockFile#'" );
 
 testkit.text( work & "/right", "letmein" & newline );
