@@ -15,6 +15,8 @@ class {
 	 * @param launcher The bxAgents program, or "" to find it (BXOS_BXAGENTS, then the BoxLang home, then the PATH).
 	 * @param projectRoot Boxy's project folder, or "" to look it up among the bx-agents projects of this machine.
 	 * @param agentName The agent name handed to `--agent=`. Default "Boxy".
+	 * @param hub The AiAgentHub that finds the launcher and the project when they are not given, or "". It is given, never made
+	 *        here: the Hub reaches this class through BoxyModel, and a class cycle does not compile.
 	 *
 	 * @return This object.
 	 */
@@ -22,12 +24,14 @@ class {
 		runner = "",
 		launcher = "",
 		projectRoot = "",
-		agentName = "Boxy"
+		agentName = "Boxy",
+		hub = ""
 	) {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.launcherPath = arguments.launcher;
 		variables.projectPath = arguments.projectRoot;
 		variables.agentName = arguments.agentName;
+		variables.hub = arguments.hub;
 		return this;
 	}
 
@@ -38,7 +42,7 @@ class {
 	 */
 	string function launcher() {
 		if ( !len( variables.launcherPath ) )
-			variables.launcherPath = new bxos.models.ai.AiAgentHub().launcher();
+			variables.launcherPath = isSimpleValue( variables.hub ) ? "bxAgents" : variables.hub.launcher();
 		return variables.launcherPath;
 	}
 
@@ -48,9 +52,12 @@ class {
 	 * @return The folder, or "" when Boxy is not made on this machine.
 	 */
 	string function projectRoot() {
-		if ( !len( variables.projectPath ) ) {
-			var hub = new bxos.models.ai.AiAgentHub();
-			var have = hub.byName( hub.projects( hub.load() ), variables.agentName );
+		if ( !len( variables.projectPath ) && !isSimpleValue( variables.hub ) ) {
+			var finder = variables.hub;
+			var have = finder.byName(
+				finder.projects( finder.load() ),
+				variables.agentName
+			);
 			variables.projectPath = structIsEmpty( have ) ? "" : have.path;
 		}
 		return variables.projectPath;

@@ -20,7 +20,13 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function init( client = "", boxy = "" ) {
 		variables.client = isSimpleValue( arguments.client )
-			? new bxos.models.boxy.BxAgentsClient()
+			? new bxos.models.boxy.BxAgentsClient(
+				"",
+				"",
+				"",
+				"Boxy",
+				new bxos.models.ai.AiAgentHub()
+			)
 			: arguments.client;
 		variables.boxy = arguments.boxy;
 		variables.map = new bxos.models.boxy.BoxySettingsMap();
@@ -49,10 +55,10 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Runs `bxos boxy settings AREA [get|set|restore]` and records the result for the command to print.
+	 * Runs `bxos boxy settings AREA [get|set|reset|restore]` and records the result for the command to print.
 	 *
 	 * @param area One of areas().
-	 * @param action get, set or restore (restore only for the advanced area).
+	 * @param action get, set, reset or restore (reset and restore only for the advanced area).
 	 * @param options The command options: key, value, file, source, level, tail (only the ones given).
 	 * @param yes True when the change was approved (--yes).
 	 * @param dry True for a dry run.
@@ -102,6 +108,55 @@ class extends="bxos.core.BaseModel" {
 				"ok",
 				data,
 				lines
+			);
+		}
+		if ( arguments.action == "reset" ) {
+			if ( arguments.area != "advanced" )
+				usageError(
+					"reset belongs to the advanced area: bxos boxy settings advanced reset"
+				);
+			var changed = personKeys();
+			if ( !changed.available )
+				return fail(
+					"failed",
+					changed.error & ( len( changed.hint ) ? " (" & changed.hint & ")" : "" )
+				);
+			if ( !changed.keys.len() )
+				return say(
+					"ok",
+					{
+						area: "advanced",
+						removed: []
+					},
+					[ "Boxy is on its defaults already." ]
+				);
+			if ( !arguments.yes || arguments.dry )
+				return plan(
+					"Reset Boxy's settings to the defaults",
+					{
+						area: "advanced",
+						keys: changed.keys
+					},
+					arguments.dry,
+					[
+						"Remove " & changed.keys.toList(
+							", "
+						) & " from Boxy's Agent.yml (a backup is saved first)."
+					]
+				);
+			var wiped = reset( changed.keys );
+			if ( !wiped.ok )
+				return fail(
+					"failed",
+					wiped.error & ( len( wiped.hint ) ? " (" & wiped.hint & ")" : "" )
+				);
+			return say(
+				"ok",
+				{
+					area: "advanced",
+					removed: wiped.removed
+				},
+				[ "Boxy is back on its defaults. Restart it to use them: bxos ai agents restart Boxy" ]
 			);
 		}
 		if ( arguments.action == "restore" ) {
@@ -303,6 +358,75 @@ class extends="bxos.core.BaseModel" {
 			ok: result.ok,
 			key: arguments.key,
 			backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "",
+			error: result.error,
+			hint: result.hint
+		};
+	}
+
+	/**
+	 * The settings the person set for Boxy alone (its own Agent.yml, not the file of every agent), as keys that `settings unset` takes.
+	 *
+	 * A profile is taken out as a whole, and `profile` and `defaultProfile` go first, because bx-agents refuses a file that names a
+	 * profile it does not have.
+	 *
+	 * @return { available, keys, error, hint }.
+	 */
+	struct function personKeys() {
+		var changed = variables.client.call( [
+			"settings",
+			"list",
+			"--changed"
+		] );
+		if ( !changed.ok )
+			return unavailable( changed );
+		var first = [];
+		var keys = [];
+		for ( var row in variables.map.changedRows( changed.data ) ) {
+			if ( row.source != "agent" )
+				continue;
+			var key = listFirst( row.key, "." ) == "profiles"
+				? "profiles." & listGetAt(
+					row.key,
+					2,
+					"."
+				)
+				: row.key;
+			var into = key == "profile" || key == "defaultProfile" ? first : keys;
+			if ( !arrayFind( into, key ) )
+				into.append( key );
+		}
+		for ( var key in keys )
+			first.append( key );
+		return {
+			available: true,
+			keys: first,
+			error: "",
+			hint: ""
+		};
+	}
+
+	/**
+	 * Takes settings out of Boxy's own Agent.yml so the shipped ones apply again.
+	 *
+	 * @param keys The keys from personKeys().
+	 *
+	 * @return { ok, removed, error, hint }.
+	 */
+	struct function reset( required array keys ) {
+		var words = [ "settings", "unset" ];
+		for ( var key in arguments.keys ) {
+			words.append( key );
+			// a list the person added to or took from is written with a marker
+			if ( key == "tools" || key == "middleware" ) {
+				words.append( key & "+" );
+				words.append( key & "-" );
+			}
+		}
+		var result = variables.client.call( words );
+		var data = isStruct( result.data ) ? result.data : {};
+		return {
+			ok: result.ok,
+			removed: data.removed ?: [],
 			error: result.error,
 			hint: result.hint
 		};

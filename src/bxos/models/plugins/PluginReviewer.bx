@@ -3,7 +3,7 @@
  *
  * The choice is kept in ~/.config/bxos/plugin-checks.json: { ai, profile }. The profile `bxos` is the model on this computer, `boxy-cloud` the online
  * model of `bxos boxy model cloud`. Nothing falls back from one to the other, so code never leaves the computer when the local model was chosen.
- * Works with: PluginReview (asks), AiLocal (the local server), BoxyModel (the online provider), Secrets (its key).
+ * Works with: PluginReview (asks), AiLocal (the local server), BoxyModel (the online provider, from Boxy's settings), Secrets (its key).
  */
 class {
 
@@ -105,8 +105,22 @@ class {
 			return "";
 		if ( choice.profile == "bxos" )
 			return "bxos";
-		var state = new bxos.models.boxy.BoxyModel( variables.runner ).state();
+		var state = boxyState();
 		return "boxy-cloud:" & ( state.provider ?: "" ) & ":" & ( state.model ?: "" );
+	}
+
+	/**
+	 * Boxy's model choice, read once: it takes a call to bx-agents, and a list of plugins asks for each one.
+	 *
+	 * @return The struct of BoxyModel.state().
+	 */
+	private struct function boxyState() {
+		if ( !structKeyExists( variables, "boxyChoice" ) )
+			variables.boxyChoice = new bxos.models.boxy.BoxyModel(
+				variables.runner,
+				new bxos.models.ai.AiAgentHub( variables.runner )
+			).state();
+		return variables.boxyChoice;
 	}
 
 	/**
@@ -165,7 +179,7 @@ class {
 	 */
 	private function cloud() {
 		var boxy = new bxos.models.boxy.BoxyModel( variables.runner );
-		var state = boxy.state();
+		var state = boxyState();
 		var provider = boxy.provider( state.provider ?: "" );
 		var out = {
 			name: provider.name ?: "",

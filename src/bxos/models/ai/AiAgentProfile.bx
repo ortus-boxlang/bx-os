@@ -86,33 +86,26 @@ class AiAgentProfile {
 	 *
 	 * @param text The text of the file now.
 	 * @param baseUrl The base URL of the local model's server.
-	 * @param model The local model name; empty leaves out the local profile.
-	 * @param extra More profile lines for the same block, for example Boxy's cloud model (default none).
+	 * @param model The local model name.
 	 *
 	 * @return A struct { text } with the new file text, or { error, lines } when the file has a `profiles:` of its own (one YAML file can not have two), where lines are the profile lines to add by hand.
 	 */
 	struct function add(
 		required string text,
 		required string baseUrl,
-		required string model,
-		array extra = []
+		required string model
 	) {
 		var nl = char( 10 );
-		var body = [];
-		if ( len( arguments.model ) )
-			body = [
-				"  bxos:",
-				"    description: BxOS local AI (llama.cpp on this machine)",
-				"    provider: openai-compatible",
-				"    model: " & arguments.model,
-				"    options:",
-				"      baseURL: """ & arguments.baseUrl & """",
-				// a local model on a CPU can take minutes with a long tool list (measured: over 90 s, bx-ai's default)
-				"      timeout: 300"
-			];
-		// more profiles in the same block (Boxy's cloud model, from `bxos boxy model cloud`)
-		for ( var l in arguments.extra )
-			body.append( l );
+		var body = [
+			"  bxos:",
+			"    description: BxOS local AI (llama.cpp on this machine)",
+			"    provider: openai-compatible",
+			"    model: " & arguments.model,
+			"    options:",
+			"      baseURL: """ & arguments.baseUrl & """",
+			// a local model on a CPU can take minutes with a long tool list (measured: over 90 s, bx-ai's default)
+			"      timeout: 300"
+		];
 		var keep = remove( arguments.text );
 		if ( reFind( "(^|\n)profiles\s*:", keep ) )
 			return {
@@ -135,14 +128,13 @@ class AiAgentProfile {
 	/**
 	 * Writes the profile for a model at a base URL, creating the folder if needed.
 	 *
-	 * @param model The local model name; may be empty when a Boxy profile exists.
+	 * @param model The local model name; empty writes nothing.
 	 * @param baseUrl The base URL of the local model's server.
 	 *
 	 * @return A struct { ok, model, url, note }. note says why it was not written, or is empty when it was.
 	 */
 	struct function write( required string model, required string baseUrl ) {
-		var extra = new bxos.models.boxy.BoxyModel().profileLines();
-		if ( !len( arguments.model ) && !extra.len() )
+		if ( !len( arguments.model ) )
 			return {
 				ok: false,
 				model: "",
@@ -153,8 +145,7 @@ class AiAgentProfile {
 		var r = add(
 			fileExists( f ) ? fileRead( f ) : "",
 			arguments.baseUrl,
-			arguments.model,
-			extra
+			arguments.model
 		);
 		if ( structKeyExists( r, "error" ) )
 			return {

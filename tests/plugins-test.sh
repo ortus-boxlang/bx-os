@@ -336,17 +336,22 @@ jq 'del(.network) | .boxy |= {reviewed, summary}' "$tmp/state/bxos/plugins/revie
 json '.ok and (.data.plugins[] | select(.name == "weather") | .verdict == "" and (.accepted | not))' 'a review an older BxOS kept' list
 gives 2 'reviewed again after the setting changed' enable weather --yes
 # the online model: only when it was chosen, with its key, and the code never on a command line
-printf '{"mode":"cloud","provider":"custom","model":"big","url":"http://127.0.0.1:%s/online/"}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/boxy-model.json"
+# Boxy's choice is in its settings (a bx-agents project, read through bxAgents)
+mkdir -p "$tmp/home/Agents/Boxy"; printf 'name: Boxy\n' > "$tmp/home/Agents/Boxy/Agent.yml"
+export FAKE_SETTINGS="$tmp/boxy-settings" BXOS_BXAGENTS="$tmp/bin/bxAgents"
+stub bxAgents 'exec bash "$BXOS_TEST_LIB/fake-bxagents-settings.sh" "$@"'
+boxy() { : > "$FAKE_SETTINGS"; while (( $# )); do printf '%s\t%s\n' "$1" "$2" >> "$FAKE_SETTINGS"; shift 2; done; }
+boxy profile boxy-cloud profiles.boxy-cloud.provider openai-compatible profiles.boxy-cloud.model big profiles.boxy-cloud.options.baseURL "http://127.0.0.1:$(cat "$tmp/model-port")/online/"
 json '.ok and .data.ready and (.data.place | test("Other"))' 'the online profile' checks --ai=on --profile=boxy-cloud --yes
 [[ "$(plugins checks)" == *"The code of plugins is sent to"* ]] || fail 'the online profile says where the code goes'
 json '.data.boxy.verdict == "yes" and .data.boxy.model == "big" and (.data.boxy.asked | test("^boxy-cloud:custom:big$"))' 'the online model answers' review weather
 jq -e '.model == "big" and (has("temperature") | not) and (has("chat_template_kwargs") | not)' "$tmp/model-request" >/dev/null || fail 'what the online model was asked'
 [[ "$(cat "$tmp/model-path")" == /online/chat/completions ]] || fail "the online address: $(cat "$tmp/model-path")"
-printf '{"mode":"cloud","provider":"openrouter","model":"big","url":"http://127.0.0.1:%s"}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/boxy-model.json"; rm "$tmp/model-request"
+boxy profile boxy-cloud profiles.boxy-cloud.provider openrouter profiles.boxy-cloud.model big profiles.boxy-cloud.apiKeyEnv OPENROUTER_API_KEY profiles.boxy-cloud.options.baseURL "http://127.0.0.1:$(cat "$tmp/model-port")"; rm "$tmp/model-request"
 json '.data.boxy.reviewed == false and (.data.boxy.reason | test("OPENROUTER_API_KEY is not stored"))' 'no key, no question' review weather
 [[ ! -e "$tmp/model-request" ]] || fail 'the code was sent without a key'
 OPENROUTER_API_KEY=secret-value plugins review weather >/dev/null; [[ "$(cat "$tmp/model-key")" == 'Bearer secret-value' ]] || fail "the key: $(cat "$tmp/model-key")"
-printf '{"mode":"local"}' > "$tmp/cfg/bxos/boxy-model.json"; rm "$tmp/model-request"
+boxy; rm "$tmp/model-request"
 json '.data.boxy.reviewed == false and (.data.boxy.reason | test("no online model"))' 'the online model is gone' review weather
 [[ ! -e "$tmp/model-request" ]] || fail 'another model was asked instead'
 gives 0 'back to this computer' checks --profile=bxos --yes

@@ -92,7 +92,7 @@ flat = {
 		{ maxToolCalls: { maxCalls: 10 } },
 		{ inputSanitizer: { action: "block" } },
 		{ guardrail: { blockedTools: [ "delete_data" ] } },
-		"flightRecorder",
+		{ flightRecorder: { mode: "record" } },
 		"runControl"
 	],
 	"toolOptions.bxai.allowedPaths": [ "~/Documents", "~/Projects" ],
@@ -570,10 +570,6 @@ testkit.check(
 			).ok &&
 		map.checkWrite( "profiles.x.options.baseURL", "" ).ok
 );
-testkit.check(
-	"model: the defaults note says a YAML project adds loadSkill",
-	m.notes.len() == 1 && find( "loadSkill", m.notes[ 1 ].text ) && find( "builtin: false", m.notes[ 1 ].text )
-);
 t = settings.read( "tools" );
 testkit.check(
 	"tools: asks first with its list, mode (cli or web) and showArguments, no allowForChat",
@@ -604,6 +600,15 @@ testkit.check(
 	asks.asksFirst.mode == "web" && asks.asksFirst.showArguments && asks.maxToolCalls == "" &&
 			!asks.flightRecorder &&
 		!map.toolsPanel( { "middleware": [ "runControl" ] } ).asksFirst.on
+);
+testkit.check(
+	"tools: a recorder in passthrough records nothing",
+	!map.toolsPanel(
+			{ "middleware": [ "flightRecorder", { maxToolCalls: {} } ] }
+		).flightRecorder &&
+		!map.toolsPanel(
+			{ "middleware": [ { flightRecorder: { mode: "passthrough" } } ] }
+		).flightRecorder
 );
 judgePanel = map.toolsPanel(
 	{
@@ -1681,6 +1686,66 @@ refusedLocal = own.write(
 testkit.check(
 	"voice: a server setting on a server goes to set, a local one is refused",
 	find( "voice set", seen[ 1 ] ) && !refusedLocal.ok && seen.len() == 1
+);
+
+// ---- reset to the defaults: only what the person set for Boxy ----
+resetCalls = [];
+resetter = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			resetCalls.append( argv.toList( " " ) );
+			if ( find( " list ", argv.toList( " " ) ) )
+				return {
+					exitCode: 0,
+					output: jsonSerialize(
+						{
+							values: {
+								"params.temperature": 0.3,
+								"profile": "boxy-cloud",
+								"profiles.boxy-cloud.model": "m",
+								"profiles.boxy-cloud.provider": "claude",
+								"profiles.bxos.model": "gemma",
+								"tools": [ "now@bxai" ]
+							},
+							sources: {
+								"params.temperature": "agent",
+								"profile": "agent",
+								"profiles.boxy-cloud.model": "agent",
+								"profiles.boxy-cloud.provider": "agent",
+								"profiles.bxos.model": "global",
+								"tools": "agent"
+							}
+						}
+					)
+				};
+			return {
+				exitCode: 0,
+				output: "{""ok"":true,""removed"":[""profile""]}"
+			};
+		},
+		"bxAgents",
+		"/h/Agents/Boxy"
+	)
+);
+person = resetter.personKeys();
+testkit.check(
+	"reset: the person's keys, profile first, a profile as a whole, the shared file left alone",
+	person.keys.toList() == "profile,params.temperature,profiles.boxy-cloud,tools"
+);
+wiped = resetter.reset( person.keys );
+testkit.check(
+	"reset: one unset call with the list markers",
+	wiped.ok &&
+		find(
+			"unset profile params.temperature profiles.boxy-cloud tools tools+ tools- --agent=Boxy",
+			resetCalls[ resetCalls.len() ]
+		)
+);
+resetCalls = [];
+planned = resetter.run( "advanced", "reset" );
+testkit.check(
+	"reset: without --yes it is a plan and nothing is unset",
+	planned.code == "plan" && resetCalls.len() == 1
 );
 
 testkit.done();
