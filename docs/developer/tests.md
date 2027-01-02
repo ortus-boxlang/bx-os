@@ -82,7 +82,7 @@ testkit.done();
 
 ## Every test is listed in CI
 
-`tests/dry-test.sh` fails when a `*-test.sh` or `*_test.bxs` file is not named in `.github/workflows/ci.yml`, and when a tracked `*.sh` is missing from CI's `bash -n` list. So a new test needs two edits in `ci.yml`: a run line (shell tests use `bash tests/NAME-test.sh "$candidate"`, unit tests `(cd src && matchbox ../tests/NAME_test.bxs)`) and, for a shell test, its name in the `bash -n` list.
+`tests/dry-test.sh` fails when a `*-test.sh` or `*_test.bxs` file is not named in `.github/workflows/ci.yml`, so a new test needs one edit in `ci.yml`: a run line (shell tests use `bash tests/NAME-test.sh "$candidate"`, unit tests `(cd src && matchbox ../tests/NAME_test.bxs)`, listed in both `.bxs` lists). Shell syntax is checked by `scripts/check-shell-syntax.bxs`, which finds every tracked `*.sh`, `PKGBUILD`, `*.install` and shebang file with `git ls-files`: there is no list to add a script to.
 
 ## Advanced
 

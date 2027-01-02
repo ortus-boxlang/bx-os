@@ -8,7 +8,29 @@ summary: Save the whole machine and bring it back, keep layers of backups on a d
 
 Use this page to protect your setup, your system and your files, and to browse every backup on one timeline.
 
-## Try it
+## Start in the System panel
+
+Click the System icon in the bar and choose **Backups**.
+
+![The Backups tab of the System panel: the whole machine is saved every day to an S3 server, with the buttons Back up now, Save to a file and Restore, then My files and System snapshots](../../assets/screenshots/backup-panel.webp)
+
+1. Choose where your backups go: a disk, a NAS or the cloud.
+2. Choose a passphrase, and write it down somewhere that is not this computer.
+3. Press **Save and back up now**. From then on your machine is saved every day.
+
+| To do this | Use |
+|---|---|
+| See how far a save is, or stop it | the bar on the **My whole machine** card |
+| Choose your folders and files | **Choose folders** |
+| Decide how long old backups stay, run a check, change the place or the passphrase | the gear |
+| Keep your machine in one file | **Save to a file** |
+| See every backup, go back to a day, or bring a file back | **Open BxTimeMachine** |
+
+When a save fails, the card says why in plain words and has a button to fix it, for example **Enter a new key**. When a check finds damage, **Repair** first shows what can be saved and which files are gone.
+
+![A save that is running, with the amount that is done, the time that is left and a Stop button](../../assets/screenshots/backup-progress.webp)
+
+## Use the terminal
 
 ```bash
 bxos backup machine         # what is saved of this whole machine, where and when
@@ -39,11 +61,40 @@ The diagram shows the three layers and that BxTimeMachine shows them together. C
 
 Everything shows a plan first and needs `--yes`. The setup wizard has a **NAS** page and a **Backups** page (local layers, backup apps and the copy somewhere else together).
 
+## Back up to the cloud
+
+You use your own account. Everything is encrypted on your computer before it is sent: the cloud company sees the size and when you save, but no names and no content. It may charge you for space and downloads.
+
+![The list of cloud services: Google Drive, OneDrive, Dropbox and others with your browser, Backblaze, Amazon S3, DigitalOcean, Wasabi, Microsoft Azure and Google Cloud with a key, and your own SSH or S3 server](../../assets/screenshots/backup-clouds.webp)
+
+| How you connect | Services |
+|---|---|
+| Sign in with your browser | Google Drive, OneDrive, Dropbox, pCloud, Box |
+| Paste a key | Backblaze, Amazon S3, DigitalOcean, Wasabi, Microsoft Azure, Google Cloud |
+| Your own server | SSH, or any S3 server |
+
+The key page tells you where to make the key. BxOS tries it first and keeps only one that works.
+
+```bash
+bxos backup data places                                          # the places you have, and the ones you can add
+bxos backup data sign-in drive --yes                             # opens your browser
+bxos backup data connect backblaze --bucket=my-laptop-backup     # asks for the key, hidden
+bxos backup data connect backblaze --bucket=my-laptop-backup --dry-run   # only tries the key
+```
+
+- **Keys you paste** are kept in your desktop keyring.
+- **A browser sign-in** is kept by rclone in `~/.config/rclone/rclone.conf`, which only you can read. In Google Drive, BxOS sees only the files it makes itself.
+- **On a new computer** you need two things: your cloud sign-in and your passphrase.
+
+The first save takes long. After that only what changed is sent. If a save stops, the next one goes on from where it was.
+
 ## Save your whole machine
 
 ```bash
 bxos backup machine setup --place=/run/media/me/disk --yes   # asks for a passphrase, then saves every day
 bxos backup machine now --yes
+bxos backup progress                     # how far a running save is
+bxos backup stop                         # your older backups stay as they are
 bxos backup machine list
 bxos backup machine now --to=~/my-machine.bxos --yes         # or everything except your files in one file
 ```
@@ -97,7 +148,9 @@ Sign out and in again when it is done.
 
 ## Old backups
 
-Old backups are deleted after a save that worked. Choose how many stay:
+Old backups are deleted after a save that worked. Choose how many stay behind the gear in the Backups tab, or here:
+
+![Backup settings: how long old backups stay, the checks, and where the backups go](../../assets/screenshots/backup-settings.webp)
 
 ```bash
 bxos backup cleanup                      # what is chosen, and the choices
@@ -159,7 +212,27 @@ There is one row for each kind of backup: the **whole machine**, **config** snap
 
 There is no separate "back up now" command: the row's own command does it, `backup machine now --yes`, `backup config now`, `backup snapshots create --yes` or `backup data run --all --yes` (the JSON says which in `action`).
 
-## Browse the timeline
+## Go back with BxTimeMachine
+
+Press **Open BxTimeMachine** in the Backups tab. Every dot is a backup.
+
+![BxTimeMachine with one month of backups: a line for the whole machine, one for the system and one for your files, and a card that says what changed in the chosen backup](../../assets/screenshots/backup-timemachine.webp)
+
+1. Choose **Day**, **Week**, **Month** or **Year**, then a dot. The card says what changed since the backup before it.
+2. **Look inside** compares that day with now. You can bring back one part, for example only your shortcuts.
+3. **Go back to this day** shows what will happen and asks first. What you have now is saved, and **Undo** brings it back.
+
+![Look inside: the parts of the machine on the left, and the files that are different now on the right, with the button Bring this back](../../assets/screenshots/backup-look-inside.webp)
+
+Choose a dot on the **My files** line to open the folders of that day and bring files back. When a file is still here, you keep both, unless you choose another answer. Apps and system settings need your administrator password, so they come back in a terminal. System snapshots are only shown here: to go back to one, choose it in the menu that shows when the computer starts.
+
+```bash
+bxos backup machine compare latest                                       # what changed since the last save
+bxos backup data bring-back latest ~/Documents/report.odt --yes          # one file, back where it was
+bxos backup data bring-back 1a2b3c4d ~/Pictures --to=~/old --yes
+```
+
+### In a terminal
 
 ```bash
 bxos timemachine          # every backup on one timeline
@@ -210,6 +283,10 @@ The schedule is a user timer: it skips on battery power, catches up after the co
 
 ### Choose folders and files
 
+![Choosing folders: Documents, Pictures, Projects and the SSH keys are ticked, each with its size](../../assets/screenshots/backup-folders.webp)
+
+Tick what should be saved. Hidden folders are off at first; the switch below the list shows them. **Skipped by itself** has the names that are never saved.
+
 ```bash
 bxos backup data folders                       # your home folder, with what is saved of it
 bxos backup data folders Documents --sizes     # inside a folder, with sizes
@@ -218,7 +295,9 @@ bxos backup data tick Music ~/notes.txt
 bxos backup data untick Documents/old
 ```
 
-`[x]` is saved with everything in it, also what you add later. `[-]` is saved in part, `[ ]` is not saved. When you untick something inside a saved folder, only that is left out. When you tick something inside a folder that is left out, only that is saved. Caches and `node_modules` are always skipped. Your SSH keys have a row of their own.
+`[x]` is saved with everything in it, also what you add later. `[-]` is saved in part, `[ ]` is not saved. When you untick something inside a saved folder, only that is left out. When you tick something inside a folder that is left out, only that is saved. Your SSH keys have a row of their own.
+
+Caches and `node_modules` are skipped. Change that list with `bxos backup data exclude add NAME` and `remove NAME`.
 
 To keep files on a NAS, see [Your NAS](nas.md).
 
