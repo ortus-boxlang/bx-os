@@ -160,6 +160,13 @@ grep -qx 'opt/bxos/offline' "$P/airootfs/usr/share/bxos/live-only.txt" || fail '
 iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/pmb0" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/matchbox" OFFLINE_MIRROR=0 -- check_inputs make_profile >/dev/null || fail 'make_profile with OFFLINE_MIRROR=0 failed'
 grep -q '^MIRROR_BASE=' "$tmp/pmb0/airootfs/usr/share/bxos/factory/installer.env" && fail 'OFFLINE_MIRROR=0 leaves the offline mirror out'
 [[ ! -e "$tmp/pmb0/airootfs/opt/bxos/offline" ]] || fail 'OFFLINE_MIRROR=0 copies nothing'
+# OFFLINE_MIRROR=auto: copied only when the mirror has the week (curl answers), and installer.env follows
+stub curl 'exit 22'
+iso "${common[@]}" PATH="$tmp/bin:$PATH" ARCH=x86_64 PROFILE="$tmp/pauto" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/matchbox" OFFLINE_MIRROR=auto -- check_inputs make_profile >/dev/null || fail 'make_profile with OFFLINE_MIRROR=auto failed'
+grep -q '^MIRROR_BASE=' "$tmp/pauto/airootfs/usr/share/bxos/factory/installer.env" && fail 'auto with no week on the mirror leaves the copy out'
+stub curl 'exit 0'
+iso "${common[@]}" PATH="$tmp/bin:$PATH" ARCH=x86_64 PROFILE="$tmp/pauto2" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/matchbox" OFFLINE_MIRROR=auto -- check_inputs make_profile >/dev/null || fail 'make_profile with OFFLINE_MIRROR=auto (week there) failed'
+grep -qx 'MIRROR_BASE=file:///opt/bxos/offline' "$tmp/pauto2/airootfs/usr/share/bxos/factory/installer.env" || fail 'auto with the week on the mirror copies it'
 iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/pmb2" PKG_DIR="$tmp/pkgs" MATCHBOX_BINARY="$tmp/nothing" -- check_inputs >/dev/null 2>&1 && fail 'a missing MATCHBOX_BINARY is refused'
 [[ -e "$P/airootfs/usr/share/bxos/src/src/bxos" ]] && fail 'the BoxLang sources are not needed on the ISO'
 # the published repository (curl answers) and the signing key

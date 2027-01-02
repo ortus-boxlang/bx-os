@@ -119,6 +119,13 @@ for w in "file=/o/vars.fd" "file=/o/disk.qcow2" "tpm-tis,tpmdev=tpm0" "file:/o/s
 	[[ "$install" == *"$w"* ]] || fail "the install boot lacks $w"
 done
 [[ "$boot" == *"file:/o/serial-boot.log"* ]] || fail 'each boot has its own serial log'
+# the network: a card on the user network, none at all for "test.network": false (the offline scenario)
+[[ "$(ANSWERS="$root/try/iso/test/scenarios/erase-plain.json" lib qemu_args /o install /iso/x.iso | tr '\n' ' ')" == *"-netdev user,id=n0"* ]] || fail 'a scenario has a network card'
+off_install=$(ANSWERS="$root/try/iso/test/scenarios/offline.json" lib qemu_args /o install /iso/x.iso | tr '\n' ' ')
+off_boot=$(ANSWERS="$root/try/iso/test/scenarios/offline.json" lib qemu_args /o boot | tr '\n' ' ')
+[[ "$off_install" == *"-nic none"* && "$off_boot" == *"-nic none"* && "$off_install$off_boot" != *netdev* ]] || fail 'the offline scenario has no network card, install or boot'
+lib check_scenario "$root/try/iso/test/scenarios/offline.json" || fail 'the offline scenario is a good scenario'
+[[ "$(lib installer_answers "$root/try/iso/test/scenarios/offline.json" /dev/stdout | jq -c '[.version, .offline, has("test")]')" == '[2,true,false]' ]] || fail 'the offline scenario hands version 2 answers with offline: true and no test block'
 
 # aarch64 (I7-4): the virt machine, AAVMF, the TPM as a platform device, the CD on virtio-scsi; still no bootindex
 a_install=$(ARCH=aarch64 AAVMF_CODE=/fw/code.fd lib qemu_args /o install /iso/x.iso | tr '\n' ' ')
