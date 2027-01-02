@@ -524,14 +524,12 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
+      # the week's container from the BxOS package mirror (scripts/mirror.bxs container), else the upstream
       - name: Make the build container (archlinux:latest, or Arch Linux ARM made from its rootfs)
         run: |
           set -euo pipefail
-          if [[ "${{ matrix.arch }}" == aarch64 ]]; then
-            echo "IMAGE=$(bash scripts/alarm-container.sh)" >> "$GITHUB_ENV"
-          else
-            echo "IMAGE=archlinux:latest" >> "$GITHUB_ENV"
-          fi
+          scripts/get-matchbox.sh "$RUNNER_TEMP/container-matchbox"
+          echo "IMAGE=$("$RUNNER_TEMP/container-matchbox" scripts/mirror.bxs container --arch=${{ matrix.arch }})" >> "$GITHUB_ENV"
       # A package whose files did not change is taken from the cache (scripts/build-packages.sh, BXOS_PACKAGE_CACHE): each one has its own
       # cache, keyed by a hash of its files and the week, so everything is built again at least once a week. main (a stable release) and
       # a run by hand with rebuild_packages build everything from scratch. bxos-hyprbars is always built (it follows today's Hyprland).
@@ -827,8 +825,7 @@ jobs:
       - name: Build the ISO
         run: |
           set -euo pipefail
-          image=archlinux:latest
-          [[ "${{ matrix.arch }}" == aarch64 ]] && image=$(bash scripts/alarm-container.sh)
+          image=$(work/matchbox/matchbox scripts/mirror.bxs container --arch=${{ matrix.arch }})
           mkdir -p out
           sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
             -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/matchbox/matchbox:/matchbox:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \

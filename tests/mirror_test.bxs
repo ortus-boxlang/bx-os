@@ -662,4 +662,145 @@ testkit.check(
 	realList.files.len() > 0 && !badEntries.len()
 );
 
+// containers: stage the week's build containers, then make them from the mirror with a stand-in docker and alarm script
+fileWrite( work & "/x86.tar.gz", "x86 image" );
+fileWrite( work & "/alarm.tar.gz", "alarm rootfs" );
+fileWrite(
+	work & "/alarm.tar.gz.md5",
+	lCase( hash( "alarm rootfs", "MD5" ) ) & "  ArchLinuxARM-aarch64-latest.tar.gz"
+);
+staging = mirror(
+	[
+		"containers",
+		"--date=2027/01/04",
+		"--x86=" & work & "/x86.tar.gz",
+		"--alarm=" & work & "/alarm.tar.gz",
+		"--alarm-md5=" & work & "/alarm.tar.gz.md5",
+		"--out=" & work & "/containers-out"
+	]
+);
+containerIndex = jsonDeserialize(
+	fileRead( work & "/containers-out/containers/latest.json" )
+);
+testkit.check(
+	"containers: both files are staged in the week's folder with their SHA-256",
+	staging.exitCode == 0 && containerIndex.date == "2027/01/04" &&
+				containerIndex.x86_64.path == "containers/2027-01-04/archlinux-x86_64.tar.gz" &&
+			containerIndex.aarch64.sha256 == lCase( hash( "alarm rootfs", "SHA-256" ) ) &&
+		fileExists(
+			work & "/containers-out/" & containerIndex.aarch64.path
+		)
+);
+fileWrite(
+	work & "/alarm-bad.md5",
+	lCase( hash( "other", "MD5" ) ) & "  x"
+);
+testkit.check(
+	"containers: a tarball that does not match its .md5 is refused",
+	mirror(
+			[
+				"containers",
+				"--date=2027/01/04",
+				"--x86=" & work & "/x86.tar.gz",
+				"--alarm=" & work & "/alarm.tar.gz",
+				"--alarm-md5=" & work & "/alarm-bad.md5",
+				"--out=" & work & "/containers-bad"
+			]
+		).exitCode ==
+		3
+);
+testkit.text(
+	work & "/docker",
+	[
+		"##!/bin/bash",
+		"echo ""docker $*"" >> ""$FAKE/docker-calls""",
+		"if [[ $1 == load ]]; then cp ""$3"" ""$FAKE/loaded""; fi"
+	].toList( newline ) & newline
+);
+testkit.text(
+	work & "/alarm-container.sh",
+	[
+		"##!/bin/bash",
+		"echo ""alarm $1 tarball=${ALARM_TARBALL:-none} $(cat ""${ALARM_TARBALL:-/dev/null}"" 2>/dev/null) list=${ALARM_MIRRORLIST:-upstream}"" >> ""$FAKE/docker-calls""",
+		"echo ""$1"""
+	].toList( newline ) & newline
+);
+testkit.sh(
+	"chmod +x " & quoted( work & "/docker" ) & " " & quoted( work & "/alarm-container.sh" )
+);
+containerEnvironment = {
+	DOCKER: work & "/docker",
+	ALARM_CONTAINER: work & "/alarm-container.sh"
+};
+directoryCreate( work & "/containers-out/archlinuxarm" );
+fileWrite(
+	work & "/containers-out/archlinuxarm/latest.json",
+	jsonSerialize( { date: "2027/01/04" } )
+);
+x86Container = mirror(
+	[
+		"container",
+		"--arch=x86_64",
+		"--base=file://" & work & "/containers-out"
+	],
+	containerEnvironment
+);
+testkit.check(
+	"container: x86_64 loads the mirror's image and prints archlinux:latest",
+	x86Container.exitCode == 0 &&
+			x86Container
+					.output
+					.trim()
+					.listLast( newline ) ==
+				"archlinux:latest" &&
+		fileRead( work & "/fake/loaded" ) == "x86 image"
+);
+armContainer = mirror(
+	[
+		"container",
+		"--arch=aarch64",
+		"--base=file://" & work & "/containers-out"
+	],
+	containerEnvironment
+);
+testkit.check(
+	"container: aarch64 makes the image from the mirror's tarball",
+	armContainer.exitCode == 0 &&
+					armContainer
+							.output
+							.trim()
+							.listLast( newline ) ==
+						"bxos-alarm:latest" &&
+				fileRead( work & "/fake/docker-calls" ) contains "alarm bxos-alarm:latest tarball=" &&
+			fileRead( work & "/fake/docker-calls" ) contains "alarm rootfs" &&
+		fileRead( work & "/fake/docker-calls" ) contains "/containers-out/archlinuxarm/2027/01/04/$arch/$repo"
+);
+fileDelete( work & "/fake/docker-calls" );
+fallback = mirror(
+	[
+		"container",
+		"--arch=x86_64",
+		"--base=file://" & work & "/no-mirror"
+	],
+	containerEnvironment
+);
+testkit.check(
+	"container: with no mirror, x86_64 pulls archlinux:latest from the upstream",
+	fallback.exitCode == 0 && fallback.output contains "using the upstream" &&
+		fileRead( work & "/fake/docker-calls" ) contains "docker pull archlinux:latest"
+);
+armFallback = mirror(
+	[
+		"container",
+		"--arch=aarch64",
+		"--base=none"
+	],
+	containerEnvironment
+);
+testkit.check(
+	"container: --base=none makes the aarch64 image from os.archlinuxarm.org",
+	armFallback.exitCode == 0 && fileRead( work & "/fake/docker-calls" ) contains "tarball=none" &&
+		fileRead( work & "/fake/docker-calls" ) contains "list=upstream"
+);
+
 testkit.done();

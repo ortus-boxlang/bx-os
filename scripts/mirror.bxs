@@ -3,7 +3,7 @@
  * package the BxOS builds use, so the ISO, the Try images and the factory never download from outside sites
  * (website/docs/try/mirror.md).
  *
- * It reads and writes only local folders: the workflow (.github/workflows/mirror.yml) downloads what is on S3 first
+ * Apart from `container`, it reads and writes only local folders: the workflow (.github/workflows/mirror.yml) downloads what is on S3 first
  * and uploads OUT afterwards. OUT holds the files at their S3 paths under bxos/mirror/:
  *
  *   MIRROR/pool/FILE                 every package file and its .sig, stored once (MIRROR is arch or archlinuxarm)
@@ -31,6 +31,16 @@
  *   matchbox scripts/mirror.bxs servers --arch=ARCH --date=YYYY/MM/DD [--base=URL]
  *       Prints the pacman Server lines that read from the mirror: the pool, then the week's indexes, then
  *       the upstream as a safety net (the Arch Linux Archive for x86_64, mirror.archlinuxarm.org for aarch64).
+ *   matchbox scripts/mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]
+ *       Stages the week's build containers: the x86_64 image (`docker save archlinux:latest | gzip`) and the Arch Linux
+ *       ARM root file system tarball, as containers/YYYY-MM-DD/FILE, with containers/latest.json naming them and their
+ *       SHA-256. --alarm-md5 is the .md5 file Arch Linux ARM publishes next to the tarball; a tarball that does not match
+ *       it is refused (exit 3).
+ *   matchbox scripts/mirror.bxs container --arch=ARCH [--base=URL] [--name=IMAGE]
+ *       Makes the build container from the mirror (reads the network, runs docker): downloads containers/latest.json
+ *       and this CPU's file, checks its SHA-256, then loads archlinux:latest (x86_64) or makes the Arch Linux ARM image
+ *       with scripts/alarm-container.sh (aarch64, default name bxos-alarm:latest). When the mirror has none or the file
+ *       does not match, it falls back to the upstream (Docker Hub, os.archlinuxarm.org). Prints the image name.
  *   matchbox scripts/mirror.bxs files --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]
  *       Downloads the pinned files the list names (try/mirror/files.json: JDKs, the Rust toolchain) that are not yet
  *       published with the same SHA-256 (--have, the published files/manifest.json), checks each one's SHA-256 and
@@ -38,7 +48,8 @@
  *       them from a copy of the mirror (BASE/PATH, for the ISO's offline files) in place of each file's own url.
  *       Exits 3, keeping nothing of that file, when a download still fails or does not match after 5 tries.
  *
- * Settings (environment): PACMAN (default pacman), CURL (default curl), MIRROR_UPSTREAM (the upstream Server line, default the archive's
+ * Settings (environment): PACMAN (default pacman), CURL (default curl), DOCKER (default docker), ALARM_CONTAINER (default
+ * scripts/alarm-container.sh next to this script), MIRROR_UPSTREAM (the upstream Server line, default the archive's
  * DATE folder for x86_64 and mirror.archlinuxarm.org for aarch64), MIRROR_RETRY_WAIT (seconds before the second try,
  * doubled after each, default 15), MIRROR_BASE (default https://downloads.ortussolutions.com/ortussolutions/bxos/mirror).
  *
@@ -70,6 +81,8 @@ USAGE = [
 	"  mirror.bxs prune    --arch=ARCH --lists-dir=DIR --manifest=FILE --stable=YYYY/MM/DD [--keep=2] [--out=DIR]",
 	"  mirror.bxs servers  --arch=ARCH --date=YYYY/MM/DD [--base=URL]",
 	"  mirror.bxs files    --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]",
+	"  mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]",
+	"  mirror.bxs container --arch=ARCH [--base=URL] [--name=IMAGE]",
 	"ARCH is x86_64 or aarch64."
 ].toList( NEWLINE );
 
@@ -984,6 +997,240 @@ function runFiles( options ) {
 }
 
 /**
+ * Stages the week's build containers and containers/latest.json.
+ *
+ * @param options The parsed options: date, x86, alarm, alarm-md5, out.
+ *
+ * @return The exit code: 0 done, 2 bad arguments, 3 the Arch Linux ARM tarball does not match its .md5 file.
+ */
+function runContainers( options ) {
+	var date = option( arguments.options, "date" );
+	var x86 = option( arguments.options, "x86" );
+	var alarm = option( arguments.options, "alarm" );
+	if ( !reFind( DATE_PATTERN, date ) || !fileExists( x86 ) || !fileExists( alarm ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var md5Path = option( arguments.options, "alarm-md5" );
+	if ( len( md5Path ) ) {
+		var expected = lCase( listFirst( trim( fileRead( md5Path ) ), " " ) );
+		var actual = lCase(
+			hash(
+				alarm,
+				"MD5",
+				"utf-8",
+				1,
+				true
+			)
+		);
+		if ( expected != actual ) {
+			printError(
+				"mirror: the Arch Linux ARM tarball's MD5 is " & actual & ", its .md5 file says " & expected
+			);
+			return 3;
+		}
+	}
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	var folder = "containers/" & dashed( date );
+	var entries = {
+		"x86_64": {
+			path: folder & "/archlinux-x86_64.tar.gz",
+			source: x86
+		},
+		"aarch64": {
+			path: folder & "/ArchLinuxARM-aarch64.tar.gz",
+			source: alarm
+		}
+	};
+	var latest = {
+		schema: 1,
+		date: date
+	};
+	for ( var cpu in entries ) {
+		var target = out & "/" & entries[ cpu ].path;
+		directoryCreate(
+			getDirectoryFromPath( target ),
+			true,
+			true
+		);
+		fileCopy( entries[ cpu ].source, target );
+		latest[ cpu ] = {
+			path: entries[ cpu ].path,
+			sha256: sha256( target ),
+			size: getFileInfo( target ).size
+		};
+	}
+	writeText(
+		out & "/containers/latest.json",
+		jsonSerialize( latest )
+	);
+	println( "mirror: containers for " & date & " staged" );
+	return 0;
+}
+
+/**
+ * Makes the build container for a CPU from the mirror, or from the upstream when the mirror has none.
+ *
+ * @param options The parsed options: arch, base, name.
+ *
+ * @return The exit code: 0 done (the image name is printed), 1 failed, 2 bad arguments.
+ */
+function runContainer( options ) {
+	var architecture = option( arguments.options, "arch" );
+	if ( !ARCHITECTURES.keyExists( architecture ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var base = reReplace(
+		option(
+			arguments.options,
+			"base",
+			getSystemSetting( "MIRROR_BASE", DEFAULT_BASE )
+		),
+		"/+$",
+		""
+	);
+	var name = option(
+		arguments.options,
+		"name",
+		architecture == "x86_64" ? "archlinux:latest" : "bxos-alarm:latest"
+	);
+	var docker = getSystemSetting( "DOCKER", "docker" );
+	var alarmScript = getSystemSetting(
+		"ALARM_CONTAINER",
+		getDirectoryFromPath( getCurrentTemplatePath() ) & "alarm-container.sh"
+	);
+	var work = getTempDirectory() & "/bxos-container-" & createUUID();
+	var tarball = "";
+	directoryCreate(
+		work,
+		true,
+		true
+	);
+	if ( base != "none" ) {
+		var index = work & "/latest.json";
+		var fetched = systemExecute(
+			getSystemSetting( "CURL", "curl" ),
+			[
+				"-fsSL",
+				"--retry",
+				"3",
+				"-o",
+				index,
+				base & "/containers/latest.json"
+			],
+			300,
+			true
+		);
+		if ( fetched.exitCode == 0 && fileExists( index ) ) {
+			var latest = jsonDeserialize( fileRead( index ) );
+			if ( latest.keyExists( architecture ) ) {
+				var file = work & "/" & listLast( latest[ architecture ].path, "/" );
+				var reason = downloadChecked(
+					base & "/" & latest[ architecture ].path,
+					file,
+					latest[ architecture ].sha256
+				);
+				if ( len( reason ) )
+					printError(
+						"mirror: container from the mirror: " & reason & "; using the upstream"
+					);
+				else
+					tarball = file;
+			}
+		} else {
+			printError(
+				"mirror: the mirror has no containers/latest.json; using the upstream"
+			);
+		}
+	}
+	var result = {};
+	if ( architecture == "x86_64" ) {
+		result = len( tarball )
+			? systemExecute(
+				docker,
+				[
+					"load",
+					"-i",
+					tarball
+				],
+				1800,
+				true
+			)
+			: systemExecute(
+				docker,
+				[ "pull", "archlinux:latest" ],
+				1800,
+				true
+			);
+		if ( result.exitCode == 0 && name != "archlinux:latest" )
+			result = systemExecute(
+				docker,
+				[
+					"tag",
+					"archlinux:latest",
+					name
+				],
+				60,
+				true
+			);
+	} else {
+		// alarm-container.sh reads ALARM_TARBALL from its environment: an empty one downloads from os.archlinuxarm.org;
+		// ALARM_MIRRORLIST points its first update at the mirror's newest week, when there is one
+		var mirrorList = "";
+		var week = work & "/week.json";
+		if (
+			base != "none" &&
+				systemExecute(
+						getSystemSetting( "CURL", "curl" ),
+						[
+							"-fsSL",
+							"--retry",
+							"3",
+							"-o",
+							week,
+							base & "/archlinuxarm/latest.json"
+						],
+						300,
+						true
+					).exitCode ==
+					0
+		)
+			mirrorList = serverLines(
+				"aarch64",
+				jsonDeserialize( fileRead( week ) ).date,
+				base
+			).toList( NEWLINE );
+		result = systemExecute(
+			"env",
+			[
+				"ALARM_TARBALL=" & tarball,
+				"ALARM_MIRRORLIST=" & mirrorList,
+				"bash",
+				alarmScript,
+				name
+			],
+			7200,
+			true
+		);
+	}
+	if ( directoryExists( work ) )
+		directoryDelete( work, true );
+	if ( result.exitCode != 0 ) {
+		printError(
+			"mirror: could not make the " & architecture & " container: " & trim( result.error )
+		);
+		return 1;
+	}
+	println( name );
+	return 0;
+}
+
+/**
  * Runs the command the arguments name.
  *
  * @param commandLine The parsed command line (CLIGetArgs()): positionals and options.
@@ -1009,6 +1256,10 @@ function main( commandLine ) {
 			return runServers( options );
 		if ( command == "files" )
 			return runFiles( options );
+		if ( command == "containers" )
+			return runContainers( options );
+		if ( command == "container" )
+			return runContainer( options );
 	} catch ( any error ) {
 		printError( "mirror: " & error.message );
 		return 1;
