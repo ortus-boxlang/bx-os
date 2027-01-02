@@ -231,6 +231,8 @@ class Installer {
 	/**
 	 * Builds the steps for the selected apps, in catalog order within each kind: repository additions, the package manager, flatpak, aur, pkgbuild, script, web.
 	 *
+	 * An AUR app whose packages a configured pacman repository has (such as [bxos]) joins the package manager step instead.
+	 *
 	 * The package manager step installs all its packages in one transaction; `pkgs` maps each app to its packages so a failed transaction can be retried one app at a time (see run).
 	 *
 	 * @param selected The catalog apps selected.
@@ -257,6 +259,8 @@ class Installer {
 		var flatTargets = [];
 		var native = variables.pacman.tool();
 		var flat = new bxos.util.Flatpak( variables.procs );
+		// the sync repositories' package names, read once when the first AUR app is met
+		var inRepositories = "";
 		for ( var app in selected ) {
 			var targets = structKeyExists( app, "targets" ) ? app.targets : [];
 			var src = app.source;
@@ -265,6 +269,18 @@ class Installer {
 				src = "aur";
 				if ( structKeyExists( app, "aur_targets" ) )
 					targets = app.aur_targets;
+			}
+			// an AUR app that a configured repository already builds ([bxos], or the offline repository of the ISO): pacman,
+			// signed and without a build; on a machine without that repository it stays an AUR build
+			if ( src == "aur" && native == "pacman" && targets.len() ) {
+				if ( !isStruct( inRepositories ) )
+					inRepositories = variables.pacman.syncSet();
+				var allThere = true;
+				for ( var wanted in targets )
+					if ( !structKeyExists( inRepositories, wanted ) )
+						allThere = false;
+				if ( allThere )
+					src = "pacman";
 			}
 			if ( src == "pacman" || src == "zypper" || src == "apt" ) {
 				pacmanIds.append( app.id );

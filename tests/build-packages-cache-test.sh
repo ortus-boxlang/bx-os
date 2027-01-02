@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The package cache of scripts/build-packages.sh (BUILD_PACKAGES_LIB=1): a cached package is copied instead of built, a built one is kept
-# with its split packages and without debug packages, and bxos-hyprbars is never cached.
+# with its split packages and without debug packages, and bxos-hyprbars is never cached. Also the pinned AUR list (packaging/aur.txt).
 # Usage: build-packages-cache-test.sh [binary] (the binary is not used; the harness asks for one)
 . "$(dirname "$0")/lib/harness.sh"
 lib() { (BUILD_PACKAGES_LIB=1; . "$root/scripts/build-packages.sh"; "$@"); }
@@ -33,4 +33,17 @@ mkdir -p "$cache/bxos-hyprbars"; : > "$cache/bxos-hyprbars/bxos-hyprbars-0.57.2-
 lib from_cache bxos-hyprbars "$cache" "$fresh" >/dev/null && fail 'bxos-hyprbars is always built'
 # no cache folder: nothing is kept
 lib keep_in_cache ghostty "" "$dest" "" || fail 'keep_in_cache without a cache failed'
+# the pinned AUR list: packages per CPU, in file order, and the commit of one
+list="$tmp/aur.txt"
+printf '%s\n' '# comment line' 'alpha-bin 1111 x86_64,aarch64' 'beta 2222 x86_64' 'gamma 3333 aarch64' '' > "$list"
+[[ "$(lib aur_packages "$list" x86_64 | tr '\n' ' ')" == "aur/alpha-bin aur/beta " ]] || fail "x86_64 packages: $(lib aur_packages "$list" x86_64)"
+[[ "$(lib aur_packages "$list" aarch64 | tr '\n' ' ')" == "aur/alpha-bin aur/gamma " ]] || fail "aarch64 packages: $(lib aur_packages "$list" aarch64)"
+[[ "$(lib aur_commit "$list" beta)" == 2222 ]] || fail 'the commit of a pinned package'
+lib aur_commit "$list" missing >/dev/null && fail 'a package that is not pinned has no commit'
+# the real list: every line has a full commit and known CPUs
+while read -r name commit cpus; do
+	[[ -z "$name" || "$name" == \#* ]] && continue
+	[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "$name: the commit is not a full git commit: $commit"
+	[[ ",$cpus," =~ ^(,(x86_64|aarch64))+,$ ]] || fail "$name: unknown CPUs: $cpus"
+done < "$root/packaging/aur.txt"
 echo 'build packages cache tests passed'

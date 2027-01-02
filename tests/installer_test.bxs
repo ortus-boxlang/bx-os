@@ -217,9 +217,9 @@ testkit.check(
 	r.done.len() == 1 && r.failed.len() == 0
 );
 directoryDelete( home, true );
-// running
-calls = [];
+// running (building the steps asks pacman once which packages its repositories have; only the run is counted)
 b = inst.steps( sel, false );
+calls = [];
 r = inst.run( b.steps );
 testkit.check(
 	"run: every step executed in order",
@@ -374,6 +374,68 @@ if ( !inst2.onCachyos() ) {
 			b.steps[ 3 ].commands[ 1 ].toList( " " ) == "yay -S --needed --noconfirm --removemake localsend-bin"
 	);
 }
+// an AUR app that a configured repository has ([bxos], or the ISO's offline repository) is installed with pacman
+repoRunner = function( argv, timeout ) {
+	if ( argv.toList( " " ) contains "-Slq" )
+		return {
+			exitCode: 0,
+			timeout: false,
+			output: "git" & char( 10 ) & "visual-studio-code-bin" & char( 10 ) & "pane-bin"
+		};
+	return {
+		exitCode: 0,
+		timeout: false,
+		output: "0"
+	};
+};
+fromRepo = new bxos.models.install.Installer( repoRunner ).steps(
+	[
+		app(
+			"vscode",
+			"aur",
+			[ "visual-studio-code-bin" ]
+		),
+		app(
+			"brave",
+			"aur",
+			[ "brave-bin" ]
+		),
+		app(
+			"pane",
+			"aur",
+			[ "pane-bin" ]
+		)
+	],
+	false
+);
+testkit.check(
+	"AUR apps a sync repository has join the pacman step; the others stay AUR builds",
+	fromRepo.steps[ 1 ].kind == "pacman" && fromRepo.steps[ 1 ].ids.toList() == "vscode,pane" &&
+			fromRepo.steps[ 2 ].kind == "aur" &&
+		fromRepo.steps[ 2 ].ids.toList() == "brave"
+);
+noRepo = new bxos.models.install.Installer(
+	function( argv, timeout ) {
+		return {
+			exitCode: argv.toList( " " ) contains "-Slq" ? 1 : 0,
+			timeout: false,
+			output: ""
+		};
+	}
+).steps(
+	[
+		app(
+			"vscode",
+			"aur",
+			[ "visual-studio-code-bin" ]
+		)
+	],
+	false
+);
+testkit.check(
+	"when pacman cannot list its repositories, AUR apps stay AUR builds",
+	noRepo.steps[ 1 ].kind == "aur"
+);
 // one failed pacman transaction: every app again on its own; only the one that really fails is reported
 b = inst2.steps(
 	[
@@ -414,5 +476,12 @@ testkit.check(
 				} )
 				.toList() ==
 			"git,btop"
+);
+// yay: from the repositories as yay (CachyOS) or yay-bin ([bxos]) before it is built from the AUR
+yayLine = new bxos.models.update.Update().yayScript();
+testkit.check(
+	"yay comes from a repository as yay or yay-bin before the AUR build",
+	find( "pacman -Si yay >", yayLine ) && find( "pacman -Si yay-bin >", yayLine ) &&
+		find( "pacman -Si yay-bin", yayLine ) < find( "git clone", yayLine )
 );
 testkit.done( "installer tests passed" );
