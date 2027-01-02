@@ -1,0 +1,228 @@
+/**
+ * Reads a plugin's BoxLang code through its syntax tree (boxAST), so the review sees a call whole even when it is
+ * split over several lines.
+ *
+ * It gives the code as lines to check: every call that spans lines (a method, a function, new, or a bx: component)
+ * is joined onto one line and numbered by its first line. The bodies of closures inside a call stay lines of their
+ * own, so their findings keep a useful line number. Code that does not parse is given line by line as it is.
+ *
+ * Works with: PluginChecks (checkSource runs its checks on these lines).
+ */
+class {
+
+	/**
+	 * Creates the reader for one file.
+	 *
+	 * @param text The content of the file.
+	 * @param kind The file's extension in lower case: bx, bxs, bxm, cfc, cfm or cfs.
+	 *
+	 * @return The reader.
+	 */
+	function init( text, kind ) {
+		variables.text = arguments.text;
+		variables.kind = arguments.kind;
+		variables.CALLS = [
+			"BoxMethodInvocation",
+			"BoxFunctionInvocation",
+			"BoxStaticMethodInvocation",
+			"BoxNew",
+			"BoxComponent"
+		];
+		variables.BODIES = [
+			"BoxClosure",
+			"BoxLambda",
+			"BoxFunctionDeclaration"
+		];
+		return this;
+	}
+
+	/**
+	 * The code as lines to check.
+	 *
+	 * @return A struct { readable, lines }: readable is false when the code does not parse, and lines is an array of
+	 * { line, text }, where line is the number of the first line of the file the text comes from.
+	 */
+	function read() {
+		var physical = listToArray(
+			variables.text,
+			char( 10 ),
+			true
+		);
+		var tree = "";
+		try {
+			tree = boxAST(
+				source = variables.text,
+				sourceType = sourceType()
+			);
+		} catch ( any e ) {
+			return {
+				readable: false,
+				lines: join( physical, [] )
+			};
+		}
+		// joinsNext[ i ] is true when line i and line i + 1 belong to the same call
+		var joinsNext = [];
+		arraySet(
+			joinsNext,
+			1,
+			physical.len() + 1,
+			false
+		);
+		visit( tree, joinsNext );
+		return {
+			readable: true,
+			lines: join( physical, joinsNext )
+		};
+	}
+
+	/**
+	 * The kind of syntax boxAST reads the file as.
+	 *
+	 * @return script, template, cfscript or cftemplate.
+	 */
+	private function sourceType() {
+		switch ( variables.kind ) {
+			case "bxm":
+				return "template";
+			case "cfm":
+				return "cftemplate";
+			case "cfc":
+
+			case "cfs":
+				return "cfscript";
+			default:
+				return "script";
+		}
+	}
+
+	/**
+	 * Walks the tree and marks the lines each call that spans lines joins.
+	 *
+	 * @param node A node of the tree, an array of nodes, or any other value (which is skipped).
+	 * @param joinsNext The marks, changed in place: true at line i joins line i + 1 to it.
+	 */
+	private function visit( node, joinsNext ) {
+		if ( isArray( arguments.node ) ) {
+			for ( var item in arguments.node )
+				if ( !isNull( item ) )
+					visit( item, arguments.joinsNext );
+			return;
+		}
+		if ( !isStruct( arguments.node ) )
+			return;
+		var span = spanOf( arguments.node );
+		if (
+			span.first > 0 && span.last > span.first && structKeyExists( arguments.node, "ASTType" ) &&
+				arrayFind( variables.CALLS, arguments.node.ASTType )
+		) {
+			var inside = {};
+			bodiesIn(
+				arguments.node,
+				inside,
+				true
+			);
+			for ( var line = span.first; line < span.last; line++ )
+				if ( !structKeyExists( inside, line ) && !structKeyExists( inside, line + 1 ) )
+					arguments.joinsNext[ line ] = true;
+		}
+		for ( var key in arguments.node )
+			if ( key != "position" && !isNull( arguments.node[ key ] ) )
+				visit( arguments.node[ key ], arguments.joinsNext );
+	}
+
+	/**
+	 * Finds the lines inside the bodies of closures and functions within a call, and the body of a component.
+	 *
+	 * @param node A node of the tree, an array of nodes, or any other value (which is skipped).
+	 * @param inside The lines found, changed in place: a struct with the line numbers as keys.
+	 * @param isCall True for the call itself, whose own body counts only when it is a component with one.
+	 */
+	private function bodiesIn(
+		node,
+		inside,
+		isCall = false
+	) {
+		if ( isArray( arguments.node ) ) {
+			for ( var item in arguments.node )
+				if ( !isNull( item ) )
+					bodiesIn( item, arguments.inside );
+			return;
+		}
+		if ( !isStruct( arguments.node ) || !structKeyExists( arguments.node, "ASTType" ) )
+			return;
+		var type = arguments.node.ASTType;
+		var isBody = arguments.isCall
+			? type == "BoxComponent" && structKeyExists( arguments.node, "body" ) &&
+					isArray( arguments.node.body ) &&
+				arguments
+					.node
+					.body
+					.len()
+			: arrayFind( variables.BODIES, type ) || type == "BoxComponent";
+		if ( isBody ) {
+			// the first line holds the start of the body and the last its end: both stay with the call
+			var span = spanOf( arguments.node );
+			for ( var line = span.first + 1; line < span.last; line++ )
+				arguments.inside[ line ] = true;
+			if ( !arguments.isCall )
+				return;
+		}
+		for ( var key in arguments.node )
+			if ( key != "position" && !isNull( arguments.node[ key ] ) )
+				bodiesIn( arguments.node[ key ], arguments.inside );
+	}
+
+	/**
+	 * The lines a node spans.
+	 *
+	 * @param node A node of the tree.
+	 *
+	 * @return A struct { first, last } with line numbers, both 0 when the node has no position.
+	 */
+	private function spanOf( node ) {
+		var none = {
+			first: 0,
+			last: 0
+		};
+		if ( !structKeyExists( arguments.node, "position" ) || isNull( arguments.node.position ) )
+			return none;
+		var position = arguments.node.position;
+		if (
+			!isStruct( position ) || !structKeyExists( position, "start" ) || !structKeyExists( position, "end" )
+		)
+			return none;
+		return {
+			first: position.start.line,
+			last: position.end.line
+		};
+	}
+
+	/**
+	 * Groups the lines of the file by the marks.
+	 *
+	 * @param physical The lines of the file.
+	 * @param joinsNext The marks from visit(), or an empty array to keep every line on its own.
+	 *
+	 * @return An array of { line, text }: joined lines are separated by one space.
+	 */
+	private function join( physical, joinsNext ) {
+		var result = [];
+		var line = 1;
+		while ( line <= arguments.physical.len() ) {
+			var first = line;
+			var parts = [ arguments.physical[ line ] ];
+			while (
+				line < arguments.physical.len() && line <= arguments.joinsNext.len() && arguments.joinsNext[ line ]
+			) {
+				line++;
+				parts.append( trim( arguments.physical[ line ] ) );
+			}
+			result.append( {
+				line: first,
+				text: parts.toList( " " )
+			} );
+			line++;
+		}
+		return result;
+	}
+}
