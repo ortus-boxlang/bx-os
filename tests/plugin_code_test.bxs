@@ -1,5 +1,6 @@
-// The plugin review reads code through its syntax tree (PluginCode): a call split over lines is one line to check,
-// a closure inside a call keeps its own lines, and code that does not parse is read line by line and marked unreadable.
+// The plugin review reads code through its syntax tree (PluginCode): a call or statement split over lines is one line
+// to check, a comment inside it is moved out to its own line, a closure inside a call keeps its own lines, and code
+// that does not parse is read line by line and marked unreadable.
 // Run from src/: (cd src && matchbox ../tests/plugin_code_test.bxs)
 testkit = new lib.Check( "plugin code" );
 newline = char( 10 );
@@ -45,6 +46,36 @@ testkit.check(
 testkit.check(
 	"the line after the joined call keeps its number",
 	find( "[ 1 ].each" ).len() == 1 && find( "[ 1 ].each" )[ 1 ].line == 8
+);
+
+wrapped = [
+	"class {",
+	tab & "function run( given ) {",
+	tab & tab & "http(",
+	tab & tab & tab & """https://api.wrapped.example/"", // the address (",
+	tab & tab & tab & "given",
+	tab & tab & ");",
+	tab & tab & "var names = [ ""bxos"",",
+	tab & tab & tab & """secrets"" ];",
+	tab & "}",
+	"}"
+].toList( newline );
+code = new bxos.models.plugins.PluginCode( wrapped, "bx" ).read();
+called = find( "http(" );
+testkit.check(
+	"a comment inside a call does not hide the rest of it",
+	called.len() == 1 && called[ 1 ].line == 3 &&
+			called[ 1 ].text contains """https://api.wrapped.example/"", given );" &&
+		!( called[ 1 ].text contains "// the" )
+);
+testkit.check(
+	"the comment is still read, on its own line",
+	find( "// the address (" ).len() == 1 && find( "// the address (" )[ 1 ].line == 4
+);
+listed = find( "var names" );
+testkit.check(
+	"a statement that is not a call is joined too",
+	listed.len() == 1 && listed[ 1 ].line == 7 && listed[ 1 ].text contains """bxos"", ""secrets"""
 );
 
 broken = new bxos.models.plugins.PluginCode(

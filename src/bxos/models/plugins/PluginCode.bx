@@ -3,7 +3,9 @@
  * split over several lines.
  *
  * It gives the code as lines to check: every call that spans lines (a method, a function, new, or a bx: component)
- * is joined onto one line and numbered by its first line. The bodies of closures inside a call stay lines of their
+ * and every statement that spans lines (an assignment, a list, a return) is joined onto one line and numbered by
+ * its first line. A `//` comment inside a joined statement is moved out to a line of its own, so it cannot hide the
+ * rest of the statement and is still read. The bodies of closures inside a call stay lines of their
  * own, so their findings keep a useful line number. Code that does not parse is given line by line as it is.
  *
  * Works with: PluginChecks (checkSource runs its checks on these lines).
@@ -21,12 +23,16 @@ class {
 	function init( text, kind ) {
 		variables.text = arguments.text;
 		variables.kind = arguments.kind;
-		variables.CALLS = [
+		variables.JOINED = [
 			"BoxMethodInvocation",
 			"BoxFunctionInvocation",
 			"BoxStaticMethodInvocation",
 			"BoxNew",
-			"BoxComponent"
+			"BoxComponent",
+			// statements that are not calls: an assignment, a list or an address built over lines reads as one
+			"BoxExpressionStatement",
+			"BoxReturn",
+			"BoxThrow"
 		];
 		variables.BODIES = [
 			"BoxClosure",
@@ -60,7 +66,7 @@ class {
 				lines: join( physical, [] )
 			};
 		}
-		// joinsNext[ i ] is true when line i and line i + 1 belong to the same call
+		// joinsNext[ i ] is true when line i and line i + 1 belong to the same call or statement
 		var joinsNext = [];
 		arraySet(
 			joinsNext,
@@ -96,7 +102,7 @@ class {
 	}
 
 	/**
-	 * Walks the tree and marks the lines each call that spans lines joins.
+	 * Walks the tree and marks the lines each call or statement that spans lines joins.
 	 *
 	 * @param node A node of the tree, an array of nodes, or any other value (which is skipped).
 	 * @param joinsNext The marks, changed in place: true at line i joins line i + 1 to it.
@@ -113,7 +119,7 @@ class {
 		var span = spanOf( arguments.node );
 		if (
 			span.first > 0 && span.last > span.first && structKeyExists( arguments.node, "ASTType" ) &&
-				arrayFind( variables.CALLS, arguments.node.ASTType )
+				arrayFind( variables.JOINED, arguments.node.ASTType )
 		) {
 			var inside = {};
 			bodiesIn(
@@ -203,26 +209,88 @@ class {
 	 * @param physical The lines of the file.
 	 * @param joinsNext The marks from visit(), or an empty array to keep every line on its own.
 	 *
-	 * @return An array of { line, text }: joined lines are separated by one space.
+	 * @return An array of { line, text }: joined lines are separated by one space. The `//` comments of a joined
+	 * group come after it, each as an entry of its own with its own line.
 	 */
 	private function join( physical, joinsNext ) {
 		var result = [];
 		var line = 1;
 		while ( line <= arguments.physical.len() ) {
 			var first = line;
-			var parts = [ arguments.physical[ line ] ];
+			var parts = [];
+			var comments = [];
 			while (
 				line < arguments.physical.len() && line <= arguments.joinsNext.len() && arguments.joinsNext[ line ]
 			) {
+				// a comment would swallow the lines joined after it, so it is read on its own
+				var at = commentAt( arguments.physical[ line ] );
+				var code = at > 0 ? left( arguments.physical[ line ], at - 1 ) : arguments.physical[ line ];
+				if ( at > 0 )
+					comments.append(
+						{
+							line: line,
+							text: mid(
+								arguments.physical[ line ],
+								at,
+								len( arguments.physical[ line ] )
+							)
+						}
+					);
+				parts.append(
+					line == first
+						? reReplace(
+							code,
+							"\s+$",
+							""
+						)
+						: trim( code )
+				);
 				line++;
-				parts.append( trim( arguments.physical[ line ] ) );
 			}
+			parts.append(
+				line == first ? arguments.physical[ line ] : trim( arguments.physical[ line ] )
+			);
 			result.append( {
 				line: first,
 				text: parts.toList( " " )
 			} );
+			result.append( comments, true );
 			line++;
 		}
 		return result;
+	}
+
+	/**
+	 * Where a `//` comment starts in a line of code, outside any text in quotes.
+	 *
+	 * @param line One line of code.
+	 *
+	 * @return The position of the first slash, from 1, or 0 when the line has no such comment.
+	 */
+	private function commentAt( line ) {
+		var quote = "";
+		for ( var i = 1; i < len( arguments.line ); i++ ) {
+			var one = mid(
+				arguments.line,
+				i,
+				1
+			);
+			if ( len( quote ) ) {
+				if ( one == quote )
+					quote = "";
+			} else if ( one == """" || one == "'" )
+				quote = one;
+			else if (
+				one == "/" &&
+					mid(
+							arguments.line,
+							i + 1,
+							1
+						) ==
+						"/"
+			)
+				return i;
+		}
+		return 0;
 	}
 }

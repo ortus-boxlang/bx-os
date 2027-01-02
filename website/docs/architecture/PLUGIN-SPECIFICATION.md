@@ -443,7 +443,7 @@ The rows show in `bxos menu` under Plugins, then the plugin's title. A plugin ca
 
 `add` never runs a plugin's code. Before `enable`, and before every update, BxOS reviews that exact commit in three steps.
 
-**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java use, code built from text while running, and compiled or unreadable files. It compares them with `permissions`. It reads BoxLang code through its syntax tree (`boxAST`), so a call split over several lines is read whole.
+**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java use, code built from text while running, and compiled or unreadable files. It compares them with `permissions`. It reads BoxLang code through its syntax tree (`boxAST`), so a call or a statement split over several lines is read whole, every call on a line is checked, and a comment inside a call cannot hide the rest of it. Text that tries to instruct the reviewer is found even when it wraps over two lines.
 
 | Finding | Result |
 |---|---|
