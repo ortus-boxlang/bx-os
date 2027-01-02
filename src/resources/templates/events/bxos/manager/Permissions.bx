@@ -10,12 +10,14 @@ class {
 	 *
 	 * @param wanted The permissions in plugin.json.
 	 * @param allowed The ones the user allowed, from plugins.json.
+	 * @param watcher A function that gets a permission and true when it is allowed, each time the plugin needs a website or program it asks for. Default: none.
 	 *
 	 * @return The permissions.
 	 */
-	function init( wanted, allowed ) {
+	function init( wanted, allowed, watcher = "" ) {
 		variables.wanted = arguments.wanted.map( ( one ) => clean( one ) );
 		variables.allowed = arguments.allowed.map( ( one ) => clean( one ) );
+		variables.watcher = arguments.watcher;
 		return this;
 	}
 
@@ -76,26 +78,68 @@ class {
 	}
 
 	/**
-	 * Says whether a website may be contacted.
+	 * Finds the permissions for a website.
+	 *
+	 * @param website The website: api.example.com.
+	 *
+	 * @return The ones in plugin.json that name it, or cover it with *.example.com.
+	 */
+	private function forWebsite( website ) {
+		var host = lCase( arguments.website );
+		return variables.wanted.filter( ( one ) => {
+			if ( left( one, 8 ) != "network:" ) return false;
+			var name = mid( one, 9, len( one ) );
+			return name == host || ( left( name, 2 ) == "*." && len( name ) > 3 && right( host, len( name ) - 1 ) == mid( name, 2, len( name ) ) );
+		} );
+	}
+
+	/**
+	 * Says whether plugin.json names a website, allowed or not.
+	 *
+	 * @param website The website: api.example.com.
+	 *
+	 * @return True when it does.
+	 */
+	function asksForWebsite( website ) {
+		return forWebsite( arguments.website ).len() > 0;
+	}
+
+	/**
+	 * Says whether a website may be contacted, and tells the watcher.
 	 *
 	 * @param website The website: api.example.com.
 	 *
 	 * @return True when it is allowed by name, or by *.example.com.
 	 */
 	function allowsWebsite( website ) {
-		var host = lCase( arguments.website );
-		return details( "network" ).some( ( one ) => one == host || ( left( one, 2 ) == "*." && len( one ) > 3 && right( host, len( one ) - 1 ) == mid( one, 2, len( one ) ) ) );
+		return decide( forWebsite( arguments.website ) );
 	}
 
 	/**
-	 * Says whether a program may be started.
+	 * Says whether a program may be started, and tells the watcher.
 	 *
 	 * @param program Its name.
 	 *
 	 * @return True when it is allowed. A path never is.
 	 */
 	function allowsProgram( program ) {
-		return !find( "/", arguments.program ) && details( "run" ).contains( arguments.program );
+		var wanted = "run:" & arguments.program;
+		return !find( "/", arguments.program ) && decide( variables.wanted.filter( ( one ) => one == wanted ) );
+	}
+
+	/**
+	 * Says whether one of some permissions is allowed, and tells the watcher about it, or about the first one that is not.
+	 *
+	 * @param found Permissions that plugin.json asks for.
+	 *
+	 * @return True when one is allowed.
+	 */
+	private function decide( found ) {
+		if ( !arguments.found.len() ) return false;
+		var given = arguments.found.filter( ( one ) => variables.allowed.contains( one ) );
+		var tell = variables.watcher;
+		if ( !isSimpleValue( tell ) ) tell( given.len() ? given[ 1 ] : arguments.found[ 1 ], given.len() > 0 );
+		return given.len() > 0;
 	}
 
 	/**

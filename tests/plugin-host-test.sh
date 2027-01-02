@@ -14,7 +14,10 @@ cp -r "$root/tests/lib/plugins/weather" "$tmp/installed/"
 cp "$root/tests/lib/plugins-service.bxs" "$tmp/service.bxs"
 # what a plugin and the host call: each writes down how it was called
 for name in notify-send noctalia systemctl; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$name" "$tmp" > "$tmp/bin/$name"; done
-printf '#!/bin/sh\n[ "$3" = PLUGIN_WEATHER_KEY ] && echo "{\\"data\\":{\\"value\\":\\"s3cret\\"}}" || exit 4\n' > "$tmp/bin/bxos"
+# the question about the program is answered with Allow, every other one is closed
+printf 'case "$*" in *--action*"the program echo"*) echo allow ;; esac\n' >> "$tmp/bin/notify-send"
+printf '#!/bin/sh\n[ "$1" != plugins ] || { echo "bxos $*" >> "%s/calls"; exit 0; }\n' "$tmp" > "$tmp/bin/bxos"
+printf '[ "$3" = PLUGIN_WEATHER_KEY ] && echo "{\\"data\\":{\\"value\\":\\"s3cret\\"}}" || exit 4\n' >> "$tmp/bin/bxos"
 chmod +x "$tmp"/bin/*
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 export HOME="$tmp" FOLDER="$tmp" PATH="$tmp/bin:$PATH" PYTHONPATH="$root/tests/lib"

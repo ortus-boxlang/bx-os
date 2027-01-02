@@ -13,7 +13,9 @@ Start with [Write a plugin](plugins.md). Each recipe is complete: copy the files
 `plugin.json` lists the website:
 
 ```json
-"permissions": [ "network:api.open-meteo.com" ]
+"permissions": {
+	"network:api.open-meteo.com": "Gets the forecast. Sends the name of your city."
+}
 ```
 
 `models/Forecast.bx` asks for it, and keeps the last answer for when there is no internet:

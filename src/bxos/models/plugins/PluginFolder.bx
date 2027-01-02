@@ -297,6 +297,50 @@ class {
 	}
 
 	/**
+	 * What the plugin asks for. plugin.json has each permission with the reason for it: "network:api.example.com": "Gets the forecast.".
+	 *
+	 * @return { names: an array of permissions, reasons: a struct of permission to reason }. Each is one line without control characters.
+	 */
+	function permissions() {
+		var asked = manifest().permissions ?: {};
+		var out = {
+			names: [],
+			reasons: {}
+		};
+		if ( !isStruct( asked ) )
+			return out;
+		for ( var one in asked ) {
+			var name = oneLine( one );
+			out.names.append( name );
+			out.reasons[ name ] = oneLine(
+				isSimpleValue( asked[ one ] ) ? asked[ one ] : ""
+			);
+		}
+		return out;
+	}
+
+	/**
+	 * Makes one short line of a text in plugin.json.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The text without control characters, 200 characters at most.
+	 */
+	private function oneLine( text ) {
+		return left(
+			trim(
+				reReplace(
+					toString( arguments.text ),
+					"[[:cntrl:]]+",
+					" ",
+					"all"
+				)
+			),
+			200
+		);
+	}
+
+	/**
 	 * What stops the plugin from starting, and what its author should look at.
 	 *
 	 * @param builtIns Names of BoxLang's own functions in lower case, to warn about functions with the same name. Default: not checked.
@@ -335,20 +379,23 @@ class {
 				errors.append(
 					"it is written for the plugin interface " & about.interfaceVersion & "; this BxOS knows " & variables.INTERFACE_VERSION
 				);
-			for ( var list in [ "requires", "permissions" ] )
-				if ( structKeyExists( about, list ) && !isArray( about[ list ] ) )
-					errors.append( list & " in plugin.json must be a list" );
-			if ( isArray( about.permissions ?: "" ) )
-				for ( var permission in about.permissions )
-					if (
-						!reFind(
-							"^(network|run|read|write):.+$",
-							toString( permission )
-						)
-					)
-						errors.append(
-							"the permission " & permission & " must start with network:, run:, read: or write:"
-						);
+			if ( structKeyExists( about, "requires" ) && !isArray( about.requires ) )
+				errors.append( "requires in plugin.json must be a list" );
+			if ( structKeyExists( about, "permissions" ) && !isStruct( about.permissions ) )
+				errors.append(
+					"permissions in plugin.json must be an object: each permission with the reason for it, such as { ""network:api.example.com"": ""Gets the forecast."" }"
+				);
+			var asked = permissions();
+			for ( var permission in asked.names ) {
+				if ( !reFind( "^(network|run|read|write):[^,]+$", permission ) )
+					errors.append(
+						"the permission " & permission & " must start with network:, run:, read: or write:, and cannot have a comma"
+					);
+				else if ( !len( asked.reasons[ permission ] ) )
+					warnings.append(
+						"the permission " & permission & " has no reason, so it stays blocked until the user allows it; say what it is for in plugin.json"
+					);
+			}
 			if ( !len( about.description ?: "" ) )
 				warnings.append( "plugin.json has no description" );
 		}

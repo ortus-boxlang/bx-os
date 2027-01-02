@@ -31,6 +31,11 @@ class {
 		variables.listeners = [];
 		variables.commands = {};
 		variables.tasks = [];
+		// the jobs on the queues: what they do, and how many of each
+		variables.working = {};
+		variables.titles = {};
+		variables.isTelling = false;
+		variables.told = 0;
 		variables.clickable = {};
 		variables.reserved = [];
 		variables.settings = "";
@@ -366,15 +371,64 @@ class {
 		var found = findJob( arguments.job );
 		var line = arguments.queue;
 		var given = arguments.data;
+		var title = titleOf( arguments.job, found.target );
+		variables.working[ title ] = ( variables.working[ title ] ?: 0 ) + 1;
 		var taken = variables.queues[ line ].offer( () => {
 			try {
 				var result = found.target[ found.method ]( argumentCollection = given );
 				broadcast( line & ".done", { "result": plain( result ), "data": given } );
 			} catch ( any e ) {
 				broadcast( line & ".failed", { "message": variables.host.explain( e ), "data": given } );
+			} finally {
+				variables.working[ title ] = variables.working[ title ] - 1;
+				tellJobs();
 			}
 		} );
-		if ( !taken ) throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
+		if ( !taken ) {
+			variables.working[ title ] = variables.working[ title ] - 1;
+			throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
+		}
+		tellJobs();
+	}
+
+	/**
+	 * What a job does, for people.
+	 *
+	 * @param job Model.function.
+	 * @param target The object that has it.
+	 *
+	 * @return The function's @Description, or Model.function.
+	 */
+	private function titleOf( job, target ) {
+		if ( !structKeyExists( variables.titles, arguments.job ) ) {
+			var method = listLast( arguments.job, "." );
+			var title = "";
+			for ( var one in variables.reader.functionsOf( arguments.target, true ) ) if ( one.name == method ) title = say( one.annotations.Description ?: "" );
+			variables.titles[ arguments.job ] = len( title ) ? title : arguments.job;
+		}
+		return variables.titles[ arguments.job ];
+	}
+
+	/**
+	 * Tells BxOS which jobs wait or run, a moment later and once for many changes. Jobs that are done by then are never mentioned.
+	 */
+	private function tellJobs() {
+		if ( variables.isTelling ) return;
+		variables.isTelling = true;
+		asyncRun( () => {
+			sleep( 300 );
+			variables.isTelling = false;
+			var count = 0;
+			var names = [];
+			for ( var title in variables.working ) {
+				if ( variables.working[ title ] < 1 ) continue;
+				count += variables.working[ title ];
+				if ( names.len() < 20 ) names.append( title );
+			}
+			if ( count == variables.told && count == 0 ) return;
+			variables.told = count;
+			variables.host.tell( "jobs", { "count": count, "names": names } );
+		} );
 	}
 
 	/**
@@ -418,7 +472,7 @@ class {
 			var job = arguments.className & "." & one.name;
 			if ( !isStruct( one.annotations.Schedule ) ) throw( type = "bxos.failed", message = "@Schedule on " & job & " needs a struct, such as { everyMinutes : 30 }" );
 			if ( one.parameters.some( ( parameter ) => parameter.required ?: false ) ) throw( type = "bxos.failed", message = job & " has @Schedule, so it cannot have required arguments" );
-			variables.tasks.append( { "job": job, "when": one.annotations.Schedule } );
+			variables.tasks.append( { "job": job, "title": say( one.annotations.Description ?: "" ), "when": one.annotations.Schedule } );
 		}
 	}
 

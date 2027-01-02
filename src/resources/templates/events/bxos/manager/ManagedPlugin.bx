@@ -35,6 +35,9 @@ class {
 		variables.process = "";
 		variables.about = nothing();
 		variables.tasks = [];
+		variables.commands = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.queued = { count: 0, names: [] };
+		variables.uses = new bxos.manager.PermissionUses( arguments.services.paths.state & "/plugins/uses/" & variables.name & ".json" );
 		variables.opened = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.refreshed = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.state = "stopped";
@@ -67,9 +70,9 @@ class {
 		variables.error = "";
 		try {
 			variables.manifest = variables.manager.readManifest( variables.name, variables.folder );
-			var wanted = variables.manifest.permissions ?: [];
+			var wanted = structKeyArray( variables.manifest.permissions ?: {} );
 			// a linked folder is the author's own code
-			variables.rights = new bxos.manager.Permissions( wanted, variables.isDeveloped ? wanted : variables.given );
+			variables.rights = new bxos.manager.Permissions( wanted, variables.isDeveloped ? wanted : variables.given, ( permission, isAllowed ) => onPermission( permission, isAllowed ) );
 			var now = variables.manager.fingerprintOf( variables.folder );
 			if ( !variables.isDeveloped && variables.fingerprint != now ) throw( type = "bxos.failed", message = "it changed since its review. Review it again: bxos plugins review " & variables.name );
 			if ( variables.isDeveloped ) variables.stamp = variables.manager.stampOf( variables.folder );
@@ -118,7 +121,7 @@ class {
 		variables.process = mine;
 		mine.start( { program: arguments.program, code: variables.folder, data: data, home: variables.manager.home(), language: variables.manager.language(), folders: variables.rights.folders( variables.manager.home() ) } );
 		variables.about = mine.ask( "start", {}, 15 );
-		variables.tasks = variables.about.tasks.map( ( one ) => new bxos.manager.ScheduledTask( one.job ).at( one.when ) );
+		variables.tasks = variables.about.tasks.map( ( one ) => new bxos.manager.ScheduledTask( one.job, plain( one.title ?: "" ) ).at( one.when ) );
 		for ( var task in variables.tasks ) task.prepare( milliseconds() );
 	}
 
@@ -147,6 +150,8 @@ class {
 		variables.opened.clear();
 		variables.about = nothing();
 		variables.tasks = [];
+		variables.commands.clear();
+		variables.queued = { count: 0, names: [] };
 	}
 
 	/**
@@ -228,7 +233,53 @@ class {
 		for ( var old in gone ) variables.rights.deny( old );
 		for ( var fresh in added ) variables.rights.allow( fresh );
 		var changed = [].append( gone, true ).append( added, true );
-		if ( variables.state == "running" && changed.some( ( one ) => [ "read", "write" ].contains( lCase( listFirst( one, ":" ) ) ) ) ) restart();
+		if ( variables.state == "running" && changed.some( ( one ) => [ "read", "write" ].contains( lCase( listFirst( one, ":" ) ) ) ) ) return restart();
+		// what could not load before gets another try
+		if ( added.len() ) for ( var view in variables.opened.keySet().toArray() ) onQueue( view, { "step": "refresh" } );
+	}
+
+	/**
+	 * Hears that the plugin needs a website or program it asks for: notes the use, or asks the user when it is blocked. Each one is asked once.
+	 *
+	 * @param permission The permission.
+	 * @param isAllowed True when the user gave it.
+	 */
+	private function onPermission( permission, isAllowed ) {
+		if ( arguments.isAllowed ) return variables.uses.used( arguments.permission );
+		var wanted = arguments.permission;
+		note( "blocked " & wanted & ": it is not allowed", "WARN" );
+		if ( variables.uses.isFirstQuestion( wanted ) ) asyncRun( () => askUser( wanted ), "io-tasks" );
+	}
+
+	/**
+	 * Asks the user whether the plugin may use something it asks for. Waits for the answer.
+	 *
+	 * @param permission The permission.
+	 */
+	private function askUser( permission ) {
+		var wanted = arguments.permission;
+		var name = mid( wanted, len( listFirst( wanted, ":" ) ) + 2, len( wanted ) );
+		var does = listFirst( wanted, ":" ) == "run" ? " wants to start the program " : " wants to use the website ";
+		var reason = plain( variables.manifest.permissions[ wanted ] ?: "" );
+		try {
+			var answer = variables.services.adapter.choose( "BxOS", plain( getTitle() ) & does & plain( name ), len( reason ) ? "It says: " & reason : "The plugin does not say what for.", { "allow": "Allow", "keep": "Keep blocked" } );
+			if ( answer != "allow" ) return;
+			var result = variables.services.program.run( [ variables.services.paths.bin ?: "bxos", "plugins", "allow", variables.name, wanted, "--yes" ], 60 );
+			if ( result.exitCode != 0 ) note( "could not allow " & wanted & ": " & left( result.output, 300 ), "ERROR" );
+		} catch ( any e ) {
+			note( "could not ask about " & wanted & ": " & e.message, "ERROR" );
+		}
+	}
+
+	/**
+	 * Makes a text of the plugin safe to show: one line, no markup, not too long.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The text.
+	 */
+	private function plain( text ) {
+		return left( trim( reReplace( toString( arguments.text ), "[[:cntrl:]<> ]+", " ", "all" ) ), 200 );
 	}
 
 	// ---- what the plugin asks ----
@@ -295,14 +346,15 @@ class {
 	}
 
 	/**
-	 * Tells the user that the plugin contacts a website for the first time, or was stopped from it.
+	 * Tells the user that the plugin contacts a website for the first time, or was stopped from one it does not ask for. One it asks for is a question, see onPermission().
 	 *
 	 * @param website The website.
 	 * @param isBlocked True when it was stopped.
 	 */
 	private function onContact( website, isBlocked ) {
+		if ( arguments.isBlocked && variables.rights.asksForWebsite( arguments.website ) ) return;
 		note( ( arguments.isBlocked ? "blocked: " : "first contact with " ) & arguments.website, arguments.isBlocked ? "WARN" : "INFO" );
-		variables.services.adapter.notify( "BxOS", getTitle() & ( arguments.isBlocked ? " was stopped" : " uses the internet" ), arguments.isBlocked ? "It tried to contact " & arguments.website & ", which is not allowed. See: bxos privacy" : "It contacts " & arguments.website & ". See: bxos privacy" );
+		variables.services.adapter.notify( "BxOS", getTitle() & ( arguments.isBlocked ? " was stopped" : " uses the internet" ), arguments.isBlocked ? "It tried to contact " & arguments.website & ", which is not in its list. See: bxos privacy" : "It contacts " & arguments.website & ". See: bxos privacy" );
 	}
 
 	// ---- views ----
@@ -318,6 +370,7 @@ class {
 		var type = arguments.message.getType();
 		var data = arguments.message.getData();
 		var sender = arguments.message.getSender();
+		if ( variables.state == "stopped" ) throw( type = "bxos.stopped", message = "You stopped it. Start it in the System panel, Plugins." );
 		if ( variables.state != "running" ) throw( type = "bxos.unknown-channel", message = len( variables.error ) ? variables.error : "The plugin " & variables.name & " is off" );
 		if ( !hasView( view ) ) throw( type = "bxos.unknown-channel", message = "the plugin " & variables.name & " has no view " & view );
 		sender.setShows( channel, type != "close" );
@@ -428,9 +481,10 @@ class {
 	 * Shows an error in every view of the plugin that is on the screen.
 	 *
 	 * @param text The error.
+	 * @param code failed, or stopped when the user stopped the plugin.
 	 */
-	function tellViewers( text ) {
-		for ( var channel in variables.channels.watched( "interface:" & variables.name & ":" ) ) variables.channels.publish( channel, "error", { "code": "failed", "message": arguments.text }, "bus" );
+	function tellViewers( text, code = "failed" ) {
+		for ( var channel in variables.channels.watched( "interface:" & variables.name & ":" ) ) variables.channels.publish( channel, "error", { "code": arguments.code, "message": arguments.text }, "bus" );
 	}
 
 	// ---- events ----
@@ -529,13 +583,54 @@ class {
 	function run( command, words, options ) {
 		if ( variables.state != "running" ) return { "ok": false, "code": "precondition", "error": "the plugin " & variables.name & " is not running" };
 		if ( !len( arguments.command ) ) return { "ok": true, "commands": variables.about.commands };
+		var number = createUUID();
+		variables.commands.put( number, titleOf( arguments.command ) );
 		try {
 			return { "ok": true, "value": variables.process.ask( "command", { "name": arguments.command, "words": arguments.words, "options": arguments.options }, variables.services.paths.commandSeconds ?: 60 ) };
 		} catch ( any e ) {
 			if ( ( e.type ?: "" ) == "bxos.usage" ) return { "ok": false, "code": "usage", "error": e.message };
 			note( "the command " & arguments.command & " failed: " & e.message, "ERROR" );
 			return { "ok": false, "code": "failed", "error": e.message };
+		} finally {
+			variables.commands.remove( number );
 		}
+	}
+
+	/**
+	 * What a command does, for people.
+	 *
+	 * @param command Its name.
+	 *
+	 * @return Its summary, or its name when it has none.
+	 */
+	private function titleOf( command ) {
+		for ( var one in variables.about.commands ) if ( one.name == arguments.command && len( one.summary ?: "" ) ) return plain( one.summary );
+		return plain( arguments.command );
+	}
+
+	/**
+	 * Takes what the plugin says about the jobs on its own queues.
+	 *
+	 * @param count How many wait or run.
+	 * @param names What they do, each once.
+	 */
+	function setJobs( count, names ) {
+		variables.queued = { count: max( 0, min( 4000, int( arguments.count ) ) ), names: ( isArray( arguments.names ) ? arguments.names : [] ).filter( ( one ) => isSimpleValue( one ) ).map( ( one ) => plain( one ) ) };
+	}
+
+	/**
+	 * What the plugin works on now: timed tasks, commands, and the jobs on its queues.
+	 *
+	 * @return { count, names (at most 20, each once) }.
+	 */
+	private function jobs() {
+		var names = [];
+		for ( var task in variables.tasks ) if ( task.isWorking() ) names.append( task.getTitle() );
+		for ( var command in variables.commands.values().toArray() ) names.append( command );
+		var count = names.len() + variables.queued.count;
+		var out = [];
+		for ( var one in names.append( variables.queued.names, true ) ) if ( out.len() < 20 && !out.contains( one ) ) out.append( one );
+		return { "count": count, "names": out };
 	}
 
 	// ---- about the plugin ----
@@ -638,7 +733,7 @@ class {
 	/**
 	 * Everything about the plugin, for the panels and `bxos plugins`.
 	 *
-	 * @return { name, title, version, folder, developed, state, error, memory (bytes), permissions, views, events, settings, commands, tasks }.
+	 * @return { name, title, version, folder, developed, state, error, memory (bytes), permissions, views, events, settings, commands, tasks, jobs: { count, names } }.
 	 */
 	function describe() {
 		var events = {};
@@ -648,7 +743,7 @@ class {
 		return {
 			"name": variables.name, "title": getTitle(), "version": variables.manifest.version ?: "", "folder": variables.folder, "developed": variables.isDeveloped, "state": variables.state, "error": variables.error,
 			"memory": isObject( variables.process ) ? variables.process.memory() : 0, "permissions": permissions(), "views": variables.about.views, "events": names,
-			"settings": isObject( variables.settings ) && variables.state == "running" ? variables.settings.describe() : [], "commands": variables.about.commands, "tasks": variables.tasks.map( ( one ) => one.describe() )
+			"settings": isObject( variables.settings ) && variables.state == "running" ? variables.settings.describe() : [], "commands": variables.about.commands, "tasks": variables.tasks.map( ( one ) => one.describe() ), "jobs": jobs()
 		};
 	}
 

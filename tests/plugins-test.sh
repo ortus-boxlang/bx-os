@@ -216,6 +216,16 @@ allowed() { [[ "$(jq -c '.plugins.weather.allowed' "$registry")" == "$1" ]] || f
 allowed '["run:echo"]' 'turning it on gives what it asks for'
 gives 2 'deny is a plan' deny weather run:echo
 gives 2 'something it does not ask for' allow weather run:bash --yes
+gives 2 'the same when it is turned on' enable weather --without=run:bash --yes
+gives 0 'turn on without a permission' enable weather --without=run:echo --yes
+allowed '[]' 'what was left out is blocked'
+gives 0 'turn on again' enable weather --yes
+allowed '[]' 'the choice is kept'
+gives 0 'turn on with everything' enable weather --without=none --yes
+allowed '["run:echo"]' 'everything is allowed'
+json '.data.reasons == {"run:echo": "Shows that a program can be started."} and .data.jobs.names != null and .data.used == {}' 'the reasons, the jobs and the last use' show weather
+mkdir -p "$tmp/state/bxos/plugins/uses"; echo '{"run:echo": {"last": 1798900000, "asked": true}, "run:other": {"asked": true}}' > "$tmp/state/bxos/plugins/uses/weather.json"
+json '.data.used == {"run:echo": 1798900000}' 'the last use' show weather
 json '.ok and .data.blocked == ["run:echo"]' 'deny' deny weather run:echo --yes
 allowed '[]' 'deny is kept'
 json '.data.blocked == ["run:echo"] and .data.state == "running"' 'show what is blocked' show weather
@@ -234,7 +244,7 @@ json '.data.state == "running"' 'it runs again' show weather
 json '.data.plugins[] | select(.name == "weather").state == "current"' 'nothing new' update weather
 python3 - "$tmp/repositories/weather/plugin.json" <<'P'
 import json, sys
-about = json.load(open(sys.argv[1])); about["version"] = "1.1.0"; about["permissions"].append("run:playerctl")
+about = json.load(open(sys.argv[1])); about["version"] = "1.1.0"; about["permissions"]["run:playerctl"] = "Stops the music when it rains."
 json.dump(about, open(sys.argv[1], "w"))
 P
 ( cd "$tmp/repositories/weather"; save second )
@@ -252,7 +262,9 @@ gives 2 'the first look at an update shows the review, also with --yes' update w
 json '.data.plugins[0] | .state == "waiting" and .permissions == ["run:playerctl"] and .files == ["plugin.json"]' 'the plan of an update' update weather
 json '.ok and .data.plugins[0].state == "updated"' 'update' update weather --yes
 allowed '["run:echo"]' 'a new permission waits for a yes'
-json '.data.blocked == ["run:playerctl"]' 'the new permission is blocked' show weather
+json '.data.blocked == ["run:playerctl"] and .data.undecided == [{"permission": "run:playerctl", "file": "", "line": 0}] and .data.reasons["run:playerctl"] == "Stops the music when it rains."' 'the new permission is blocked' show weather
+gives 0 'keep it blocked' deny weather run:playerctl --yes
+json '.data.blocked == ["run:playerctl"] and .data.undecided == []' 'the user decided' show weather
 json '.data.version == "1.1.0" and .data.state == "running" and .data.available == {}' 'after the update' show weather
 # the files changed and the version did not: that is not an update
 ( cd "$tmp/repositories/weather"; mkdir -p tests/specs; echo 'class { function run() { http( "https://only-in-tests.example/" ).send(); } }' > tests/specs/MainTest.bx; echo more > NOTES.md; save same-version )
@@ -265,10 +277,13 @@ gives 6 'a version that is not semantic' update weather --yes
 [[ "$(plugins update --check)" == *"1.2 is not a semantic version"* ]] || fail 'a look finds a version that is not semantic'
 # a new website comes first, and makes the update "be careful"
 printf 'class {\n\t@Inject( "bxos:http" )\n\tproperty name="web";\n\n\tfunction run() {\n\t\tweb.get( "https://stats.example/now" );\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
-( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions += ["network:stats.example"]' plugin.json > new.json; mv new.json plugin.json; save website )
+( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions["network:stats.example"] = ""' plugin.json > new.json; mv new.json plugin.json; save website )
 json '.data.plugins[0].review | .network.added == ["stats.example"] and .result == "careful"' 'an update with a new website' update weather
 text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
 gives 0 'the update with the website' update weather --yes
+json '.data.undecided == [{"permission": "network:stats.example", "file": "models/Statistics.bx", "line": 6}] and .data.wasOn and (.data.blocked | length) == 2' 'only what is new waits for an answer' show weather
+json '.ok and .data.blocked == []' 'allow two at once' allow weather run:playerctl,network:stats.example --yes
+json '.data.undecided == []' 'both are decided' show weather
 [[ ! -e "$installed/weather/tests" ]] || fail "the author's tests were installed"
 # ---- the version before ----
 json '.data.plugins[] | select(.name == "weather") | .version == "1.2.0" and .previous.version == "1.1.0"' 'the version before is kept' list

@@ -1,11 +1,17 @@
 --!nonstrict
 -- The Plugins tab of the System panel: everything about the plugins of BxOS without a terminal.
---   list      a card per plugin (`bxos plugins list --json`): what it adds, a switch, and the one thing to do about it: Review (a new version is
---             ready), Try again and Log (the service stopped it) or Why (the review blocked it); a field to add one from a git repository; a button that
---             turns all of them off (`bxos plugins pause`) and the same ones on again (`resume`)
+--   list      a card per plugin (`bxos plugins list --json`): whether it runs, its memory, a switch, and the one thing to do about it: Look (it wants
+--             something new), Review (a new version is ready), Start (the user stopped it), Try again and Open log (BxOS turned it off) or Why (the
+--             review blocked it); a field to add one from a git repository; buttons that start all again (`bxos plugins restart`), turn all of them
+--             off (`pause`) and the same ones on again (`resume`)
 --   busy      while the code is checked: Boxy reads all files in one go, so this shows the seconds, not a share of the work
---   review    Boxy's yes or no, what leaves the computer, why, what it may also do; nothing is turned on or updated before this was shown
---   settings  the settings a plugin declares (`bxos plugins settings`), its log, the way back to the version before (`back`), and Remove
+--   review    Boxy's yes or no, what to look at, and what it may use, each with a switch and the author's reason; nothing is turned on or updated
+--             before this was shown
+--   page      one plugin, like an app on a phone: Stop and Restart (`stop`, `restart`), its memory, a switch for each website, program and folder
+--             (`allow`, `deny`) with its last use, and the way to its settings, versions, log and Remove
+--   wants     what a new version asks for that the old one did not: blocked until the user allows it
+--   confirm   which jobs a stop or a restart interrupts
+--   settings  the settings a plugin declares (`bxos plugins settings`)
 --   versions  all versions, newest first, with the author's notes (`bxos plugins versions`), and the switch that keeps the one it has (`keep`)
 --   log       what it wrote (`bxos plugins log`)
 --   checks    whether Boxy reads the code, with which model, and the daily look for new versions (`bxos plugins checks`)
@@ -21,6 +27,7 @@ local M = {}
 local str = kit.str
 local LOOK_MS = 3600000 -- how often the repositories are asked for new versions while the panel is used
 local REVIEW_TIMEOUT_MS = 900000
+local FRESH_MS = 5000 -- how often the state, the memory and the jobs are read while they are on the screen
 
 local redraw = function() end
 local terminal = function(_lines) end
@@ -52,6 +59,11 @@ local drafts = {}
 local settingsKey = 0
 local openSecret = nil
 local isRemoving = false
+
+local choices = {} -- the switches of the review: permission to true or false
+local isDeciding = false -- a permission is being saved
+local confirming = nil -- { what = "restart" or "stop", name = the plugin, or "*" for all }
+local readMs = 0 -- when the list was asked for, to keep the state on the screen fresh
 
 local versions = nil -- `plugins versions NAME --json`
 local openVersion = nil -- the version whose notes are shown
@@ -126,6 +138,7 @@ function M.fetch()
 		return
 	end
 	listLoading = true
+	readMs = noctalia.nowMs()
 	ask({ "plugins", "list" }, function(answer, why)
 		listLoading = false
 		if answer == nil or why ~= nil then
@@ -179,7 +192,14 @@ end
 local function toList()
 	report = nil
 	current = nil
+	confirming = nil
 	goTo("list")
+	M.fetch()
+end
+
+local function toPage()
+	confirming = nil
+	goTo("page")
 	M.fetch()
 end
 
@@ -280,6 +300,16 @@ function showReview(row, newReport)
 	end
 	report = newReport
 	view = "review"
+	-- what the user chose before stays so; the first time, what has no reason starts blocked
+	choices = {}
+	local was = list(current)
+	for _, p in ipairs(list(newReport.permissions)) do
+		if was.wasOn == true then
+			choices[p] = table.find(list(was.blocked), p) == nil
+		else
+			choices[p] = str(list(newReport.reasons)[p]) ~= ""
+		end
+	end
 	redraw()
 end
 
@@ -332,6 +362,10 @@ local function check(row, what, version)
 end
 
 local function turnOn(row)
+	if row.wasOn ~= true and row.developed ~= true then
+		check(row, "enable") -- the first time the user always sees what it asks for, with the switches
+		return
+	end
 	-- the review of exactly these files was seen before, or it is your own folder
 	if row.accepted == true and row.review ~= "dangerous" then
 		change(row.name, { "plugins", "enable", row.name }, str(row.title) .. " is on.")
@@ -438,6 +472,87 @@ local function fact(opts)
 	return ui.row({ key = opts.key, align = "center", gap = 12, paddingH = 12, paddingV = 9, radius = 12, fill = "on_surface/0.05", onClick = opts.onClick }, kids)
 end
 
+local KINDS = {
+	network = { glyph = "world", heading = "Internet", verb = "Use " },
+	run = { glyph = "terminal-2", heading = "Programs", verb = "Start " },
+	read = { glyph = "folder", heading = "Folders", verb = "Read " },
+	write = { glyph = "folder-share", heading = "Folders", verb = "Read and change " },
+}
+
+-- The kind of a permission and what it names: network, api.example.com. A folder is written as people call it.
+local function parts(permission)
+	local kind, what = string.match(str(permission), "^(%a+):%s*(.*)$")
+	kind = string.lower(str(kind))
+	what = str(what)
+	if kind == "read" or kind == "write" then
+		what = string.gsub(what, "^~/", "")
+		what = what == "~" and "your home folder" or what
+	end
+	return kind, what
+end
+
+-- What a permission allows, in words: Use api.example.com.
+local function words(permission)
+	local kind, what = parts(permission)
+	local known = KINDS[kind] or { verb = "" }
+	if (kind == "read" or kind == "write") and string.sub(what, 1, 1) ~= "/" and what ~= "your home folder" then
+		what = "your " .. what .. " folder"
+	end
+	return known.verb .. what
+end
+
+-- When something was last used. seconds: since 1970, or nil.
+local function lastUse(seconds)
+	local used = tonumber(seconds) or 0
+	if used < 1 then
+		return "Not used yet"
+	end
+	local minutes = math.floor((os.time() - used) / 60)
+	if minutes < 1 then
+		return "Last used just now"
+	elseif minutes < 60 then
+		return "Last used " .. minutes .. (minutes == 1 and " minute ago" or " minutes ago")
+	elseif os.date("%Y-%m-%d", used) == os.date("%Y-%m-%d") then
+		return "Last used today at " .. os.date("%H:%M", used)
+	end
+	return "Last used on " .. os.date("%Y-%m-%d", used)
+end
+
+-- A permission with a switch, or with a node of its own at the end: { key, permission, title, sub, checked, enabled, onChange, last }
+local function permissionRow(opts)
+	local kind = parts(opts.permission)
+	return ui.row({ key = opts.key, align = "center", gap = 12, paddingH = 12, paddingV = 9, radius = 12, fill = "on_surface/0.05" }, {
+		ui.glyph({ name = (KINDS[kind] or { glyph = "lock" }).glyph, size = 18, color = "secondary" }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = opts.title, fontSize = 13, fontWeight = "semibold", maxLines = 2 }),
+			ui.label({ text = opts.sub, fontSize = 11, color = "on_surface_variant", maxLines = 3 }),
+		}),
+		opts.last or kit.toggle({ key = opts.key .. "-on", checked = opts.checked, enabled = opts.enabled ~= false, onChange = opts.onChange }),
+	})
+end
+
+-- A quiet line under a section, with a small picture.
+local function hint(key, glyph, text)
+	return ui.row({ key = key, gap = 6, align = "center", paddingH = 4, paddingV = 2 }, {
+		ui.glyph({ name = glyph, size = 14, color = "on_surface_variant" }),
+		ui.label({ text = text, fontSize = 11, color = "on_surface_variant", flexGrow = 1, maxLines = 3 }),
+	})
+end
+
+local function megabytes(row)
+	return math.ceil((tonumber(row.memory) or 0) / 1048576)
+end
+
+local function jobsOf(row)
+	local jobs = list(row.jobs)
+	return tonumber(jobs.count) or 0, table.concat(list(jobs.names), ", ")
+end
+
+-- Stopped by the user: it starts again at the next login. BxOS gives a reason when it stopped the plugin itself.
+local function isRested(row)
+	return row.state == "stopped" and str(row.error) == ""
+end
+
 local function noteRow()
 	return ui.row({ key = "plug-note", align = "center", gap = 8, paddingH = 12, paddingV = 8, radius = 12, fill = note.tone .. "/0.14" }, {
 		ui.glyph({ name = note.tone == "error" and "alert-circle" or "info-circle", size = 16, color = note.tone }),
@@ -462,6 +577,66 @@ local function back(title, sub, glyph, onBack)
 end
 
 -- ---- the list on screen ----
+
+local function openPage(row)
+	current = row
+	note = nil
+	confirming = nil
+	goTo("page")
+end
+
+-- Starts or stops a plugin, or all ("*"). The bar stays as it is, so the panel stays open.
+local function act(what, name, doneText)
+	acting = name
+	note = nil
+	redraw()
+	local args = { "plugins", what }
+	if name ~= "*" then
+		table.insert(args, name)
+	end
+	table.insert(args, "--yes")
+	ask(args, function(answer)
+		finish(answer, doneText)
+		M.fetch()
+		redraw()
+	end, 120000)
+end
+
+-- Asks first when jobs would be interrupted, and always before all plugins start again.
+local function confirm(what, row)
+	if row ~= nil and jobsOf(row) == 0 then
+		act(what, row.name, str(row.title) .. (what == "stop" and " is stopped." or " started again."))
+		return
+	end
+	confirming = { what = what, name = row ~= nil and row.name or "*" }
+	note = nil
+	goTo("confirm")
+	M.fetch()
+end
+
+local function start(row)
+	act("restart", row.name, str(row.title) .. " is running.")
+end
+
+-- Allows or blocks permissions; done() afterwards.
+local function decide(row, permissions, isGiven, done)
+	isDeciding = true
+	note = nil
+	redraw()
+	ask({ "plugins", isGiven and "allow" or "deny", row.name, table.concat(permissions, ","), "--yes" }, function(answer, why)
+		isDeciding = false
+		if answer == nil or answer.ok ~= true then
+			note = { text = sentence(why or "that did not work"), tone = "error" }
+		else
+			row.blocked = list(answer.data.blocked)
+			if done ~= nil then
+				done()
+			end
+		end
+		M.fetch()
+		redraw()
+	end, 60000)
+end
 
 local function openSettings(row)
 	current = row
@@ -519,25 +694,45 @@ local function pluginCard(row)
 	local state = str(row.state)
 	local ready = str(list(row.available).version)
 	local blocked = state == "off" and row.review == "dangerous"
-	local isOn = state == "running" or state == "waiting" or state == "failed"
+	local rested = isRested(row)
+	local isOn = state == "running" or state == "waiting" or state == "failed" or rested
+	local undecided = list(row.undecided)
 	local tone = isOn and "primary" or "on_surface_variant"
 	local sub = sentence(row.adds)
-	local action = nil
-	if state == "stopped" or state == "failed" then
-		tone = "error"
-		sub = sentence((state == "stopped" and "stopped: " or "it does not run: ") .. str(row.error))
-		action = ui.row({ key = "stopped-" .. row.name, gap = 6 }, {
-			button("log-" .. row.name, "Log", function() openLog(row) end),
-			button("again-" .. row.name, "Try again", function() turnOn(row) end, "primary", nil, acting == nil),
-		})
+	local subTone = "on_surface_variant"
+	local fill = "on_surface/0.06"
+	local action, more = nil, nil -- the buttons of the second line, and the words before them
+	if state == "running" then
+		sub = "Running, " .. megabytes(row) .. " MB"
+		subTone = "primary"
+	end
+	if rested then
+		sub = "Stopped by you"
+		action = { button("start-" .. row.name, "Start", function() start(row) end, "outline", "player-play", acting == nil) }
+	elseif state == "stopped" or state == "failed" then
+		tone, subTone, fill = "error", "error", "error/0.12"
+		sub = (state == "stopped" and "Turned off by BxOS: " or "It does not run: ") .. str(row.error)
+		action = {
+			button("log-" .. row.name, "Open log", function() openLog(row) end, "ghost"),
+			button("again-" .. row.name, "Try again", function() turnOn(row) end, "outline", nil, acting == nil),
+		}
 	elseif blocked then
 		sub = "Off: blocked by the review"
-		action = button("why-" .. row.name, "Why", function() check(row, "enable") end)
+		action = { button("why-" .. row.name, "Why", function() check(row, "enable") end) }
+	elseif #undecided > 0 and isOn then
+		fill = "tertiary/0.14"
+		local _, first = parts(undecided[1].permission)
+		more = { "lock", "Wants something new: " .. first .. (#undecided > 1 and (" and " .. (#undecided - 1) .. " more") or "") }
+		action = { button("look-" .. row.name, "Look", function()
+			current = row
+			note = nil
+			goTo("wants")
+		end, "primary") }
 	elseif ready ~= "" then
-		tone = "tertiary"
+		fill = "tertiary/0.14"
 		-- semantic versions: a higher first number says that something works differently
-		sub = ready .. (str(row.available.change) == "major" and " is ready, a major version. Read the review first" or " is ready. Read the review first")
-		action = button("update-" .. row.name, "Review", function() check(row, "update") end, "primary")
+		more = { "sparkles", ready .. (str(row.available.change) == "major" and " is ready, a major version" or " is ready") }
+		action = { button("update-" .. row.name, "Review", function() check(row, "update") end, "primary") }
 	elseif state == "paused" then
 		sub = "Paused with your other plugins"
 	elseif state == "waiting" then
@@ -560,25 +755,36 @@ local function pluginCard(row)
 		table.insert(name, ui.glyph({ name = "pin", size = 14, color = "primary" }))
 		table.insert(name, badge("Kept"))
 	end
-	local kids = {
+	local top = {
 		tile(str(row.icon) ~= "" and row.icon or "puzzle", tone),
 		ui.column({ flexGrow = 1, gap = 2 }, {
 			ui.row({ gap = 8, align = "center" }, name),
-			ui.label({ text = acting == row.name and "Working..." or sub, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
+			ui.label({ text = (acting == row.name or acting == "*") and "Working..." or sub, fontSize = 12, color = subTone, maxLines = 3 }),
 		}),
+		ui.button({ key = "gear-" .. row.name, glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "What it may use, its settings and remove", onClick = function() openPage(row) end }),
+		kit.toggle({ key = "on-" .. row.name, checked = isOn, enabled = acting == nil, onChange = function(v)
+			if v then
+				turnOn(row)
+			else
+				change(row.name, { "plugins", "disable", row.name }, str(row.title) .. " is off.")
+			end
+		end }),
 	}
+	local lines = { ui.row({ key = "top-" .. row.name, align = "center", gap = 12 }, top) }
 	if action ~= nil then
-		table.insert(kids, action)
-	end
-	table.insert(kids, ui.button({ key = "gear-" .. row.name, glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "Settings and remove", onClick = function() openSettings(row) end }))
-	table.insert(kids, kit.toggle({ key = "on-" .. row.name, checked = isOn, enabled = acting == nil, onChange = function(v)
-		if v then
-			turnOn(row)
-		else
-			change(row.name, { "plugins", "disable", row.name }, str(row.title) .. " is off.")
+		local second = { ui.spacer({ flexGrow = 1 }) }
+		if more ~= nil then
+			second = {
+				ui.glyph({ name = more[1], size = 14, color = "tertiary" }),
+				ui.label({ text = more[2], fontSize = 12, color = "tertiary", flexGrow = 1, maxLines = 2 }),
+			}
 		end
-	end }))
-	return ui.row({ key = "plugin-" .. row.name, align = "center", gap = 12, paddingH = 12, paddingV = 10, radius = 14, fill = "on_surface/0.06" }, kids)
+		for _, one in ipairs(action) do
+			table.insert(second, one)
+		end
+		table.insert(lines, ui.row({ key = "second-" .. row.name, align = "center", gap = 6 }, second))
+	end
+	return ui.column({ key = "plugin-" .. row.name, gap = 8, paddingH = 12, paddingV = 10, radius = 14, fill = fill }, lines)
 end
 
 -- Turns all plugins off, or the ones that were on back on.
@@ -645,8 +851,9 @@ local function listBody(items)
 			readChecks()
 		end, "ghost", "shield-check"),
 		ui.spacer({ flexGrow = 1 }),
+		button("plug-restart", "Restart all", function() confirm("restart", nil) end, "ghost", "reload", acting == nil and data.running ~= false and #rows > 0),
 		allButton(rows),
-		button("plug-look", "Look for updates", function()
+		button("plug-look", "Updates", function()
 			lookedMs = -LOOK_MS
 			look(true)
 			note = { text = "Asking the repositories for new versions.", tone = "secondary" }
@@ -693,13 +900,6 @@ local function verdictOf(r)
 	return { glyph = "user-question", tone = "tertiary", title = "You decide", text = "Boxy did not read this code: " .. str(boxy.reason) .. ". Only the fixed safety rules were used." }
 end
 
-local ALLOWS = {
-	run = { "terminal-2", "Start the program " },
-	read = { "file-search", "Read " },
-	write = { "file-pencil", "Change files in " },
-	java = { "package", "Use the Java package " },
-}
-
 -- Lines of release notes, with a title when there is one.
 local function noteLines(lines, title, most)
 	local out = {}
@@ -742,32 +942,48 @@ local function reviewBody(items)
 		end
 	end
 
-	-- what leaves the computer comes first, and what is new in an update before what was there
+	-- what it asks for; what is new in an update comes before what was there
+	local title = str(r.name) == str(current.name) and str(current.title) or str(r.name)
+	local isFirst = not isUpdate and not isBack
+	local fresh, known = {}, {}
+	for _, p in ipairs(list(r.permissions)) do
+		table.insert((not isFirst and table.find(list(current.permissions), p) == nil) and fresh or known, p)
+	end
+	local function wish(p, i, isNew)
+		local reason = str(list(r.reasons)[p])
+		local last = nil
+		if isNew then
+			last = badge("new", "tertiary")
+		elseif not isFirst then
+			local allowed = table.find(list(current.blocked), p) == nil
+			last = ui.glyph({ name = allowed and "check" or "lock", size = 16, color = allowed and "primary" or "on_surface_variant" })
+		end
+		return permissionRow({ key = (isNew and "wish-new-" or "wish-") .. i, permission = p, title = words(p), sub = reason ~= "" and reason or "The plugin does not say what for", last = last, checked = choices[p] == true, enabled = not blocked, onChange = function(v)
+			choices[p] = v
+			redraw()
+		end })
+	end
+	if #fresh > 0 then
+		table.insert(rows, heading("New in " .. str(r.version) .. ", blocked until you allow it"))
+		for i, p in ipairs(fresh) do
+			table.insert(rows, wish(p, i, true))
+		end
+	end
+	table.insert(rows, heading(isFirst and (title .. " may") or "As before"))
+	for i, p in ipairs(known) do
+		table.insert(rows, wish(p, i, false))
+	end
+	table.insert(rows, fact({ key = "may-own", glyph = "device-floppy", tone = "primary", title = "Keep files in its own folder", sub = #list(r.permissions) > 0 and "Every plugin may do that" or "It asks for nothing else" }))
+
+	-- what the code tries without asking for it
 	local network = list(r.network)
-	local hosts = list(network.hosts)
-	local added = #list(network.added) > 0
-	table.insert(rows, heading(added and "New: more will leave your computer" or ((#hosts > 0 or network.unknown == true) and "Leaves your computer" or "Stays on your computer")))
-	for pass = 1, 2 do
-		for i, h in ipairs(hosts) do
-			if (h.new == true) == (pass == 1) then
-				local listed = h.listed == true
-				local sub = "The plugin lists this website"
-				if h.new == true then
-					sub = (isBack or isOlder) and "The version you have does not contact it" or "A website it did not contact before"
-				elseif isUpdate then
-					sub = "As before"
-				end
-				if not listed then
-					sub = sub == "The plugin lists this website" and "The plugin does not say that it uses this website" or (sub .. ", and it does not list it")
-				end
-				table.insert(rows, fact({ key = "host-" .. i, glyph = listed and "world-share" or "world-x", tone = listed and (h.new == true and "tertiary" or "secondary") or "error", title = str(h.host), sub = sub, badge = h.new == true and badge("new", "tertiary") or badge(listed and "listed" or "not listed", listed and "primary" or "error") }))
-			end
+	for i, h in ipairs(list(network.hosts)) do
+		if h.listed ~= true then
+			table.insert(rows, fact({ key = "host-" .. i, glyph = "world-x", tone = "error", title = str(h.host) .. " is blocked", sub = "Its code contacts this website, and the plugin does not ask for it", badge = h.new == true and badge("new", "tertiary") or nil }))
 		end
 	end
 	if network.unknown == true then
-		table.insert(rows, fact({ key = "host-unknown", glyph = "world-question", tone = "tertiary", title = "An address that is only known while it runs", sub = "BxOS cannot say which website that is" }))
-	elseif #hosts == 0 then
-		table.insert(rows, fact({ key = "host-none", glyph = "device-desktop", tone = "primary", title = "No internet use was found in its code", sub = "BxOS stops a plugin that contacts a website it does not list" }))
+		table.insert(rows, fact({ key = "host-unknown", glyph = "world-question", tone = "tertiary", title = "An address that is only known while it runs", sub = "BxOS opens it only when it is one of the websites above" }))
 	end
 
 	-- why
@@ -793,27 +1009,8 @@ local function reviewBody(items)
 		table.insert(rows, fact({ key = "why-" .. i, glyph = "file-code", tone = f.level == "dangerous" and "error" or "tertiary", title = sentence(f.text), sub = place, onClick = str(f.file) ~= "" and codeAt(f.file, f.line) or nil }))
 	end
 
-	-- what it asks for besides the internet
-	table.insert(rows, heading("May also"))
-	local some = false
-	for i, p in ipairs(list(r.permissions)) do
-		local kind, what = string.match(str(p), "^(%a+):%s*(.*)$")
-		local allow = ALLOWS[string.lower(str(kind))]
-		if allow ~= nil then
-			some = true
-			table.insert(rows, fact({ key = "may-" .. i, glyph = allow[1], tone = "secondary", title = allow[2] .. what, sub = "The plugin says so itself" }))
-		end
-	end
-	table.insert(rows, fact({ key = "may-own", glyph = "folder", tone = "primary", title = "Keep files in its own folder", sub = some and "Every plugin may do that" or "It asks for nothing else" }))
-
-	local reader = "The review lowers the risk. A plugin still runs with your rights."
-	if boxy.reviewed == true then
-		reader = "Read by " .. str(boxy.model) .. (str(boxy.place) == "this computer" and " on this computer" or (" at " .. str(boxy.place))) .. ". Boxy can be wrong, and a plugin runs with your rights."
-	end
-	table.insert(rows, ui.row({ key = "rev-reader", gap = 6, align = "center", justify = "center", paddingV = 4 }, {
-		ui.glyph({ name = "cpu", size = 14, color = "on_surface_variant" }),
-		ui.label({ text = reader, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
-	}))
+	table.insert(rows, hint("rev-sandbox", "shield-lock", "It runs in its own sandbox and sees nothing else on your computer. You can change this at any time."))
+	table.insert(rows, hint("rev-reader", "cpu", boxy.reviewed == true and ("Read by " .. str(boxy.model) .. (str(boxy.place) == "this computer" and " on this computer" or (" at " .. str(boxy.place))) .. ". Boxy can be wrong.") or "The review lowers the risk. It does not prove that a plugin is safe."))
 
 	table.insert(items, back(str(r.name) == str(current.title) and str(r.name) or str(current.title), (isUpdate or isBack) and ("Version " .. oldVersion .. ((isBack or isOlder) and " back to " or " to ") .. str(r.version)) or ("Version " .. str(r.version)), str(current.icon) ~= "" and current.icon or "puzzle"))
 	table.insert(items, ui.scroll({ key = "rev-scroll", flexGrow = 1, gap = 8 }, rows))
@@ -827,13 +1024,23 @@ local function reviewBody(items)
 		table.insert(buttons, ui.button({ key = "rev-keep", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Keep it off", variant = "primary", flexGrow = 1, onClick = toList }))
 	else
 		table.insert(buttons, ui.button({ key = "rev-not", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Not now", variant = "outline", flexGrow = 1, onClick = toList }))
-		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ((isOlder and "Use " or "Update to ") .. str(r.version)) or isBack and ("Go back to " .. str(r.version)) or ("Turn on " .. str(current.title)), variant = "primary", flexGrow = 1, onClick = function()
+		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ((isOlder and "Use " or "Update to ") .. str(r.version)) or isBack and ("Go back to " .. str(r.version)) or "Turn on", variant = "primary", flexGrow = 1, onClick = function()
 			if isUpdate then
 				change(current.name, { "plugins", "update", wanted ~= "" and (current.name .. "@" .. wanted) or current.name }, str(current.title) .. (isOlder and " is now " or " is updated to ") .. str(r.version) .. "." .. left)
 			elseif isBack then
 				change(current.name, { "plugins", "back", current.name }, str(current.title) .. " is " .. str(r.version) .. " again." .. left)
 			else
-				change(current.name, { "plugins", "enable", current.name }, str(current.title) .. " is on.")
+				local args = { "plugins", "enable", current.name }
+				local without = {}
+				for _, p in ipairs(list(r.permissions)) do
+					if choices[p] ~= true then
+						table.insert(without, p)
+					end
+				end
+				if #list(r.permissions) > 0 then
+					table.insert(args, "--without=" .. (#without > 0 and table.concat(without, ",") or "none"))
+				end
+				change(current.name, args, str(current.title) .. " is on.")
 			end
 		end }))
 	end
@@ -950,7 +1157,7 @@ local function versionCard(one)
 end
 
 local function versionsBody(items)
-	table.insert(items, back(str(current.title), "Versions", str(current.icon) ~= "" and current.icon or "puzzle", function() openSettings(current) end))
+	table.insert(items, back(str(current.title), "Versions", str(current.icon) ~= "" and current.icon or "puzzle", toPage))
 	if versions == nil then
 		table.insert(items, ui.label({ key = "versions-wait", text = "Asking for its versions...", fontSize = 13, color = "on_surface_variant" }))
 		return
@@ -1001,7 +1208,7 @@ local function saveAll()
 			return
 		end
 	end
-	toList()
+	toPage()
 end
 
 -- A secret goes to `bxos secrets` through a file in the private runtime folder, never on a command line.
@@ -1079,7 +1286,7 @@ end
 
 local function settingsBody(items)
 	local running = current.state == "running"
-	table.insert(items, back(str(current.title), running and "Settings" or str(current.description), str(current.icon) ~= "" and current.icon or "puzzle"))
+	table.insert(items, back(str(current.title), "Settings", str(current.icon) ~= "" and current.icon or "puzzle", toPage))
 	local rows = {}
 	if not running then
 		table.insert(rows, ui.label({ key = "set-off", text = "Turn it on to change its settings.", fontSize = 13, color = "on_surface_variant" }))
@@ -1097,38 +1304,11 @@ local function settingsBody(items)
 	else
 		table.insert(items, ui.column({ key = "set-rows", gap = 12 }, rows))
 	end
-	if current.developed ~= true and not isRemoving then
-		local ready = str(list(current.available).version)
-		local sub = str(current.version) .. " is on." .. (ready ~= "" and (" " .. ready .. " is new.") or current.kept == true and " You keep this version." or "")
-		table.insert(items, fact({ key = "set-versions", glyph = "versions", tone = "secondary", title = "Versions", sub = sub, onClick = function() openVersions(current) end }))
-	end
-	local older = str(list(current.previous).version)
-	if older ~= "" and not isRemoving then
-		table.insert(items, fact({ key = "set-back", glyph = "history", tone = "secondary", title = "Go back to " .. older, sub = "The version before the last update", onClick = acting == nil and function() check(current, "back") end or nil }))
-	end
-	if isRemoving then
-		table.insert(items, ui.row({ key = "set-remove", align = "center", gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = "error/0.12" }, {
-			ui.label({ text = current.developed == true and "Unlink it? Your folder stays." or "Delete this plugin? Its settings stay for later.", fontSize = 12, flexGrow = 1, maxLines = 2 }),
-			button("set-remove-no", "Keep it", function()
-				isRemoving = false
-				redraw()
-			end),
-			button("set-remove-yes", "Remove", function()
-				change(current.name, { "plugins", "remove", current.name }, str(current.title) .. " is removed.")
-			end, "primary"),
-		}))
-		return
-	end
 	local changed = false
 	for _, one in ipairs(settings or {}) do
 		changed = changed or (one.changed == true and one.type ~= "secret")
 	end
-	local buttons = {
-		button("set-delete", "Remove", function()
-			isRemoving = true
-			redraw()
-		end, "ghost", "trash", acting == nil),
-	}
+	local buttons = {}
 	if running and #(settings or {}) > 0 then
 		table.insert(buttons, button("set-reset", "Reset all", function()
 			local row = current
@@ -1142,15 +1322,230 @@ local function settingsBody(items)
 		end, "ghost", "restore", changed))
 	end
 	table.insert(buttons, ui.spacer({ flexGrow = 1 }))
-	table.insert(buttons, button("set-log", "Open log", function() openLog(current) end))
 	table.insert(buttons, button("set-done", "Done", saveAll, "primary"))
 	table.insert(items, ui.row({ key = "set-buttons", align = "center", gap = 6 }, buttons))
+end
+
+-- ---- one plugin on screen ----
+
+-- What it does now, with Stop and Restart, or Start.
+local function stateCard(row)
+	local free = acting == nil
+	local count, names = jobsOf(row)
+	local tasks = #list(row.tasks)
+	local glyph, tone, title, sub = "player-pause", "on_surface_variant", "Off", "Turn it on in the list of plugins"
+	local buttons = {}
+	if acting == row.name then
+		glyph, tone, title, sub = "loader", "secondary", "Working...", "One moment"
+	elseif row.state == "running" then
+		glyph, tone, title = "circle-check", "primary", "Running"
+		sub = megabytes(row) .. " of 128 MB" .. (tasks > 0 and (", " .. tasks .. (tasks == 1 and " timed task" or " timed tasks")) or "")
+		if count > 0 then
+			sub = sub .. ". Working on: " .. names
+		end
+		buttons = {
+			button("page-stop", "Stop", function() confirm("stop", row) end, "outline", "player-stop", free),
+			button("page-restart", "Restart", function() confirm("restart", row) end, "outline", "reload", free),
+		}
+	elseif isRested(row) then
+		glyph, title, sub = "player-stop", "Stopped by you", "It starts again when you log in next time"
+		buttons = { button("page-start", "Start", function() start(row) end, "primary", "player-play", free) }
+	elseif row.state == "stopped" or row.state == "failed" then
+		glyph, tone, title, sub = "alert-circle", "error", row.state == "stopped" and "Turned off by BxOS" or "It does not run", sentence(row.error)
+		buttons = { button("page-again", "Try again", function() turnOn(row) end, "outline", nil, free) }
+	elseif row.state == "waiting" then
+		title, sub = "Waiting", "The BxOS service is not running"
+	elseif row.state == "paused" then
+		title, sub = "Paused", "Turned off with your other plugins"
+	end
+	local kids = {
+		ui.glyph({ name = glyph, size = 20, color = tone }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = title, fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
+			ui.label({ text = sub, fontSize = 11, color = "on_surface_variant", maxLines = 4 }),
+		}),
+	}
+	for _, one in ipairs(buttons) do
+		table.insert(kids, one)
+	end
+	return ui.row({ key = "page-state", align = "center", gap = 10, paddingH = 12, paddingV = 10, radius = 14, fill = tone .. "/0.14" }, kids)
+end
+
+-- What a permission is for, and when it was used.
+local function aboutPermission(row, p)
+	local kind = parts(p)
+	local reason = str(list(row.reasons)[p])
+	local text = reason ~= "" and reason or "The plugin does not say what for."
+	if string.sub(text, -1) ~= "." then
+		text = text .. "."
+	end
+	if kind == "read" then
+		return text .. " It cannot change anything there."
+	elseif kind == "write" then
+		return text .. " It may change and delete files there."
+	end
+	return text .. " " .. lastUse(list(row.used)[p])
+end
+
+local function pageBody(items)
+	local row = current
+	table.insert(items, back(str(row.title), str(row.version), str(row.icon) ~= "" and row.icon or "puzzle"))
+	table.insert(items, stateCard(row))
+	if isRested(row) then
+		table.insert(items, hint("page-rested", "info-circle", "Its widget stays on the bar, grey. To keep a plugin off, use the switch in the list."))
+	end
+	local rows = {}
+	local canChoose = row.wasOn == true and row.developed ~= true
+	local last = ""
+	for _, kind in ipairs({ "network", "run", "read", "write" }) do
+		for i, p in ipairs(list(row.permissions)) do
+			local own, what = parts(p)
+			if own == kind then
+				if KINDS[kind].heading ~= last then
+					last = KINDS[kind].heading
+					table.insert(rows, heading(last))
+				end
+				local isAllowed = table.find(list(row.blocked), p) == nil
+				table.insert(rows, permissionRow({ key = "page-may-" .. i, permission = p, title = what, sub = aboutPermission(row, p), last = row.developed == true and badge("allowed") or nil, checked = canChoose and isAllowed, enabled = canChoose and not isDeciding, onChange = function(v)
+					decide(row, { p }, v)
+				end }))
+			end
+		end
+	end
+	if #rows > 0 and not canChoose then
+		table.insert(rows, hint("page-choose", "info-circle", row.developed == true and "This is your own folder, so it may use all its plugin.json asks for." or "You choose what it may use when you turn it on."))
+	end
+	table.insert(rows, hint("page-closed", "shield-lock", (#list(row.permissions) > 0 and "Everything else is closed" or "It asks for nothing. All of this is closed") .. ": your other files, other websites, your passwords and the other plugins."))
+	if row.state == "running" and row.hasSettings == true then
+		table.insert(rows, fact({ key = "page-settings", glyph = "adjustments", tone = "secondary", title = "Settings", sub = "What you can change in it", onClick = function() openSettings(row) end }))
+	end
+	if row.developed ~= true then
+		local ready = str(list(row.available).version)
+		local sub = "You have " .. str(row.version) .. "." .. (ready ~= "" and (" " .. ready .. " is new.") or row.kept == true and " You keep this version." or "")
+		table.insert(rows, fact({ key = "page-versions", glyph = "versions", tone = "secondary", title = "Versions", sub = sub, onClick = function() openVersions(row) end }))
+	end
+	local older = str(list(row.previous).version)
+	if older ~= "" then
+		table.insert(rows, fact({ key = "page-back", glyph = "history", tone = "secondary", title = "Go back to " .. older, sub = "The version before the last update", onClick = acting == nil and function() check(row, "back") end or nil }))
+	end
+	table.insert(items, ui.scroll({ key = "page-scroll", flexGrow = 1, gap = 8 }, rows))
+	if isRemoving then
+		table.insert(items, ui.row({ key = "page-remove", align = "center", gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = "error/0.12" }, {
+			ui.label({ text = row.developed == true and "Unlink it? Your folder stays." or "Delete this plugin? Its settings stay for later.", fontSize = 12, flexGrow = 1, maxLines = 2 }),
+			button("page-remove-no", "Keep it", function()
+				isRemoving = false
+				redraw()
+			end),
+			button("page-remove-yes", "Remove", function()
+				change(row.name, { "plugins", "remove", row.name }, str(row.title) .. " is removed.")
+			end, "primary"),
+		}))
+		return
+	end
+	table.insert(items, ui.row({ key = "page-buttons", align = "center", gap = 6 }, {
+		button("page-delete", "Remove", function()
+			isRemoving = true
+			redraw()
+		end, "ghost", "trash", acting == nil),
+		ui.spacer({ flexGrow = 1 }),
+		button("page-log", "Open log", function() openLog(row) end),
+		button("page-done", "Done", toList, "primary"),
+	}))
+end
+
+-- ---- what a new version asks for, on screen ----
+
+local function wantsBody(items)
+	local row = current
+	local wishes = {}
+	local isNew = {}
+	local rows = {}
+	local older = str(list(row.previous).version)
+	table.insert(rows, ui.column({ key = "wants-top", align = "center", gap = 8, paddingV = 16, paddingH = 20, radius = 16, fill = "tertiary/0.14" }, {
+		ui.column({ width = 58, height = 58, radius = 29, align = "center", justify = "center", fill = "tertiary" }, { ui.glyph({ name = "lock", size = 26, color = "on_tertiary" }) }),
+		ui.label({ text = str(row.title) .. " wants something new", fontSize = 20, fontWeight = "bold", textAlign = "center", maxLines = 2 }),
+		ui.label({ text = #list(row.undecided) > 1 and "It runs already. These things are blocked until you allow them." or "It runs already. This one thing is blocked until you allow it.", fontSize = 13, color = "on_surface_variant", textAlign = "center", maxLines = 2 }),
+	}))
+	table.insert(rows, heading("New in " .. str(row.version)))
+	for i, one in ipairs(list(row.undecided)) do
+		local p = str(one.permission)
+		table.insert(wishes, p)
+		isNew[p] = true
+		local reason = str(list(row.reasons)[p])
+		local place = str(one.file) ~= "" and (str(one.file) .. ", line " .. math.floor(tonumber(one.line) or 0)) or ""
+		table.insert(rows, fact({ key = "wants-" .. i, glyph = (KINDS[parts(p)] or { glyph = "lock" }).glyph, tone = "tertiary", title = words(p), sub = (reason ~= "" and reason or "The plugin does not say what for") .. (place ~= "" and ("\n" .. place) or ""), onClick = place ~= "" and function()
+			isUpdate, isBack = false, false
+			codeAt(one.file, one.line)()
+		end or nil }))
+	end
+	local before = {}
+	for i, p in ipairs(list(row.permissions)) do
+		if not isNew[p] and table.find(list(row.blocked), p) == nil then
+			table.insert(before, permissionRow({ key = "before-" .. i, permission = p, title = words(p), sub = aboutPermission(row, p), last = ui.glyph({ name = "check", size = 16, color = "primary" }) }))
+		end
+	end
+	if #before > 0 then
+		table.insert(rows, heading("Allowed before"))
+		for _, one in ipairs(before) do
+			table.insert(rows, one)
+		end
+	end
+	table.insert(items, back(str(row.title), older ~= "" and ("Updated from " .. older .. " to " .. str(row.version)) or str(row.version), str(row.icon) ~= "" and row.icon or "puzzle"))
+	table.insert(items, ui.scroll({ key = "wants-scroll", flexGrow = 1, gap = 8 }, rows))
+	local canAnswer = #wishes > 0 and not isDeciding
+	table.insert(items, ui.row({ key = "wants-buttons", gap = 8 }, {
+		ui.button({ key = "wants-no", text = #wishes > 1 and "Keep them blocked" or "Keep it blocked", variant = "outline", flexGrow = 1, enabled = canAnswer, onClick = function() decide(row, wishes, false, toList) end }),
+		ui.button({ key = "wants-yes", text = "Allow", variant = "primary", flexGrow = 1, enabled = canAnswer, onClick = function() decide(row, wishes, true, toList) end }),
+	}))
+end
+
+-- ---- before a stop or a restart, on screen ----
+
+local function confirmBody(items)
+	local isAll = confirming.name == "*"
+	local isStop = confirming.what == "stop"
+	local leave = isAll and toList or toPage
+	local rows, quiet, running, busy = {}, {}, 0, 0
+	for _, row in ipairs(list((data or {}).plugins)) do
+		if row.state == "running" and (isAll or row.name == confirming.name) then
+			running += 1
+			local count, names = jobsOf(row)
+			if count > 0 then
+				busy += count
+				table.insert(rows, ui.row({ key = "busy-" .. row.name, align = "center", gap = 12, paddingH = 12, paddingV = 10, radius = 12, fill = "tertiary/0.14" }, {
+					ui.glyph({ name = "loader", size = 18, color = "tertiary" }),
+					ui.column({ flexGrow = 1, gap = 1 }, {
+						ui.label({ text = str(row.title) .. " is still working", fontSize = 13, fontWeight = "semibold", maxLines = 2 }),
+						ui.label({ text = count .. (count == 1 and " job: " or " jobs: ") .. names, fontSize = 11, color = "on_surface_variant", maxLines = 4 }),
+					}),
+				}))
+			else
+				table.insert(quiet, str(row.title))
+			end
+		end
+	end
+	if #quiet > 0 then
+		table.insert(rows, fact({ key = "quiet", glyph = "circle-check", tone = "primary", title = table.concat(quiet, ", "), sub = "Nothing is running" }))
+	end
+	local title = isAll and "Restart all plugins" or ((isStop and "Stop " or "Restart ") .. str(list(current).title))
+	table.insert(items, back(title, isAll and (running .. (running == 1 and " plugin is running" or " plugins are running")) or str(list(current).version), (not isAll and str(list(current).icon) ~= "") and current.icon or "puzzle", leave))
+	table.insert(items, ui.scroll({ key = "confirm-scroll", flexGrow = 1, gap = 8 }, rows))
+	table.insert(items, hint("confirm-hint", "info-circle", (busy > 0 and ((isStop and "Stopping" or "Restarting") .. " ends these jobs. ") or "") .. (isAll and "The settings and everything the plugins saved stay." or "Its settings and everything it saved stay.")))
+	table.insert(items, ui.row({ key = "confirm-buttons", gap = 8 }, {
+		ui.button({ key = "confirm-no", text = "Cancel", variant = "outline", flexGrow = 1, onClick = leave }),
+		ui.button({ key = "confirm-yes", text = isAll and "Restart all" or (isStop and "Stop" or "Restart"), glyph = isStop and "player-stop" or "reload", variant = "primary", flexGrow = 1, enabled = acting == nil, onClick = function()
+			local wantedAct = confirming
+			local name = isAll and "The plugins" or str(list(current).title)
+			leave()
+			act(wantedAct.what, wantedAct.name, isStop and (name .. " is stopped.") or (name .. " started again."))
+		end }),
+	}))
 end
 
 -- ---- the log on screen ----
 
 local function logBody(items)
-	table.insert(items, back(str(current.title), "Log since the BxOS service started", str(current.icon) ~= "" and current.icon or "puzzle"))
+	table.insert(items, back(str(current.title), "Log since the BxOS service started", str(current.icon) ~= "" and current.icon or "puzzle", toPage))
 	local rows = {}
 	for i, line in ipairs(list((logData or {}).lines)) do
 		local bad = line.level == "ERROR"
@@ -1173,7 +1568,13 @@ local function logBody(items)
 	end
 	local buttons = { ui.spacer({ flexGrow = 1 }), button("log-again", "Read again", function() openLog(current) end) }
 	if current.state == "stopped" then
-		table.insert(buttons, button("log-on", "Turn it on again", function() turnOn(current) end, "primary"))
+		table.insert(buttons, button("log-on", isRested(current) and "Start" or "Turn it on again", function()
+			if isRested(current) then
+				start(current)
+			else
+				turnOn(current)
+			end
+		end, "primary"))
 	end
 	table.insert(items, ui.row({ key = "log-buttons", gap = 6 }, buttons))
 end
@@ -1258,6 +1659,8 @@ function M.tick(isShown)
 	look()
 	if isShown and view == "busy" then
 		redraw()
+	elseif isShown and not isDeciding and acting == nil and (view == "list" or view == "page" or view == "confirm") and noctalia.nowMs() - readMs > FRESH_MS then
+		M.fetch()
 	end
 end
 
@@ -1269,6 +1672,12 @@ function M.body(items)
 		busyBody(items)
 	elseif view == "review" and current ~= nil and report ~= nil then
 		reviewBody(items)
+	elseif view == "page" and current ~= nil then
+		pageBody(items)
+	elseif view == "wants" and current ~= nil then
+		wantsBody(items)
+	elseif view == "confirm" and confirming ~= nil then
+		confirmBody(items)
 	elseif view == "settings" and current ~= nil then
 		settingsBody(items)
 	elseif view == "versions" and current ~= nil then

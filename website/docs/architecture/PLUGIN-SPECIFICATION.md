@@ -104,9 +104,9 @@ Everything except `plugin.json` and `PluginConfig.bx` is optional.
 | `interfaceVersion` | yes | The version of this specification it was written for |
 | `description`, `author`, `license`, `homepage`, `icon` | no | Shown before installing |
 | `requires` | no | Programs that must be installed, for example `[ "playerctl" ]` |
-| `permissions` | when it uses any | What it does outside its own folder. See section 14 |
+| `permissions` | when it uses any | What it does outside its own folder: an object, each permission with the reason for it. See section 14 |
 
-Permissions are written as `kind:detail`:
+Permissions are written as `kind:detail`, each with the reason that people read: `{ "network:api.open-meteo.com": "Gets the forecast" }`. An empty reason is allowed; the switch then starts off.
 
 | Permission | Allows |
 |---|---|
@@ -466,7 +466,8 @@ Each plugin is a process of its own, started by the plugin manager with bubblewr
 
 - Websites, programs, secrets, notifications and timed tasks go through the line. BxOS does the work and checks the permission each time.
 - A folder permission shows that folder at the same path. Changing one starts the plugin again. The others change at once.
-- `enable` gives what the review listed. After an update the plugin keeps what it had; what is new stays blocked until `bxos plugins allow`.
+- `enable` gives what the review listed, except what has no reason. `--without=LIST` blocks exactly those in the list, `--without=none` blocks nothing. After an update the plugin keeps what it had; what is new stays blocked until `bxos plugins allow`.
+- BxOS notes when each permission was last used. The first time it blocks a website or program that is on the list but turned off, it asks the user, once for each. The plugin takes no part in it. A folder that is not allowed looks empty, so BxOS cannot ask about it.
 - A folder linked with `develop` may do all that its `plugin.json` asks for.
 
 | Limit | One plugin | All together |
@@ -597,7 +598,7 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 **Release 3: plugins like apps**
 
 12. A sandbox for each plugin that enforces permissions and limits. **Built.**
-13. Permission switches, Stop and Restart in the System panel.
+13. Permission switches, Stop and Restart in the System panel. **Built.**
 
 ## 18. Decisions agreed with the owner
 

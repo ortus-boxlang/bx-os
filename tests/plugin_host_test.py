@@ -33,7 +33,7 @@ def register(name, home=None, **more):
 	"""Puts a plugin in plugins.json as `bxos plugins enable` does."""
 	known = json.loads(registry.read_text())["plugins"] if registry.exists() else {}
 	home = home or folder / "installed" / name
-	known[name] = {"enabled": True, "folder": str(home), "developed": False, "fingerprint": fingerprint(home), "allowed": json.loads((home / "plugin.json").read_text()).get("permissions", []), **more}
+	known[name] = {"enabled": True, "folder": str(home), "developed": False, "fingerprint": fingerprint(home), "allowed": list(json.loads((home / "plugin.json").read_text()).get("permissions", {})), **more}
 	registry.write_text(json.dumps({"plugins": known}))
 
 
@@ -77,15 +77,17 @@ def prepare():
 	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\n@Setting\nproperty name="size" type="elephant";\n}'})
 	write("asker", {"panels/Ask.bx": panel('@Inject( "NoSuchModel" ) property name="x";')})
 	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 60000; while ( getTickCount() < until ) n++; }')})
-	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('@Inject( "bxos:http" ) property name="web";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
+	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": {"network:127.0.0.1": "Opens the test page."}}), "panels/Web.bx": panel('@Inject( "bxos:http" ) property name="web";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
 	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 90000; while ( getTickCount() < until ) n++; }\n}'})
 	write("counter", {"models/Shared.bx": 'class { @Inject( "bxos:log" ) property name="log"; variables.ready = false; variables.mark = createUUID(); function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & variables.mark; } }', **{"panels/%s.bx" % n: panel('@Inject( "Shared" ) property name="shared";\nfunction view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: shared.say() } ); }') for n in ["One", "Two"]}})
 	write("forgetful", {"models/Work.bx": 'class {\n@Schedule( { startNow : true } )\nfunction go() {}\n}'})
 	write("hasty", {"models/Work.bx": 'class {\n@Schedule( { everyMinutes : 5, on : [ "someday" ] } )\nfunction go() {}\n}'})
 	# what a plugin in its sandbox may not do
-	write("prisoner", {"plugin.json": json.dumps({"name": "prisoner", "title": "Prisoner", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["run:echo", "read:~/shared", "write:~/open", "read:~/refused", "network:127.0.0.1"]}), "panels/Cell.bx": panel(PRISONER)})
+	write("prisoner", {"plugin.json": json.dumps({"name": "prisoner", "title": "Prisoner", "version": "1.0.0", "interfaceVersion": 1, "permissions": {"run:echo": "Says <b>hello</b>.", "read:~/shared": "Reads.", "write:~/open": "Writes.", "read:~/refused": "", "network:127.0.0.1": ""}}), "panels/Cell.bx": panel(PRISONER)})
+	write("listed", {"plugin.json": json.dumps({"name": "listed", "title": "Listed", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["run:echo"]})})
+	write("busy", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.queues = { maps : { workers : 1 } }; }\n}', "models/Maps.bx": 'class {\n@Description( "Saves the map" )\nfunction save() { sleep( 2500 ); }\nfunction draw() { sleep( 500 ); }\n}', "panels/Main.bx": panel('function view() { return interface.text( "x" ); }\nfunction go() { enqueue( "maps", "Maps.save" ); enqueue( "maps", "Maps.save" ); enqueue( "maps", "Maps.draw" ); }'), "commands/Wait.bx": '/** Waits. */\nclass extends="bxos.plugins.BaseCommand" {\n@Description( "Waits a little" )\nfunction run() { sleep( 1500 ); return "done"; }\n}'})
 	write("lazy", {"commands/Now.bx": 'class extends="bxos.plugins.BaseCommand" {}'})
-	for name in ["counter", "calendar", "broken", "future", "unversioned", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
+	for name in ["counter", "calendar", "broken", "future", "unversioned", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy", "listed", "busy"]:
 		register(name)
 	for name, text in {"shared": "a letter", "open": "a door", "refused": "a secret"}.items():
 		(folder / name).mkdir()
@@ -119,8 +121,8 @@ def run():
 		sys.exit(1)  # the checks below read every plugin's state
 
 	# loading: the good ones run, every bad one says why and stops nobody
-	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "prisoner", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
-	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "unversioned": "1.0 is not a semantic version", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "needs one of everySeconds", "hasty": "has the day someday", "lazy": "has no function run()"}.items():
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["busy", "calendar", "counter", "prisoner", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "unversioned": "1.0 is not a semantic version", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "needs one of everySeconds", "hasty": "has the day someday", "lazy": "has no function run()", "listed": "must be an object"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
 	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])
@@ -363,6 +365,7 @@ def run():
 	stopped = json.loads((folder / "state/plugins/stopped.json").read_text())
 	check("an onLoad() that never ends turns only itself off", "15 seconds" in stopped.get("stubborn", {}).get("reason", "") and answer["calendar"] == "running" and time.time() - started < 25, stopped)
 
+	work()
 	prison()
 
 	# a linked folder reloads on save, also after a mistake, and only the changed code
@@ -395,6 +398,51 @@ def run():
 	check("nothing of it is left", not [q for q in waiting if ":calendar:" in q], waiting)
 
 
+def work():
+	"""What the plugins work on, by name."""
+	panel = Client(path)
+	panel.subscribe("interface:busy:main")
+	panel.ask("interface:busy:main", "open", {})
+
+	def jobs():
+		return next(p for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] == "busy")["jobs"]
+
+	check("nothing runs", jobs() == {"count": 0, "names": []}, jobs())
+	panel.ask("interface:busy:main", "action", {"name": "go", "arguments": {}})
+	running = threading.Thread(target=lambda: request(path, {"op": "plugins", "action": "run", "name": "busy", "command": "wait"}))
+	running.start()
+	time.sleep(0.8)
+	seen = jobs()
+	check("the jobs have names", seen["count"] == 4 and sorted(seen["names"]) == ["Maps.draw", "Saves the map", "Waits a little"], seen)
+	running.join()
+	for _ in range(50):
+		if jobs()["count"] == 0:
+			break
+		time.sleep(0.2)
+	check("and are gone when they are done", jobs() == {"count": 0, "names": []}, jobs())
+
+
+def asked():
+	"""The questions about what is blocked: one for each, and only for what plugin.json lists."""
+	def questions():
+		return [line for line in (folder / "calls").read_text().splitlines() if "--action" in line]
+
+	for _ in range(25):
+		if len(questions()) == 2 and "bxos plugins allow" in (folder / "calls").read_text():
+			break
+		time.sleep(0.2)
+	check("one question for each blocked permission", questions() == [
+		"notify-send -a BxOS -u critical --wait --action=allow=Allow --action=keep=Keep blocked -- Prisoner wants to start the program echo It says: Says b hello /b .",
+		"notify-send -a BxOS -u critical --wait --action=allow=Allow --action=keep=Keep blocked -- Prisoner wants to use the website 127.0.0.1 The plugin does not say what for."], questions())
+	calls = (folder / "calls").read_text()
+	check("Allow gives the program", "bxos plugins allow prisoner run:echo --yes" in calls, calls[-900:])
+	check("closing the question gives nothing", "allow prisoner network:" not in calls)
+	uses = json.loads((folder / "state/plugins/uses/prisoner.json").read_text())
+	check("the questions are remembered", uses == {"run:echo": {"asked": True}, "network:127.0.0.1": {"asked": True}}, uses)
+	used = json.loads((folder / "state/plugins/uses/surfer.json").read_text())
+	check("the last use is written down", abs(used["network:127.0.0.1"]["last"] - time.time()) < 300, used)
+
+
 def prison():
 	"""What a plugin can and cannot reach from its sandbox."""
 	cell = Client(path)
@@ -423,6 +471,7 @@ def prison():
 	check("a program of the user needs its permission", "echo was blocked" in attempt("run", "echo"), attempt("run", "echo"))
 	check("a website needs its permission", "127.0.0.1 was blocked" in attempt("web", "http://127.0.0.1:1/"), attempt("web", "http://127.0.0.1:1/"))
 	check("another plugin's secret is not given", "no setting PLUGIN_WEATHER_KEY" in attempt("secret", "PLUGIN_WEATHER_KEY"), attempt("secret", "PLUGIN_WEATHER_KEY"))
+	asked()
 	check("the status lists what is allowed", state()["permissions"] == [{"permission": "run:echo", "allowed": False}, {"permission": "read:~/shared", "allowed": True}, {"permission": "write:~/open", "allowed": True}, {"permission": "read:~/refused", "allowed": False}, {"permission": "network:127.0.0.1", "allowed": False}], state()["permissions"])
 	check("and the memory", 1000000 < state()["memory"] < 900000000, state()["memory"])
 
@@ -446,6 +495,10 @@ def prison():
 
 	# stop until somebody starts it
 	request(path, {"op": "plugins", "action": "stop", "name": "prisoner"})
+	said = cell.wait(lambda m: m["type"] == "error", 8)["data"]
+	check("who looks at it hears that the user stopped it", said["code"] == "stopped", said)
+	said = cell.ask("interface:prisoner:cell", "open", {})["data"]
+	check("and hears it again when a bar opens", said.get("code") == "stopped", said)
 	check("stop keeps it stopped", state()["state"] == "stopped")
 	request(path, {"op": "plugins", "action": "apply"})
 	check("also after another change", state()["state"] == "stopped")

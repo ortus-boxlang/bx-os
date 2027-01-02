@@ -34,7 +34,7 @@ The [Control Center](../desktop/control-center.md) has the same as a page: `bxos
 
 ```bash
 bxos plugins add owner/repository --yes     # get it; its code is not run
-bxos plugins enable NAME                    # read the review
+bxos plugins enable NAME                    # read the review and what it asks for
 bxos plugins enable NAME --yes              # turn it on
 ```
 
@@ -42,7 +42,7 @@ Plugins run inside the BxOS scheduler service. Install it once with `bxos schedu
 
 ## The review
 
-**A plugin runs as you, with your rights.** So BxOS reviews its files before they run, and again before every update.
+BxOS reviews the files of a plugin before they run, and again before every update.
 
 1. Fixed checks look for network calls, programs, files, Java, code made while it runs, and compiled or hidden files. They compare them with the permissions the plugin lists.
 2. When AI checks are on, Boxy reads the code, says in plain words what it does, and gives a **yes** or a **no**.
@@ -53,7 +53,7 @@ Plugins run inside the BxOS scheduler service. Install it once with `bxos schedu
 | Looks fine, Be careful | You read the reasons and decide with `--yes` |
 | Dangerous, or Boxy says no | Blocked. Only `bxos plugins enable NAME --force --yes` turns it on |
 
-The review lowers the risk. It does not prove that a plugin is safe, and BxOS does not enforce the permissions while a plugin runs. A review belongs to exactly the files it read: change one and the plugin does not start until it is reviewed again.
+The review lowers the risk. It does not prove that a plugin is safe. That is why every plugin also runs in its own sandbox, see below. A review belongs to exactly the files it read: change one and the plugin does not start until it is reviewed again.
 
 ### What leaves your computer
 
@@ -61,7 +61,7 @@ The review has its own box for this, before you turn a plugin on. It lists every
 
 An update that contacts a new website shows it first, marked as new, and the result is "be careful".
 
-`bxos privacy` lists the same for all your plugins, with the last contact. This covers plugins that use the internet through BxOS. BxOS blocks those from every website they do not list. A plugin that opens its own connection goes around this, so read the review.
+`bxos privacy` lists the same for all your plugins, with the last contact. A plugin has no connection of its own: every contact goes through BxOS, which blocks each website that you did not allow.
 
 ### Let Boxy check plugins
 
@@ -80,6 +80,39 @@ bxos plugins checks --ai=off --yes                   # only the fixed checks
 
 BxOS never changes from one profile to the other by itself. When the model does not answer, or a plugin is too large to read completely, that is not a yes: BxOS says so and you decide. Boxy can be wrong.
 
+## What a plugin may use
+
+Plugins work like apps on a phone. Each one runs in its own sandbox. It sees its own folder and nothing else: not your files, not your passwords, not the other plugins, no website and no program. What it needs, it asks for, and you decide.
+
+**When you turn it on** you see each website, program and folder with the reason the author gives and a switch. Without a reason the switch starts off.
+
+**Later** you change it on the page of the plugin: the System panel, Plugins, the gear. The page also shows when each permission was last used.
+
+**When it needs something you turned off**, BxOS asks once: *Weather wants to use the website api.open-meteo.com*, with **Allow** and **Keep blocked**. The question always comes from BxOS, never from the plugin. Folders do not ask, because a closed folder looks empty to the plugin. Turn them on in its page.
+
+**When an update wants something new**, that one thing stays blocked. The list shows **Wants something new** with **Look**, which shows the reason and the line of code.
+
+**What is not on its list** stays blocked, and cannot be allowed. The author has to add it in an update.
+
+```bash
+bxos plugins show NAME                                     # what it may use, and when it last did
+bxos plugins deny NAME network:api.example.com --yes       # block one
+bxos plugins allow NAME network:api.example.com --yes      # allow it again
+bxos plugins enable NAME --without=run:playerctl --yes     # turn it on without one of them
+```
+
+### One bad plugin cannot slow your computer
+
+| Limit | One plugin | All together |
+|---|---|---|
+| Memory | 128 MB | 512 MB, or 256 MB on a computer with 8 GB or less |
+| Programs and threads | 32 | 512 |
+| Processor | One | A quarter of your processors |
+
+A plugin that fails is started again by itself. The others do not notice. After five failures in a minute BxOS turns it off and says why.
+
+**Stop** and **Restart** are on the page of the plugin, and **Restart all** is under the list. When a plugin is still working, BxOS first shows what would be interrupted. A stopped plugin keeps its place on the bar, grey, and starts again when you log in the next time. To keep one off, use its switch.
+
 ## Every day
 
 | You want to | Command |
@@ -96,6 +129,8 @@ BxOS never changes from one profile to the other by itself. When the model does 
 | Get one version, newer or older | `bxos plugins update NAME@1.2.0`, then the same with `--yes` |
 | Stay on a version, then get new ones again | `bxos plugins keep NAME --yes`, `bxos plugins keep NAME --off --yes` |
 | Go back to the version before the last update | `bxos plugins back NAME`, then the same with `--yes` |
+| Stop one until the next login, or start it again | `bxos plugins stop NAME --yes`, `bxos plugins restart NAME --yes` |
+| Start all of them again | `bxos plugins restart --yes` |
 | Turn one off | `bxos plugins disable NAME --yes` |
 | Turn all off, then the same ones on again | `bxos plugins pause --yes`, `bxos plugins resume --yes` |
 | See which ones have a problem | `bxos doctor` |

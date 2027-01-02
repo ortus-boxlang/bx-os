@@ -133,7 +133,9 @@ An element of your own is a class in `models/` that returns elements.
 List each website in `plugin.json`, then ask for `bxos:http`:
 
 ```json
-"permissions": [ "network:api.open-meteo.com" ]
+"permissions": {
+	"network:api.open-meteo.com": "Gets the forecast. Sends the name of your city."
+}
 ```
 
 ```java
@@ -250,13 +252,20 @@ A row opens a `panel`, runs a command of the plugin (`run`), a program (`command
 
 ## Permissions
 
-Your plugin runs in a sandbox of its own. It sees its own code, its own folder and nothing else. List what it needs from outside:
+Your plugin runs in a sandbox of its own. It sees its own code, its own folder and nothing else. List what it needs from outside, each with the reason:
 
 ```json
-"permissions": [ "network:api.open-meteo.com", "run:playerctl", "read:~/Downloads", "write:~/Pictures" ]
+"permissions": {
+	"network:api.open-meteo.com": "Gets the forecast. Sends the name of your city.",
+	"run:playerctl": "Pauses the music",
+	"read:~/Downloads": "Finds new tickets",
+	"write:~/Pictures": "Saves the weather map"
+}
 ```
 
+- People read the reason next to the switch, before they turn your plugin on. Say what it does for them and what it sends. Without a reason the switch starts off.
 - The user decides about each one, and can take it back at any time. What is not allowed does not work: a website or program throws `bxos.blocked`, a folder is not there. Write your plugin so that the rest still works.
+- The first time BxOS blocks a website or program that the user turned off, it asks the user by itself. Do not ask in your plugin.
 - A permission that is new in an update is blocked until the user allows it.
 - `network:*.example.com` stands for every website under `example.com`.
 - Programs start only through `bxos:shell`, websites only through `bxos:http`. Java and `http()` do not work in a plugin.

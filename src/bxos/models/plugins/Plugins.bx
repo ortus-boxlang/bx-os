@@ -3,7 +3,7 @@
 // add ADDRESS[@VERSION] [--yes]             gets owner/repository or a git address, its newest release or that version; never runs its code
 // review NAME                               fixed checks and Boxy's opinion of exactly these files
 // checks [--ai=on|off] [--profile=NAME] [--updates=on|off] [--yes]     whether Boxy reads the code of plugins, with which model, and the daily look for new versions
-// enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
+// enable NAME [--without=PERMISSIONS] [--force] [--yes] shows the review, then starts it; dangerous needs --force --yes
 // disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
 // update [NAME] --check [--notify]          only looks for new versions and remembers them, for the screens; the daily task adds --notify
 // update NAME@VERSION                       the same for one version, newer or older
@@ -11,7 +11,7 @@
 // keep NAME [--off] [--yes]                 stay on this version: newer ones are not offered
 // pause | resume [--yes]                    all plugins off at once, and the same ones on again
 // restart [NAME] | stop NAME [--yes]        start one or all again; stop one until the next restart
-// allow NAME PERMISSION | deny NAME PERMISSION [--yes]      what a plugin may do, as plugin.json writes it: network:api.example.com
+// allow NAME PERMISSION | deny NAME PERMISSION [--yes]      (more than one with commas between them) what a plugin may do, as plugin.json writes it: network:api.example.com
 // back NAME [--force] [--yes]               the version before the last update
 // log NAME [--lines=N]                      what a plugin wrote since the service started
 // settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting; --reset without a key resets all but secrets
@@ -198,7 +198,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param answer What the service said.
 	 *
 	 * @return { name, title, version, description, icon, state (running, off, paused, stopped, failed or waiting), error, folder, address, commit, developed, kept,
-	 *   adds (in words), permissions, blocked (the permissions the user did not give), memory (bytes), tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
+	 *   adds (in words), permissions, reasons (what the author says each is for), blocked (the permissions the user did not give), undecided (the ones of those that came with an update: { permission, file, line }, where the code uses it), wasOn (true when the user chose permissions before), used (when each was last used, in seconds since 1970), memory (bytes), jobs: { count, names } (what it works on now), tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
 	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit, change } or empty, previous: { version } or empty }.
 	 */
 	private function describe(
@@ -208,6 +208,8 @@ class extends="bxos.core.BaseModel" {
 	) {
 		var folder = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner );
 		var about = folder.manifest();
+		var asked = folder.permissions();
+		var blocked = blockedOf( asked.names, arguments.entry );
 		var status = statusOf( arguments.answer, arguments.name );
 		var stopped = variables.registry.stoppedReason( arguments.name );
 		var state = "off";
@@ -247,9 +249,15 @@ class extends="bxos.core.BaseModel" {
 				folder.extras(),
 				status.tasks ?: []
 			),
-			"permissions": permissionsOf( about ),
-			"blocked": blockedOf( about, arguments.entry ),
+			"permissions": asked.names,
+			"reasons": asked.reasons,
+			"blocked": blocked,
+			"undecided": ( arguments.entry.undecided ?: [] ).filter( ( one ) => arrayFind( blocked, one ) >
+				0 ).map( ( one ) => placeOf( one, kept.checks ?: [] ) ),
+			"wasOn": structKeyExists( arguments.entry, "allowed" ),
+			"used": variables.registry.uses( arguments.name ),
 			"memory": val( status.memory ?: 0 ),
+			"jobs": jobsOf( status ),
 			"tasks": status.tasks ?: [],
 			"commands": status.commands ?: [],
 			"hasSettings": ( status.settings ?: [] ).len() > 0,
@@ -282,37 +290,67 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The permissions a plugin asks for, each on one line without control characters.
+	 * Finds where the code uses a permission.
 	 *
-	 * @param about Its plugin.json.
+	 * @param permission The permission.
+	 * @param checks The checks of the review.
 	 *
-	 * @return An array of texts.
+	 * @return { permission, file, line }. file is empty when the review did not find the place.
 	 */
-	private function permissionsOf( about ) {
-		var reviews = variables.reviews;
-		return ( isArray( arguments.about.permissions ?: "" ) ? arguments.about.permissions : [] ).map(
-			function( one ) {
-				return reviews.plain(
-					isSimpleValue( one ) ? one : jsonSerialize( one ),
-					200
-				);
-			}
+	private function placeOf( permission, checks ) {
+		var detail = mid(
+			arguments.permission,
+			find( ":", arguments.permission ) + 1,
+			len( arguments.permission )
 		);
+		var texts = {
+			network: "Uses the network: " & detail,
+			run: "Starts the program " & detail
+		};
+		var wanted = texts[ listFirst( arguments.permission, ":" ) ] ?: "";
+		for ( var one in arguments.checks )
+			if ( len( wanted ) && one.text == wanted )
+				return {
+					"permission": arguments.permission,
+					"file": one.file,
+					"line": one.line
+				};
+		return {
+			"permission": arguments.permission,
+			"file": "",
+			"line": 0
+		};
+	}
+
+	/**
+	 * What a plugin works on now.
+	 *
+	 * @param status What the service says about it, or an empty struct.
+	 *
+	 * @return { count, names }.
+	 */
+	private function jobsOf( status ) {
+		var reviews = variables.reviews;
+		var jobs = arguments.status.jobs ?: {};
+		return {
+			"count": val( jobs.count ?: 0 ),
+			"names": ( jobs.names ?: [] ).map( ( one ) => reviews.plain( one, 200 ) )
+		};
 	}
 
 	/**
 	 * The permissions a plugin asks for and the user did not give.
 	 *
-	 * @param about Its plugin.json.
+	 * @param asked The permissions in its plugin.json.
 	 * @param entry Its entry in the registry.
 	 *
 	 * @return An array of texts. Empty before it is turned on for the first time, and for a linked folder where nothing was taken back.
 	 */
-	private function blockedOf( about, entry ) {
+	private function blockedOf( asked, entry ) {
 		if ( !structKeyExists( arguments.entry, "allowed" ) )
 			return [];
 		var given = arguments.entry.allowed;
-		return permissionsOf( arguments.about ).filter( ( one ) => !arrayFind( given, one ) );
+		return arguments.asked.filter( ( one ) => !arrayFind( given, one ) );
 	}
 
 	/**
@@ -996,6 +1034,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param force True to accept a dangerous result.
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
+	 * @param without The permissions to keep blocked, with commas between them, or none to allow all. Empty: what the user chose before, and the first time the ones without a reason.
 	 *
 	 * @return The recorded result.
 	 */
@@ -1003,7 +1042,8 @@ class extends="bxos.core.BaseModel" {
 		name,
 		force,
 		yes,
-		dry
+		dry,
+		without = ""
 	) {
 		var entry = variables.registry.require( arguments.name );
 		needService();
@@ -1053,8 +1093,11 @@ class extends="bxos.core.BaseModel" {
 			}
 			entry.fingerprint = report.fingerprint;
 			// the first time, the user says yes to what the review lists. Later, what they took back stays so
-			if ( !structKeyExists( entry, "allowed" ) )
-				entry.allowed = report.permissions;
+			if ( len( arguments.without ) || !structKeyExists( entry, "allowed" ) ) {
+				var blocked = keptOut( report, arguments.without );
+				entry.allowed = report.permissions.filter( ( one ) => !arrayFind( blocked, one ) );
+				structDelete( entry, "undecided" );
+			}
 		} else if ( !arguments.yes || arguments.dry )
 			return variables.out.plan(
 				"turn on " & arguments.name,
@@ -1065,6 +1108,64 @@ class extends="bxos.core.BaseModel" {
 				"Add --yes to turn it on."
 			);
 		return start( arguments.name, entry );
+	}
+
+	/**
+	 * The permissions that stay blocked when a plugin is turned on.
+	 *
+	 * @param report The review.
+	 * @param without What the user typed after --without: permissions, none, or nothing.
+	 *
+	 * @return An array of permissions. Throws BxOS.Usage for one the plugin does not ask for.
+	 */
+	private function keptOut( report, without ) {
+		var reasons = arguments.report.reasons ?: {};
+		if ( !len( arguments.without ) )
+			return arguments
+				.report
+				.permissions
+				.filter( ( one ) => !len( reasons[ one ] ?: "" ) );
+		if ( arguments.without == "none" )
+			return [];
+		return pick(
+			arguments.report.name,
+			arguments.report.permissions,
+			arguments.without
+		);
+	}
+
+	/**
+	 * Finds the permissions the user typed.
+	 *
+	 * @param name The plugin's name.
+	 * @param asked The permissions it asks for.
+	 * @param typed One permission, or more with commas between them.
+	 *
+	 * @return An array, written as in plugin.json. Throws BxOS.Usage for one the plugin does not ask for.
+	 */
+	private function pick(
+		name,
+		asked,
+		typed
+	) {
+		var out = [];
+		for ( var one in listToArray( arguments.typed, "," ) ) {
+			var place = arguments.asked.findNoCase( trim( one ) );
+			if ( place == 0 )
+				usageError(
+					arguments.name & " does not ask for " & variables.reviews.plain( one, 100 ) & "; " & (
+						arguments.asked.len()
+							? "it asks for " & variables.reviews.plain( arguments.asked.toList( ", " ), 600 )
+							: "it asks for nothing"
+					)
+				);
+			out.append( arguments.asked[ place ] );
+		}
+		if ( !out.len() )
+			usageError(
+				"name a permission, such as network:api.example.com"
+			);
+		return out;
 	}
 
 	/**
@@ -1384,6 +1485,30 @@ class extends="bxos.core.BaseModel" {
 	// ---- while it is on ----
 
 	/**
+	 * What plugins work on now.
+	 *
+	 * @param name One plugin's name, or an empty string for all.
+	 *
+	 * @return One line for each that works on something.
+	 */
+	private function workLines( name ) {
+		var out = [];
+		for ( var one in ask(
+				"status",
+				{},
+				5
+			).plugins ?:
+			[] ) {
+			var jobs = jobsOf( one );
+			if ( jobs.count > 0 && ( !len( arguments.name ) || one.name == arguments.name ) )
+				out.append(
+					"  " & one.name & " is still working: " & jobs.names.toList( ", " )
+				);
+		}
+		return out;
+	}
+
+	/**
 	 * Starts one plugin again, or all of them.
 	 *
 	 * @param name The plugin's name, or an empty string for all.
@@ -1407,7 +1532,7 @@ class extends="bxos.core.BaseModel" {
 				{ name: arguments.name },
 				false,
 				arguments.dry,
-				[ "  What they are doing now is stopped." ]
+				[ "  What they are doing now is stopped." ].append( workLines( arguments.name ), true )
 			);
 		if ( isOne )
 			variables.registry.clearStopped( arguments.name );
@@ -1501,10 +1626,10 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Gives a plugin a permission, or takes it back. It counts at once.
+	 * Gives a plugin permissions, or takes them back. It counts at once.
 	 *
 	 * @param name The plugin's name.
-	 * @param permission As plugin.json writes it, such as network:api.example.com.
+	 * @param permission As plugin.json writes it, such as network:api.example.com. More than one with commas between them.
 	 * @param isGiven True to allow it, false to take it back.
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
@@ -1519,22 +1644,13 @@ class extends="bxos.core.BaseModel" {
 		dry
 	) {
 		var entry = variables.registry.require( arguments.name );
-		var asked = permissionsOf(
-			new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).manifest()
+		var asked = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).permissions().names;
+		var chosen = pick(
+			arguments.name,
+			asked,
+			arguments.permission
 		);
-		var place = asked.findNoCase( trim( arguments.permission ) );
-		if ( place == 0 )
-			usageError(
-				arguments.name & " does not ask for " & variables.reviews.plain(
-					arguments.permission,
-					100
-				) & "; " & (
-					asked.len()
-						? "it asks for " & variables.reviews.plain( asked.toList( ", " ), 600 )
-						: "it asks for nothing"
-				)
-			);
-		var wanted = asked[ place ];
+		var wanted = chosen.toList( ", " );
 		if ( entry.developed ?: false )
 			preconditionError(
 				arguments.name & " is your own folder, so it may do all its plugin.json asks for. Change it there"
@@ -1549,15 +1665,18 @@ class extends="bxos.core.BaseModel" {
 				( arguments.isGiven ? "allow " : "block " ) & wanted & " for " & arguments.name,
 				{
 					name: arguments.name,
-					permission: wanted
+					permissions: chosen
 				},
 				false,
 				arguments.dry
 			);
-		given = given.filter( ( one ) => one != wanted );
+		given = given.filter( ( one ) => !arrayFind( chosen, one ) );
 		if ( arguments.isGiven )
-			given.append( wanted );
+			given.append( chosen, true );
 		entry.allowed = given;
+		// whatever the answer was, the user has seen it
+		if ( structKeyExists( entry, "undecided" ) )
+			entry.undecided = entry.undecided.filter( ( one ) => !arrayFind( chosen, one ) );
 		variables.registry.save( arguments.name, entry );
 		// without the service it counts from the next start
 		ask( "apply" );
@@ -2551,8 +2670,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of permissions.
 	 */
 	private function addedPermissions( report, folder ) {
-		var now = new bxos.models.plugins.PluginFolder( arguments.folder, variables.runner ).manifest();
-		var known = isArray( now.permissions ?: "" ) ? now.permissions : [];
+		var known = new bxos.models.plugins.PluginFolder( arguments.folder, variables.runner ).permissions().names;
 		return arguments
 			.report
 			.permissions
@@ -2599,6 +2717,11 @@ class extends="bxos.core.BaseModel" {
 		// what is new in this version waits for a yes
 		if ( structKeyExists( arguments.next, "allowed" ) ) {
 			var asked = arguments.report.permissions;
+			var added = addedPermissions( arguments.report, arguments.entry.folder );
+			var open = arguments.next.undecided ?: [];
+			arguments.next.undecided = asked.filter(
+				( one ) => arrayFind( added, one ) > 0 || arrayFind( open, one ) > 0
+			);
 			arguments.next.allowed = arguments
 				.next
 				.allowed
