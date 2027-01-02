@@ -22,15 +22,22 @@ count '"Usage: bxos'              src/bxos/Entry.bx 0
 count '"Usage: bxos'              src/bxos 104
 count 'fail() { echo "FAIL'        tests 3
 count 'function check( label, ok )' tests 2
-count 'jsonDeserialize( fileRead(' src/bxos 25
+# the formatter wraps long calls and lists over lines: these checks read the code with the breaks after [ ( and , joined, and
+# without // lines, so a wrapped copy counts like one written on one line
+joined() { # the .bx files under src outside resources, and outside the paths matching $1 when given
+	find "$root/src" -name '*.bx' ! -path '*/resources/*' ! -path "${1:-}" -exec cat {} + | sed '/^[[:space:]]*\/\//d' | sed -z 's/\([[(,]\)[[:space:]]*\n[[:space:]]*/\1 /g'
+}
+calls() { joined "${2:-}" | grep -oE -- "$1" | wc -l; } # pattern, paths left out
+n="$(calls 'jsonDeserialize\( fileRead\(')"
+(( n <= 17 )) || { echo "FAIL: 'jsonDeserialize( fileRead(' in src/bxos is $n, allowed 17 (use JsonStore)"; fails=$((fails+1)); }
 # external tools have one home each (src/bxos/util): pacman, the AUR helper, systemctl and curl are only ever spelled there
 for pat in '"pacman", "-' '"yay", "-' '"curl", "-' '"systemctl", "[-a-z]'; do
-	n="$(grep -rnE "\[ *\"(sudo\", )?$pat" "$root/src" --include='*.bx' | grep -v '/util/' | grep -vE '^\S+:[0-9]+:\s*//' | wc -l)"
+	n="$(calls "\[ *\"(sudo\", )?$pat" '*/util/*')"
 	(( n == 0 )) || { echo "FAIL: $n argv lists start a command ($pat) outside src/bxos/util (use Pacman, Aur, Systemd or Http)"; fails=$((fails+1)); }
 done
 # one home each: the desktop (util/Desktop), first-party URLs (util/Urls), the version (generated util/Version)
 for pat in 'XDG_CURRENT_DESKTOP' 'HYPRLAND_INSTANCE_SIGNATURE'; do
-	n="$(grep -rn --exclude-dir=resources "getSystemSetting( \"$pat\"" "$root/src" --include='*.bx' | grep -v '/util/Desktop.bx' | wc -l)"
+	n="$(calls "getSystemSetting\( \"$pat\"" '*/util/Desktop.bx')"
 	(( n == 0 )) || { echo "FAIL: $n reads of $pat outside src/bxos/util/Desktop.bx"; fails=$((fails+1)); }
 done
 n="$(grep -rn '0\.11\.0\|"version" *=' "$root/src" --include='*.bx' | grep -v '/util/Version.bx' | wc -l)"
@@ -39,7 +46,7 @@ n="$(grep -rn '0\.11\.0\|"version" *=' "$root/src" --include='*.bx' | grep -v '/
 n="$(grep -rnE '\bchr\(' "$root/src" "$root/tests" "$root/tools" --include='*.bx' --include='*.bxs' --include='*.bxm' | wc -l)"
 (( n == 0 )) || { echo "FAIL: chr( ) is CFML, use char( )"; fails=$((fails+1)); }
 # root-owned files go through util/SystemFile, unit text through util/SystemdUnit, settings JSON through util/JsonStore
-n="$(grep -rn '"install", "-Dm' "$root/src" --include='*.bx' | grep -v '/util/' | wc -l)"
+n="$(calls '"install", "-Dm' '*/util/*')"
 (( n == 0 )) || { echo "FAIL: $n spelled sudo install argv lists outside src/bxos/util (use SystemFile.installArgv)"; fails=$((fails+1)); }
 n="$(grep -rn '"\[Unit\]"' "$root/src" --include='*.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n hand-built [Unit] texts (allowed 0, use SystemdUnit.render)"; fails=$((fails+1)); }
