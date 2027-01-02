@@ -144,9 +144,9 @@ The app reads `latest.json` when it creates a new machine. Existing machines nev
 
 ## Schedule
 
-- **Release:** when BxOS CI succeeds on `main`, the images are built from that run and published to the `stable` channel.
+- **Release:** when BxOS CI succeeds on `main`, the images are built from that run and published to the `stable` channel, in their build's folder (`VERSION/YYYYMMDD/`, [Stable builds and build ids](../developer/release-and-docs.md#stable-builds-and-build-ids)).
 - **Nightly:** at 04:17 UTC, a snapshot image when `development` moved since the snapshot image (`try/factory/plan.sh` compares the commits), published to `snapshot`.
-- **Monthly:** on the 1st, a snapshot image on that month's Arch snapshot, always, published to `snapshot`.
+- **Monthly:** on the first Tuesday at 07:23 UTC, the newest release rebuilt on the package mirror's stable week with a new build id, published to `stable`; skipped when a stable build went out in the last 7 days.
 - **On demand:** a manual run from the Actions tab, from the newest development run or a chosen CI run.
 
 ## Open points

@@ -194,6 +194,72 @@ testkit.check(
 	sha256( out & "/engine/installer-v0.9.2.tar.gz" ) == sha256( engineFile )
 );
 
+// ---- a stable image: its own build folder, VERSION/BUILD_ID/ (the zip keeps its name: installer_data.json names it) ----
+stablePackage = work & "/stable-package";
+directoryCreate(
+	stablePackage,
+	true,
+	true
+);
+fileWrite(
+	stablePackage & "/bxos-mac-1.1.0.zip",
+	"stable zip"
+);
+fileWrite(
+	stablePackage & "/installer_data.json",
+	serializeJSON(
+		{
+			"os_list": [
+				{
+					"name": "BxOS",
+					"package": "bxos-mac-1.1.0.zip"
+				}
+			]
+		}
+	)
+);
+fileWrite(
+	stablePackage & "/BUILD",
+	"version=1.1.0#newline#channel=stable#newline#commit=abc1234#newline#"
+);
+fileWrite(
+	stablePackage & "/IMAGE",
+	"esp/m1n1/boot.bin 00#newline#"
+);
+fileWrite(
+	stablePackage & "/PACKAGES",
+	"linux-asahi 7.3.9 asahi-alarm#newline#"
+);
+stableEnvironment = {
+	CHANNEL: "stable",
+	PACKAGE_DIR: stablePackage,
+	ENGINE_FILE: engineFile,
+	ENGINE_LOCK: lockFile
+};
+testkit.check(
+	"stage refuses a stable image without its build id (exit 2)",
+	runScript(
+			publishScript,
+			stableEnvironment,
+			[ "stage", work & "/stable-none" ]
+		).exitCode ==
+		2
+);
+stableEnvironment.BUILD_ID = "20270115";
+result = runScript(
+	publishScript,
+	stableEnvironment,
+	[ "stage", work & "/stable" ]
+);
+testkit.check(
+	"a stable image goes in VERSION/BUILD_ID/",
+	result.exitCode == 0 && outputValue( result.output, "image" ) == "1.1.0/20270115" &&
+			fileExists(
+				work & "/stable/1.1.0/20270115/bxos-mac-1.1.0.zip"
+			) &&
+		fileExists( work & "/stable/1.1.0/20270115/BUILD" )
+);
+
 // ---- the catalog, signed, then check ----
 catalogEnvironment = {
 	CHANNEL: "snapshot",
@@ -481,6 +547,7 @@ result = runScript(
 	{
 		REVISION: revision,
 		LATEST: latestFile,
+		BUILD_ID: "20270115",
 		BUILD: "7",
 		BUILT: "2027-01-15T09:00:00Z",
 		BXOS: "1.1.0-snapshot+500",
@@ -494,6 +561,14 @@ result = runScript(
 );
 testkit.check( "record succeeds", result.exitCode == 0 );
 latest = deserializeJSON( fileRead( out & "/latest.json" ) );
+testkit.check(
+	"latest.json records the build id, which the monthly plan reads",
+	latest
+			.snapshot
+			.aarch64
+			.buildId ==
+		"20270115"
+);
 testkit.check(
 	"latest.json names this image on the snapshot channel, with the commit the nightly plan compares",
 	latest

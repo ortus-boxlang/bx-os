@@ -5,9 +5,10 @@
  *
  *   matchbox try/factory/mac-publish.bxs stage OUT
  *       Copies the image and the engine into the upload folder: OUT/VERSION/ (bxos-mac-VERSION.zip, installer_data.json, IMAGE, PACKAGES,
- *       BUILD) and OUT/engine/installer-vX.Y.Z.tar.gz, after the engine matched the pin. Prints image=, engine_version= and engine_file=
- *       lines for $GITHUB_OUTPUT. Needs:
+ *       BUILD; OUT/VERSION/BUILD_ID/ for a stable image) and OUT/engine/installer-vX.Y.Z.tar.gz, after the engine matched the pin. Prints
+ *       image= (the image folder under OUT), engine_version= and engine_file= lines for $GITHUB_OUTPUT. Needs:
  *         CHANNEL        stable or snapshot (it must be the channel in the image's BUILD)
+ *         BUILD_ID       stable only: the build id, the build date as YYYYMMDD (try/factory/plan.sh)
  *         PACKAGE_DIR    mac-package.bxs pack's output
  *         ENGINE_FILE    the engine as downloaded
  *       Optional: ENGINE_LOCK (default try/factory/mac-engine.json), the engine's pinned version, URL, size and SHA-256.
@@ -19,8 +20,8 @@
  *       src/resources/keys/release.pub).
  *   matchbox try/factory/mac-publish.bxs record OUT CHANNEL
  *       Writes OUT/latest.json: the published latest.json (LATEST, optional) with CHANNEL.aarch64 set to this image, so the nightly run
- *       (try/factory/plan.sh) skips when the image already comes from the same commit. Needs REVISION (the 40-digit commit); optional
- *       BUILD, BUILT, BXOS and CI_RUN, written as they are.
+ *       (try/factory/plan.sh) skips when the image already comes from the same commit, and the monthly rebuild skips after a recent stable
+ *       build (buildId). Needs REVISION (the 40-digit commit); optional BUILD_ID, BUILD, BUILT, BXOS and CI_RUN, written as they are.
  *
  * Exit codes: 0 done, 1 a check failed, 2 bad input.
  */
@@ -186,6 +187,13 @@ function runStage( out ) {
 		printError( "stage: CHANNEL must be stable or snapshot" );
 		return 2;
 	}
+	var buildId = getSystemSetting( "BUILD_ID", "" );
+	if ( channel == "stable" && !reFind( "^[0-9]{8}$", buildId ) ) {
+		printError(
+			"stage: a stable image needs BUILD_ID as YYYYMMDD"
+		);
+		return 2;
+	}
 	if ( len( lock.problem ) ) {
 		printError( "stage: " & lock.problem );
 		return 2;
@@ -238,7 +246,8 @@ function runStage( out ) {
 		);
 		return 1;
 	}
-	var imageFolder = arguments.out & "/" & version;
+	var imagePath = channel == "stable" ? version & "/" & buildId : version;
+	var imageFolder = arguments.out & "/" & imagePath;
 	var engineFolder = arguments.out & "/engine";
 	for ( var folder in [ imageFolder, engineFolder ] )
 		if ( !directoryExists( folder ) )
@@ -254,7 +263,7 @@ function runStage( out ) {
 		);
 	var engineTarget = engineFolder & "/installer-v" & lock.version & ".tar.gz";
 	fileCopy( engineFile, engineTarget );
-	println( "image=" & version );
+	println( "image=" & imagePath );
 	println( "engine_version=" & lock.version );
 	println( "engine_file=" & engineTarget );
 	return 0;
@@ -388,11 +397,18 @@ function folderProblems(
 		problems.append(
 			"the catalog's installer_data " & catalog.image.installer_data & " is not in the folder"
 		);
-	var imageFolder = arguments.out & "/" & catalog.image.version;
+	// the image folder is where installer_data.json is served: VERSION/, or VERSION/BUILD_ID/ for a stable build
+	var imageFolder = len( installerData )
+		? getDirectoryFromPath( installerData )
+		: arguments.out & "/" & catalog.image.version;
 	for ( var name in IMAGE_FILES )
 		if ( !fileExists( imageFolder & "/" & name ) )
 			problems.append(
-				"the image folder " & catalog.image.version & "/ has no " & name
+				"the image folder " & replace(
+					imageFolder,
+					arguments.out & "/",
+					""
+				) & " has no " & name
 			);
 	// only what the catalog names goes up: a stray folder would be published too
 	var allowed = [
@@ -501,6 +517,7 @@ function runRecord( out, channel ) {
 	}
 	var entry = [
 		"version": catalog.image.version,
+		"buildId": getSystemSetting( "BUILD_ID", "" ),
 		"sequence": catalog.sequence,
 		"published": catalog.published,
 		"package": catalog.image.package,

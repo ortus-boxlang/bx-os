@@ -2,10 +2,12 @@ name: Try BxOS images
 # Builds the Try BxOS disk images (try/factory/build-image.sh, website/docs/try/factory.md) for x86_64 and aarch64 and publishes them to S3.
 # It takes the bxos programs and the BxOS packages from a BxOS CI run, so it never rebuilds them. The image version is the BxOS version
 # it ships (website/docs/developer/release-and-docs.md): X.Y.Z-snapshot (snapshot channel, overwritten by the next snapshot image) or X.Y.Z (stable, from a release on main).
+# A stable image has a build id (the build date, YYYYMMDD) and its own folder, VERSION/BUILD_ID/, so the monthly rebuild never replaces a
+# published build.
 on:
   schedule:
     - cron: '17 4 * * *'   # nightly: a snapshot image, only when development moved since the snapshot image (try/factory/plan.sh)
-    - cron: '23 7 1 * *'   # the 1st of each month: a snapshot image on that month's Arch snapshot, always
+    - cron: '23 7 * * 2'   # monthly (MONTHLY_CRON in try/factory/plan.sh): the newest release rebuilt on the mirror's stable week, a new build id; only the first Tuesday, skipped within 7 days of a stable build
   # a release: BxOS CI finished on main, so the stable image is built from that run
   workflow_run:
     workflows: [BxOS CI]
@@ -44,6 +46,7 @@ jobs:
       revision: ${{ steps.p.outputs.revision }}
       bxos: ${{ steps.p.outputs.bxos }}
       skip: ${{ steps.p.outputs.skip }}
+      build_id: ${{ steps.p.outputs.build_id }}
       build: ${{ github.run_number }}
       built: ${{ steps.d.outputs.built }}
       publish: ${{ steps.d.outputs.publish }}
@@ -91,6 +94,8 @@ jobs:
       IMAGE_BUILT: ${{ needs.plan.outputs.built }}
       IMAGE_COMMIT: ${{ needs.plan.outputs.revision }}
       BXOS_BUILD: ${{ needs.plan.outputs.bxos }}
+      # the stable build id, YYYYMMDD (empty on the snapshot channel)
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
     steps:
       # the factory from the same commit as the bxos and the packages it installs
       - uses: actions/checkout@v7
@@ -132,21 +137,23 @@ jobs:
       - name: Compress, and write the manifest
         run: |
           set -euo pipefail
-          name="bxos-try-$IMAGE-${{ matrix.arch }}"
+          # a stable image goes in its build's folder and carries the build id in its name
+          folder="$IMAGE"; name="bxos-try-$IMAGE-${{ matrix.arch }}"
+          if [[ -n "$BUILD_ID" ]]; then folder="$IMAGE/$BUILD_ID"; name="bxos-try-$IMAGE-$BUILD_ID-${{ matrix.arch }}"; fi
           sudo chown -R "$(id -u)" out
           zstd -T0 -12 --long=27 -q -o "out/$name.img.zst" "out/bxos-try-${{ matrix.arch }}.img"
           rm -f "out/bxos-try-${{ matrix.arch }}.img"
           sha="$(sha256sum "out/$name.img.zst" | cut -d' ' -f1)"
           # build, built, revision and bxos match /usr/lib/bxos/full-os.json inside the image
-          jq -n --arg version "$IMAGE" --arg arch "${{ matrix.arch }}" --arg snapshot "$SNAP" --arg file "$name.img.zst" \
+          jq -n --arg version "$IMAGE" --arg buildId "$BUILD_ID" --arg arch "${{ matrix.arch }}" --arg snapshot "$SNAP" --arg file "$name.img.zst" \
             --arg sha256 "$sha" --argjson size "$(stat -c %s "out/$name.img.zst")" --arg revision "$IMAGE_COMMIT" \
             --arg build "$IMAGE_BUILD" --arg built "$IMAGE_BUILT" --arg bxos "$BXOS_BUILD" --arg ciRun "${{ needs.plan.outputs.run }}" \
-            '{version: $version, edition: "try", arch: $arch, snapshot: $snapshot, file: $file, sha256: $sha256, size: $size, build: $build, built: $built, revision: $revision, commit: $revision[0:7], bxos: $bxos, ciRun: $ciRun}' \
+            '{version: $version, buildId: $buildId, edition: "try", arch: $arch, snapshot: $snapshot, file: $file, sha256: $sha256, size: $size, build: $build, built: $built, revision: $revision, commit: $revision[0:7], bxos: $bxos, ciRun: $ciRun}' \
             > "out/$name.json"
-          mkdir -p "publish/$IMAGE"
-          mv "out/$name.img.zst" "out/$name.json" "publish/$IMAGE/"
-          cat "publish/$IMAGE/$name.json"
-          ls -lh "publish/$IMAGE"
+          mkdir -p "publish/$folder"
+          mv "out/$name.img.zst" "out/$name.json" "publish/$folder/"
+          cat "publish/$folder/$name.json"
+          ls -lh "publish/$folder"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -195,6 +202,7 @@ jobs:
     env:
       IMAGE: ${{ needs.plan.outputs.image }}
       CHANNEL: ${{ needs.plan.outputs.channel }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
       BASE: https://downloads.ortussolutions.com/ortussolutions/bxos/try/images
     steps:
       - name: Write latest.json from the two manifests
@@ -202,10 +210,12 @@ jobs:
           set -euo pipefail
           mkdir -p publish
           old="$(curl -fsSL "$BASE/latest.json" || echo '{}')"
-          x86="$(curl -fsSL "$BASE/$IMAGE/bxos-try-$IMAGE-x86_64.json")"
-          arm="$(curl -fsSL "$BASE/$IMAGE/bxos-try-$IMAGE-aarch64.json")"
+          folder="$IMAGE"; stem="bxos-try-$IMAGE"
+          if [[ -n "$BUILD_ID" ]]; then folder="$IMAGE/$BUILD_ID"; stem="bxos-try-$IMAGE-$BUILD_ID"; fi
+          x86="$(curl -fsSL "$BASE/$folder/$stem-x86_64.json")"
+          arm="$(curl -fsSL "$BASE/$folder/$stem-aarch64.json")"
           # a snapshot image moves the snapshot channel; a release image moves stable (website/docs/try/factory.md, Schedule)
-          jq -n --argjson old "$old" --argjson x86 "$x86" --argjson arm "$arm" --arg base "$BASE/$IMAGE" --arg c "$CHANNEL" \
+          jq -n --argjson old "$old" --argjson x86 "$x86" --argjson arm "$arm" --arg base "$BASE/$folder" --arg c "$CHANNEL" \
             '($old | del(.beta)) + {($c): {x86_64: ($x86 + {url: ($base + "/" + $x86.file)}), aarch64: ($arm + {url: ($base + "/" + $arm.file)})}}' \
             > publish/latest.json
           cat publish/latest.json

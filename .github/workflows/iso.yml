@@ -3,11 +3,13 @@ name: BxOS live ISO
 # (try/iso/test/scenario.sh), and publishes the ISOs that pass to S3 (try/iso/publish.sh, website/docs/try/live-iso-plan.md, I7-5).
 # Like the Try images (try-images.yml) it takes the bxos programs and the BxOS packages from a BxOS CI run, so it never rebuilds them,
 # and the ISO version is the BxOS version it ships: X.Y.Z-snapshot (snapshot channel) or X.Y.Z (stable, from a release on main).
+# A stable ISO has a build id (the build date, YYYYMMDD) and its own folder, VERSION/BUILD_ID/; the monthly rebuild makes a new one.
 # Publish rule: an ISO goes out only when all its installs passed; the aarch64 ISO goes out marked "untested" until an aarch64 install
 # has passed once (its installs are emulated: GitHub's arm runners have no KVM). A run that holds an ISO back ends red.
 on:
   schedule:
     - cron: '17 5 * * *'   # nightly, an hour after the Try images (both use the arm runners); skipped when development has not moved
+    - cron: '47 8 * * 2'   # monthly (MONTHLY_CRON below): the newest release rebuilt on the mirror's stable week; first Tuesday only, skipped within 7 days of a stable build
   # a release: BxOS CI finished on main, so the stable ISO is built from that run
   workflow_run:
     workflows: [BxOS CI]
@@ -45,6 +47,7 @@ jobs:
       revision: ${{ steps.p.outputs.revision }}
       bxos: ${{ steps.p.outputs.bxos }}
       skip: ${{ steps.p.outputs.skip }}
+      build_id: ${{ steps.p.outputs.build_id }}
       build: ${{ github.run_number }}
       built: ${{ steps.d.outputs.built }}
       publish: ${{ steps.d.outputs.publish }}
@@ -62,8 +65,9 @@ jobs:
           WR_ID: ${{ github.event.workflow_run.id }}
           WR_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           IN_RUN: ${{ inputs.ci_run }}
-          # the same plan as the Try images, with this workflow's nightly
+          # the same plan as the Try images, with this workflow's nightly and monthly schedules
           NIGHTLY_CRON: '17 5 * * *'
+          MONTHLY_CRON: '47 8 * * 2'
         run: |
           set -euo pipefail
           bash try/factory/plan.sh | tee -a "$GITHUB_OUTPUT"
@@ -236,6 +240,7 @@ jobs:
           IMAGE: ${{ needs.plan.outputs.image }}
           CHANNEL: ${{ needs.plan.outputs.channel }}
           SNAP: ${{ needs.plan.outputs.snap }}
+          BUILD_ID: ${{ needs.plan.outputs.build_id }}
           BUILD: ${{ needs.plan.outputs.build }}
           BUILT: ${{ needs.plan.outputs.built }}
           REVISION: ${{ needs.plan.outputs.revision }}

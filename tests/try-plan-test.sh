@@ -19,7 +19,19 @@ export snap same
 iso() { NIGHTLY_CRON='17 5 * * *' PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"; decide schedule "$2" "$snap" "$same"' _ "$root" "$1"; }
 [[ "$(iso '17 5 * * *')" == *"skip=true"* ]] || fail 'the ISO nightly skips when snapshot already has that commit'
 [[ "$(iso '17 4 * * *')" == *"skip=false"* ]] || fail "the Try images' schedule is not the ISO's nightly"
-[[ "$(decide schedule '23 7 1 * *' "$snap" "$same")" == *"skip=false"* ]] || fail 'the monthly run always builds (a new Arch snapshot)'
+# the build id: the build date on the stable channel, none on the snapshot channel
+[[ "$(TODAY=20270105 decide workflow_run '' "$rel" '{}')" == *"build_id=20270105"* ]] || fail 'a release build has the date as its build id'
+[[ "$(TODAY=20270105 decide workflow_dispatch '' "$snap" '{}')" == *$'build_id=\n'* ]] || fail 'a snapshot build has no build id'
+# the monthly stable rebuild (MONTHLY_CRON): a release run only, the first 7 days of the month, not within 7 days of a stable build
+m() { TODAY=$1 decide schedule "$MONTHLY_CRON" "$2" "$3"; }
+out="$(m 20270202 "$rel" '{}')"
+[[ "$out" == *"channel=stable"* && "$out" == *"build_id=20270202"* && "$out" == *"monthly=true"* && "$out" == *"skip=false"* ]] || fail "the monthly rebuild builds the release again with a new build id: $out"
+m 20270202 "$snap" '{}' >/dev/null 2>&1 && fail 'the monthly rebuild refuses a snapshot run'
+[[ "$(m 20270209 "$rel" '{}')" == *"skip=true"* ]] || fail 'the monthly rebuild builds only in the first 7 days of the month'
+[[ "$(m 20270202 "$rel" '{"stable":{"x86_64":{"buildId":"20270128"}}}')" == *"skip=true"* ]] || fail 'the monthly rebuild skips 5 days after a stable build'
+[[ "$(m 20270202 "$rel" '{"stable":{"x86_64":{"buildId":"20270126"},"aarch64":{"buildId":"20270101"}}}')" == *"skip=false"* ]] || fail 'the monthly rebuild builds 7 days after a stable build'
+[[ "$(m 20270202 "$rel" '{"stable":{"aarch64":{"buildId":"20270130"}}}')" == *"skip=true"* ]] || fail 'any CPU with a recent stable build skips the monthly rebuild'
+[[ "$(decide schedule "$NIGHTLY_CRON" "$snap" '{}')" == *"monthly=false"* ]] || fail 'the nightly is not the monthly rebuild'
 # the Mac image is aarch64 only (mac.yml): PLAN_CPUS names the CPUs the nightly compares
 mac() { PLAN_CPUS=aarch64 PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"; decide schedule "$NIGHTLY_CRON" "$snap" "$2"' _ "$root" "$1"; }
 [[ "$(mac "{\"snapshot\":{\"aarch64\":{\"revision\":\"$a\"}}}")" == *"skip=true"* ]] || fail 'the Mac nightly skips when its aarch64 image has that commit'
