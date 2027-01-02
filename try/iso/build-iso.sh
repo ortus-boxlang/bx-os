@@ -14,6 +14,9 @@
 #   - try/iso/profile/airootfs: bxos-installer-auto.service (COMMAND-CONTRACT 13.89) and the live user, both turned on
 #   - the live user's desktop in /usr/share/bxos/live-home (`bxos live home`, run here with BXOS_BINARY: the BxOS look, the live bar,
 #     the Welcome card), copied into /home/live at every boot
+#   - the package mirror's week for this CPU in /opt/bxos/offline (`mirror.bxs offline`: indexes, every file of the week's list, the
+#     pinned JDKs and Rust), with MIRROR_BASE=file:///opt/bxos/offline in installer.env, so an install needs no network; OFFLINE_MIRROR=0
+#     leaves it out (a smaller ISO that downloads while it installs)
 #   - /usr/local/bin/bxos (BXOS_BINARY), the factory in /usr/share/bxos/factory with installer.env (its settings for
 #     `bxos installer apply`), the bx-os files the factory installs from in /usr/share/bxos/src, and with PKG_DIR the packages
 #     themselves in /usr/share/bxos/packages/ARCH
@@ -47,6 +50,9 @@ PROFILE=${PROFILE:-/var/tmp/bxos-iso-profile}; RELENG=${RELENG:-/usr/share/archi
 ANY_REPO=${ANY_REPO:-/var/tmp/anyrepo}; BUILD_CONF=${BUILD_CONF:-/var/tmp/pacman-iso.conf}
 # the paths on the live system (InstallerApply reads them)
 LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages; LIVE_HOME=/usr/share/bxos/live-home
+LIVE_MIRROR=/opt/bxos/offline
+# the local copy of the package mirror needs MatchBox (mirror.bxs) and a mirror to copy
+OFFLINE_MIRROR=${OFFLINE_MIRROR:-1}; [[ -n "$MATCHBOX_BINARY" && "${MIRROR_BASE:-}" != none ]] || OFFLINE_MIRROR=0
 CA_FILE=${CA:-/ca.crt}
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(host profile build)
 
@@ -248,6 +254,7 @@ make_profile() {
 	install -D -m 644 "$SRC/try/mirror/servers.sh" "$P/airootfs$LIVE_SRC/try/mirror/servers.sh"
 	[[ -d "$SRC/src/resources/keys" ]] && cp -r "$SRC/src/resources/keys" "$P/airootfs$LIVE_SRC/src/resources/"
 	if [[ -n "$PKG_DIR" ]]; then install -d "$P/airootfs$LIVE_PKGS/$ARCH" && cp -a "$PKG_DIR"/. "$P/airootfs$LIVE_PKGS/$ARCH/"; fi
+	offline_mirror || return 1
 
 	# mkarchiso copies airootfs without its modes: the programs are listed
 	local perm='  ["/usr/local/bin/bxos"]="0:0:755"\n  ["/usr/local/bin/bxos-live-user"]="0:0:755"\n  ["/etc/sudoers.d/bxos-live"]="0:0:440"\n'
@@ -257,9 +264,23 @@ make_profile() {
 	sed -i "s/^iso_name=.*/iso_name=\"bxos\"/; s/^iso_label=.*/iso_label=\"BXOS_$(date -u +%Y%m)\"/; s/^iso_version=.*/iso_version=\"$IMAGE\"/" "$P/profiledef.sh"
 }
 
+# offline_mirror: this CPU's week of the package mirror in the ISO (OFFLINE_MIRROR=1), so installs read it with no network
+offline_mirror() {
+	[[ "$OFFLINE_MIRROR" == 1 ]] || { report "offline mirror: left out"; return 0; }
+	local base=${MIRROR_BASE:-https://downloads.ortussolutions.com/ortussolutions/bxos/mirror} runner
+	# like BXOS_BINARY, MATCHBOX_BINARY may come without its execute bit: run a mode-755 copy
+	runner=$(mktemp -d)/matchbox; install -m 755 "$MATCHBOX_BINARY" "$runner"
+	"$runner" "$SRC/scripts/mirror.bxs" offline --arch="$ARCH" --date="$SNAP" --base="$base" \
+		--list="$SRC/try/mirror/files.json" --out="$P/airootfs$LIVE_MIRROR" || { echo "iso: the offline mirror copy failed" >&2; return 1; }
+	rm -rf "$(dirname "$runner")"
+	report "offline mirror: $(du -sm "$P/airootfs$LIVE_MIRROR" | cut -f1) MiB in $LIVE_MIRROR (week $SNAP)"
+}
+
 # live_only: the files of the profile's airootfs, one path per line from the top (etc/motd), the account files left out
 live_only() {
 	(cd "$P/airootfs" && find . \( -type f -o -type l \) ! -path ./etc/passwd ! -path ./etc/shadow ! -path ./etc/group ! -path ./etc/gshadow | sed 's#^\./##' | LC_ALL=C sort)
+	# the ISO's copy of the package mirror (offline_mirror, made after this list) is for the install, never part of it
+	echo "${LIVE_MIRROR#/}"
 }
 
 # installer_env: the factory settings the live system's `bxos installer apply` passes on (KEY=VALUE; InstallerApply.parseEnv)
@@ -274,6 +295,8 @@ installer_env() {
 	[[ -n "$BXOS_BUILD" ]] && echo "BXOS_BUILD=$BXOS_BUILD"
 	# the MatchBox on the ISO: install.sh uses it (BXOS_MATCHBOX_FILE) and does not ask GitHub, which CI runners and offline installs cannot count on
 	[[ -n "$MATCHBOX_BINARY" ]] && echo "MATCHBOX_FILE=$LIVE_FACTORY/matchbox"
+	# the ISO's own copy of the package mirror: the factory reads it first (try/mirror/servers.sh), upstream only for what it lacks
+	[[ "$OFFLINE_MIRROR" == 1 ]] && echo "MIRROR_BASE=file://$LIVE_MIRROR"
 	return 0
 }
 

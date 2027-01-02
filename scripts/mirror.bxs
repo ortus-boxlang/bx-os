@@ -3,7 +3,7 @@
  * package the BxOS builds use, so the ISO, the Try images and the factory never download from outside sites
  * (website/docs/try/mirror.md).
  *
- * Apart from `container`, it reads and writes only local folders: the workflow (.github/workflows/mirror.yml) downloads what is on S3 first
+ * Apart from `container` and `offline`, it reads and writes only local folders: the workflow (.github/workflows/mirror.yml) downloads what is on S3 first
  * and uploads OUT afterwards. OUT holds the files at their S3 paths under bxos/mirror/:
  *
  *   MIRROR/pool/FILE                 every package file and its .sig, stored once (MIRROR is arch or archlinuxarm)
@@ -31,6 +31,11 @@
  *   matchbox scripts/mirror.bxs servers --arch=ARCH --date=YYYY/MM/DD [--base=URL]
  *       Prints the pacman Server lines that read from the mirror: the pool, then the week's indexes, then
  *       the upstream as a safety net (the Arch Linux Archive for x86_64, mirror.archlinuxarm.org for aarch64).
+ *   matchbox scripts/mirror.bxs offline --arch=ARCH --date=YYYY/MM/DD [--base=URL] [--list=FILE] [--out=DIR]
+ *       Copies one week of the mirror for this CPU into OUT (the live ISO's /opt/bxos/offline), in the same layout as on
+ *       S3, so MIRROR_BASE=file://OUT serves a whole install with no network: the week's indexes, every file its list
+ *       names (checked against pool/manifest.json), and this CPU's pinned files (--list, default try/mirror/files.json).
+ *       Reads the network. Exits 3 when a file cannot be downloaded or does not match.
  *   matchbox scripts/mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]
  *       Stages the week's build containers: the x86_64 image (`docker save archlinux:latest | gzip`) and the Arch Linux
  *       ARM root file system tarball, as containers/YYYY-MM-DD/FILE, with containers/latest.json naming them and their
@@ -81,6 +86,7 @@ USAGE = [
 	"  mirror.bxs prune    --arch=ARCH --lists-dir=DIR --manifest=FILE --stable=YYYY/MM/DD [--keep=2] [--out=DIR]",
 	"  mirror.bxs servers  --arch=ARCH --date=YYYY/MM/DD [--base=URL]",
 	"  mirror.bxs files    --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]",
+	"  mirror.bxs offline  --arch=ARCH --date=YYYY/MM/DD [--base=URL] [--list=FILE] [--out=DIR]",
 	"  mirror.bxs containers --date=YYYY/MM/DD --x86=FILE --alarm=FILE [--alarm-md5=FILE] [--out=DIR]",
 	"  mirror.bxs container --arch=ARCH [--base=URL] [--name=IMAGE]",
 	"ARCH is x86_64 or aarch64."
@@ -997,6 +1003,167 @@ function runFiles( options ) {
 }
 
 /**
+ * Downloads one file of the mirror to a path unless it is already there with the right SHA-256.
+ *
+ * @param base The mirror's URL.
+ * @param path The file's path under the mirror (for example arch/pool/FILE).
+ * @param out The folder that stands for the mirror.
+ * @param expected The SHA-256 it must have; "" when the mirror does not list one (indexes), then it is always fetched.
+ *
+ * @return An empty string when the file is there, else why it is not.
+ */
+function copyFromMirror(
+	base,
+	path,
+	out,
+	expected
+) {
+	var target = arguments.out & "/" & arguments.path;
+	if ( len( arguments.expected ) && fileExists( target ) && sha256( target ) == arguments.expected )
+		return "";
+	// S3 reads a plus sign in a path as a space: ask for the file by its real name
+	var url = arguments.base & "/" & replace(
+		arguments.path,
+		"+",
+		"%2B",
+		"all"
+	);
+	if ( len( arguments.expected ) )
+		return downloadChecked(
+			url,
+			target,
+			arguments.expected
+		);
+	directoryCreate(
+		getDirectoryFromPath( target ),
+		true,
+		true
+	);
+	var result = systemExecute(
+		getSystemSetting( "CURL", "curl" ),
+		[
+			"-fsSL",
+			"--retry",
+			"5",
+			"-o",
+			target,
+			url
+		],
+		600,
+		true
+	);
+	return result.exitCode == 0 ? "" : "download failed (curl exit " & result.exitCode & ")";
+}
+
+/**
+ * Copies one week of the mirror for a CPU into a local folder with the mirror's layout: the week's indexes, the
+ * files its list names, and the CPU's pinned files.
+ *
+ * @param options The parsed options: arch, date, base, list, out.
+ *
+ * @return The exit code: 0 done, 1 failed, 2 bad arguments, 3 a file could not be downloaded or does not match.
+ */
+function runOffline( options ) {
+	var architecture = option( arguments.options, "arch" );
+	var date = option( arguments.options, "date" );
+	if ( !ARCHITECTURES.keyExists( architecture ) || !reFind( DATE_PATTERN, date ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var base = reReplace(
+		option(
+			arguments.options,
+			"base",
+			getSystemSetting( "MIRROR_BASE", DEFAULT_BASE )
+		),
+		"/+$",
+		""
+	);
+	var out = option(
+		arguments.options,
+		"out",
+		"out/offline"
+	);
+	var folder = ARCHITECTURES[ architecture ].folder;
+	var reason = "";
+	// the week's list and the pool's manifest say which files to copy and what each must hash to
+	for ( var path in [ folder & "/lists/" & dashed( date ) & ".txt", folder & "/pool/manifest.json" ] ) {
+		reason = copyFromMirror(
+			base,
+			path,
+			out,
+			""
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & base & "/" & path & ": " & reason );
+			return 3;
+		}
+	}
+	for ( var repository in ARCHITECTURES[ architecture ].repositories ) {
+		var index = folder & "/" & indexFolder(
+			architecture,
+			date,
+			repository
+		) & "/" & repository & ".db";
+		reason = copyFromMirror(
+			base,
+			index,
+			out,
+			""
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & base & "/" & index & ": " & reason );
+			return 3;
+		}
+	}
+	var manifest = readManifest( out & "/" & folder & "/pool/manifest.json" );
+	var names = readNames(
+		[ out & "/" & folder & "/lists/" & dashed( date ) & ".txt" ]
+	);
+	var copied = 0;
+	for ( var name in names ) {
+		if ( !manifest.keyExists( name ) ) {
+			printError(
+				"mirror: " & name & " is in the week's list but not in the pool's manifest"
+			);
+			return 3;
+		}
+		reason = copyFromMirror(
+			base,
+			folder & "/pool/" & name,
+			out,
+			manifest[ name ].sha256
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & name & ": " & reason );
+			return 3;
+		}
+		copied++;
+	}
+	// the manifest and the list have done their job: the copy is read by pacman, which needs neither
+	fileDelete( out & "/" & folder & "/pool/manifest.json" );
+	directoryDelete( out & "/" & folder & "/lists", true );
+	var pinned = runFiles(
+		{
+			list: option(
+				arguments.options,
+				"list",
+				getDirectoryFromPath( getCurrentTemplatePath() ) & "../try/mirror/files.json"
+			),
+			cpu: architecture,
+			from: base & "/files",
+			out: out
+		}
+	);
+	if ( pinned != 0 )
+		return pinned;
+	println(
+		"mirror: offline copy of " & date & " for " & architecture & ": " & copied & " files in " & out
+	);
+	return 0;
+}
+
+/**
  * Stages the week's build containers and containers/latest.json.
  *
  * @param options The parsed options: date, x86, alarm, alarm-md5, out.
@@ -1256,6 +1423,8 @@ function main( commandLine ) {
 			return runServers( options );
 		if ( command == "files" )
 			return runFiles( options );
+		if ( command == "offline" )
+			return runOffline( options );
 		if ( command == "containers" )
 			return runContainers( options );
 		if ( command == "container" )

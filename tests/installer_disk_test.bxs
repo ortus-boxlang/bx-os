@@ -1105,6 +1105,37 @@ testkit.check(
 );
 along = duplicate( ok.answers );
 along.disk.mode = "alongside";
+// offline on a packaged ISO (its own copy of the package mirror): the normal steps, nothing copied or left for later
+offlineAnswers = duplicate( plain );
+offlineAnswers.version = 2;
+offlineAnswers.offline = true;
+checkedOffline = ans.check( offlineAnswers );
+liveHw = duplicate( pcHw );
+liveHw.offline_available = true;
+copied = planner.build(
+	checkedOffline.answers,
+	liveHw,
+	disks.disks
+);
+packagedHw = duplicate( liveHw );
+packagedHw.packaged = true;
+packaged = planner.build(
+	checkedOffline.answers,
+	packagedHw,
+	disks.disks
+);
+stepIds = ( result ) => result
+	.plan
+	.steps
+	.map( ( s ) => s.id )
+	.toList();
+testkit.check(
+	"plan: offline copies the live system, but a packaged ISO installs all of BxOS from its own mirror copy",
+	checkedOffline.ok && copied.ok && copied.plan.offline && stepIds( copied ) contains "copy" && packaged.ok &&
+				!packaged.plan.offline &&
+			stepIds( packaged ) contains "base,install,skel" &&
+		!( stepIds( packaged ) contains "copy" )
+);
 side = planner.build(
 	along,
 	pcHw,

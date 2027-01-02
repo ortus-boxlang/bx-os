@@ -42,7 +42,9 @@
 #   SNAP=2026/12/01           the package mirror week (YYYY/MM/DD) the build reads (try/mirror/servers.sh: the pool, that week,
 #                             then upstream); MIRROR_BASE=URL another mirror, or none for Arch's own servers. The finished system keeps
 #                             the upstream line: the Arch Linux Archive for SNAP (x86_64), mirror.archlinuxarm.org (aarch64).
-#                             Rust (RUSTUP_DIST_SERVER) and the JDKs (BXOS_JAVA_MIRROR) come from the mirror's files/ folder too
+#                             Rust (RUSTUP_DIST_SERVER) and the JDKs (BXOS_JAVA_MIRROR) come from the mirror's files/ folder too.
+#                             MIRROR_BASE=file:///PATH (the live ISO's /opt/bxos/offline) is bind-mounted at the same path in the new
+#                             system while it is built, so a whole install reads it with no network
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
 #   TRY_PKG_URL=URL           the Try guest package repository ([bxos-try], published by bx-os-try, signed with the same key as [bxos])
@@ -182,6 +184,25 @@ mount_all() {
 	mount -t btrfs -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
 	mount -t btrfs -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
 	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
+	bind_local_mirror
+}
+# local_mirror_path: the folder of a local package mirror (MIRROR_BASE=file:///PATH, the live ISO's /opt/bxos/offline), or nothing
+local_mirror_path() { if [[ "${MIRROR_BASE:-}" == file://* ]]; then echo "${MIRROR_BASE#file://}"; fi; }
+# bind_local_mirror: the local mirror at the same path in the new system, read-only, so the chroot's pacman, rustup and bxos java
+# read it by the same file:// URLs as the host
+bind_local_mirror() {
+	local path; path=$(local_mirror_path)
+	[[ -n "$path" && -d "$path" ]] || return 0
+	mkdir -p "$mnt$path"; mountpoint -q "$mnt$path" || mount --bind -o ro "$path" "$mnt$path"
+}
+# unbind_local_mirror: takes it out again, with the empty folders it needed
+unbind_local_mirror() {
+	local path dir; path=$(local_mirror_path)
+	[[ -n "$path" ]] || return 0
+	if mountpoint -q "$mnt$path"; then umount "$mnt$path"; fi
+	dir="$mnt$path"
+	while [[ "$dir" != "$mnt" && "$dir" != / ]] && rmdir "$dir" 2>/dev/null; do dir=$(dirname "$dir"); done
+	return 0
 }
 # asahi_section CONF: Asahi Alarm's repository in a pacman.conf, before [core] as Asahi Alarm asks, so its kernel and boot packages win
 asahi_section() {
@@ -706,8 +727,9 @@ phase_finish() {
 	log "finish: build user out, first boot in, bootloader"
 	attach; mount_all
 	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src /var/tmp/bxos-pkgs"
-	# the finished system reads Arch's own servers, not the build mirror
+	# the finished system reads Arch's own servers, not the build mirror (nor the live ISO's local copy of it)
 	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
+	unbind_local_mirror
 	# a build served from PKG_DIR: the image keeps the published repository
 	if [[ -f "$mnt/etc/pacman.d/bxos-mirrorlist" ]]; then
 		echo "Server = $PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-mirrorlist"

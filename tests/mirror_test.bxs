@@ -803,4 +803,99 @@ testkit.check(
 		fileRead( work & "/fake/docker-calls" ) contains "list=upstream"
 );
 
+// offline: a week of the mirror copied to a local folder (the live ISO's /opt/bxos/offline), from the snapshot staged above
+directoryCreate(
+	out & "/files/java",
+	true,
+	true
+);
+fileWrite(
+	out & "/files/java/temurin-21-x86_64.tar.gz",
+	"offline jdk"
+);
+fileWrite(
+	work & "/offline-files.json",
+	jsonSerialize(
+		{
+			schema: 1,
+			files: [
+				{
+					path: "java/temurin-21-x86_64.tar.gz",
+					url: "https://example.com/not-used",
+					sha256: lCase( hash( "offline jdk", "SHA-256" ) ),
+					cpus: [ "x86_64" ]
+				},
+				{
+					path: "java/temurin-21-aarch64.tar.gz",
+					url: "https://example.com/not-used",
+					sha256: lCase( hash( "other cpu", "SHA-256" ) ),
+					cpus: [ "aarch64" ]
+				}
+			]
+		}
+	)
+);
+offline = mirror(
+	[
+		"offline",
+		"--arch=x86_64",
+		"--date=2027/01/04",
+		"--base=file://" & out,
+		"--list=" & work & "/offline-files.json",
+		"--out=" & work & "/offline"
+	]
+);
+offlineRoot = work & "/offline/";
+testkit.check(
+	"offline: the week's indexes, its files (plus signs too) and this CPU's pinned files are copied",
+	offline.exitCode == 0 &&
+						fileExists(
+							offlineRoot & "arch/2027/01/04/core/os/x86_64/core.db"
+						) &&
+					fileExists(
+						offlineRoot & "arch/pool/glibc-2.44+r1-1-x86_64.pkg.tar.zst"
+					) &&
+				fileExists(
+					offlineRoot & "arch/pool/tree-2.3-1-x86_64.pkg.tar.zst.sig"
+				) &&
+			fileRead(
+					offlineRoot & "files/java/temurin-21-x86_64.tar.gz"
+				) ==
+				"offline jdk" &&
+		!fileExists(
+			offlineRoot & "files/java/temurin-21-aarch64.tar.gz"
+		)
+);
+testkit.check(
+	"offline: the list and the manifest are not kept (pacman needs neither)",
+	!directoryExists( offlineRoot & "arch/lists" ) && !fileExists( offlineRoot & "arch/pool/manifest.json" )
+);
+testkit.check(
+	"offline: a second run keeps what is there",
+	mirror(
+			[
+				"offline",
+				"--arch=x86_64",
+				"--date=2027/01/04",
+				"--base=file://" & out,
+				"--list=" & work & "/offline-files.json",
+				"--out=" & work & "/offline"
+			]
+		).exitCode ==
+		0
+);
+testkit.check(
+	"offline: a week the mirror does not have fails with exit 3",
+	mirror(
+			[
+				"offline",
+				"--arch=x86_64",
+				"--date=2026/01/05",
+				"--base=file://" & out,
+				"--out=" & work & "/offline-missing"
+			]
+		).exitCode ==
+		3
+);
+
 testkit.done();
