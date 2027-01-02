@@ -147,10 +147,7 @@ grep -qF 'resolvectl flush-caches' "$LOG" || fail '--yes did not run the flush'
 echo "dnsflush-test: ok"
 ```
 
-Then make CI know about it, or `tests/dry-test.sh` fails:
-
-1. Add `bash tests/dnsflush-test.sh "$candidate"` next to the other test lines in `.github/workflows/ci.yml`.
-2. Add `tests/dnsflush-test.sh` to the `bash -n` list in the same file.
+Then make CI know about it, or `tests/dry-test.sh` fails: add `bash tests/dnsflush-test.sh "$candidate"` next to the other test lines in `.github/workflows/ci.yml`. The shell syntax check finds the script by itself.
 
 ## 6. Run it all
 
