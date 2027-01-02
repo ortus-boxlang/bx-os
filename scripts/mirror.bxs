@@ -31,8 +31,14 @@
  *   matchbox scripts/mirror.bxs servers --arch=ARCH --date=YYYY/MM/DD [--base=URL]
  *       Prints the pacman Server lines that read from the mirror: the pool, then the week's indexes, then
  *       the upstream as a safety net (the Arch Linux Archive for x86_64, mirror.archlinuxarm.org for aarch64).
+ *   matchbox scripts/mirror.bxs files --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]
+ *       Downloads the pinned files the list names (try/mirror/files.json: JDKs, the Rust toolchain) that are not yet
+ *       published with the same SHA-256 (--have, the published files/manifest.json), checks each one's SHA-256 and
+ *       stages it in OUT/files/PATH with the new OUT/files/manifest.json. --cpu keeps only that CPU's files, --from reads
+ *       them from a copy of the mirror (BASE/PATH, for the ISO's offline files) in place of each file's own url.
+ *       Exits 3, keeping nothing of that file, when a download still fails or does not match after 5 tries.
  *
- * Settings (environment): PACMAN (default pacman), MIRROR_UPSTREAM (the upstream Server line, default the archive's
+ * Settings (environment): PACMAN (default pacman), CURL (default curl), MIRROR_UPSTREAM (the upstream Server line, default the archive's
  * DATE folder for x86_64 and mirror.archlinuxarm.org for aarch64), MIRROR_RETRY_WAIT (seconds before the second try,
  * doubled after each, default 15), MIRROR_BASE (default https://downloads.ortussolutions.com/ortussolutions/bxos/mirror).
  *
@@ -63,6 +69,7 @@ USAGE = [
 	"  mirror.bxs promote  --arch=ARCH --date=YYYY/MM/DD --iso-run=ID [--out=DIR]",
 	"  mirror.bxs prune    --arch=ARCH --lists-dir=DIR --manifest=FILE --stable=YYYY/MM/DD [--keep=2] [--out=DIR]",
 	"  mirror.bxs servers  --arch=ARCH --date=YYYY/MM/DD [--base=URL]",
+	"  mirror.bxs files    --list=FILE [--have=FILE] [--cpu=ARCH] [--from=URL] [--out=DIR]",
 	"ARCH is x86_64 or aarch64."
 ].toList( NEWLINE );
 
@@ -855,6 +862,128 @@ function runServers( options ) {
 }
 
 /**
+ * Downloads one pinned file to a path and checks its SHA-256, up to TRIES times, waiting 15, 30, 60 and 120 seconds
+ * between tries (MIRROR_RETRY_WAIT sets the first wait). A file that does not match is deleted and downloaded again.
+ *
+ * @param url Where to download it from (https:// or file://).
+ * @param path Where to write it; its folder is made when missing.
+ * @param expected The SHA-256 it must have, lowercase hex.
+ *
+ * @return An empty string when the file is there and matches, else the reason of the last try.
+ */
+function downloadChecked(
+	url,
+	path,
+	expected
+) {
+	var wait = val( getSystemSetting( "MIRROR_RETRY_WAIT", "15" ) );
+	var part = arguments.path & ".part";
+	var reason = "";
+	directoryCreate(
+		getDirectoryFromPath( arguments.path ),
+		true,
+		true
+	);
+	for ( var attempt = 1; attempt <= TRIES; attempt++ ) {
+		var result = systemExecute(
+			getSystemSetting( "CURL", "curl" ),
+			[
+				"-fsSL",
+				"-o",
+				part,
+				arguments.url
+			],
+			3600,
+			true
+		);
+		if ( result.exitCode != 0 ) {
+			reason = "download failed (curl exit " & result.exitCode & ")";
+		} else if ( sha256( part ) != arguments.expected ) {
+			reason = "SHA-256 is " & sha256( part ) & ", the list pins " & arguments.expected;
+		} else {
+			fileMove( part, arguments.path );
+			return "";
+		}
+		if ( fileExists( part ) )
+			fileDelete( part );
+		if ( attempt < TRIES ) {
+			var seconds = wait * ( 2 ^ ( attempt - 1 ) );
+			printError(
+				"mirror: " & arguments.url & ": " & reason & " (try " & attempt & " of " & TRIES & "); trying again in " & seconds & " s"
+			);
+			sleep( seconds * 1000 );
+		}
+	}
+	return reason;
+}
+
+/**
+ * Stages the pinned files of a list that the mirror does not have yet (or has with another SHA-256), and the new
+ * files/manifest.json.
+ *
+ * @param options The parsed options: list, have, cpu, from, out.
+ *
+ * @return The exit code: 0 done, 2 bad arguments, 3 a file could not be downloaded or does not match.
+ */
+function runFiles( options ) {
+	var listPath = option( arguments.options, "list" );
+	var cpu = option( arguments.options, "cpu" );
+	var from = option( arguments.options, "from" );
+	var out = option(
+		arguments.options,
+		"out",
+		"out/mirror"
+	);
+	if ( !len( listPath ) || !fileExists( listPath ) || ( len( cpu ) && !ARCHITECTURES.keyExists( cpu ) ) ) {
+		printError( USAGE );
+		return 2;
+	}
+	var list = jsonDeserialize( fileRead( listPath ) );
+	var havePath = option( arguments.options, "have" );
+	var have = len( havePath ) && fileExists( havePath ) ? jsonDeserialize( fileRead( havePath ) ).files : {};
+	var manifest = {};
+	var fetched = 0;
+	var kept = 0;
+	for ( var entry in list.files ) {
+		if ( len( cpu ) && !arrayFind( entry.cpus, cpu ) )
+			continue;
+		manifest[ entry.path ] = { sha256: entry.sha256 };
+		if ( have.keyExists( entry.path ) && have[ entry.path ].sha256 == entry.sha256 ) {
+			kept++;
+			continue;
+		}
+		var source = len( from )
+			? reReplace(
+				from,
+				"/+$",
+				""
+			) & "/" & entry.path
+			: entry.url;
+		var reason = downloadChecked(
+			source,
+			out & "/files/" & entry.path,
+			entry.sha256
+		);
+		if ( len( reason ) ) {
+			printError( "mirror: " & entry.path & ": " & reason );
+			return 3;
+		}
+		fetched++;
+	}
+	writeText(
+		out & "/files/manifest.json",
+		jsonSerialize( {
+			schema: 1,
+			files: manifest
+		} )
+	);
+	println(
+		"mirror: files: " & fetched & " downloaded, " & kept & " already on the mirror"
+	);
+	return 0;
+}
+
+/**
  * Runs the command the arguments name.
  *
  * @param commandLine The parsed command line (CLIGetArgs()): positionals and options.
@@ -878,6 +1007,8 @@ function main( commandLine ) {
 			return runPrune( options );
 		if ( command == "servers" )
 			return runServers( options );
+		if ( command == "files" )
+			return runFiles( options );
 	} catch ( any error ) {
 		printError( "mirror: " & error.message );
 		return 1;

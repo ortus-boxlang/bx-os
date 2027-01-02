@@ -215,9 +215,33 @@ jobs:
             done
           done
 
+  # the pinned files that are not packages (try/mirror/files.json: JDKs, the Rust toolchain), for both CPUs at once
+  files:
+    name: Pinned files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get MatchBox
+        run: scripts/get-matchbox.sh work/matchbox
+      - name: Download what the list pins and the mirror lacks, then upload it
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+        run: |
+          set -euo pipefail
+          mkdir -p state
+          aws s3 cp "s3://$BUCKET/$PREFIX/files/manifest.json" state/files-manifest.json --only-show-errors || echo "no files yet"
+          have=(); [[ -f state/files-manifest.json ]] && have=(--have=state/files-manifest.json)
+          work/matchbox scripts/mirror.bxs files --list=try/mirror/files.json "${have[@]}" --out=out/mirror | tee -a "$GITHUB_STEP_SUMMARY"
+          # no-cache: a moved pin keeps some paths (java/temurin-21-x86_64.tar.gz, the Rust channel file); the manifest last
+          aws s3 sync out/mirror/files/ "s3://$BUCKET/$PREFIX/files/" --exclude manifest.json --acl public-read \
+            --cache-control no-cache --only-show-errors
+          aws s3 cp out/mirror/files/manifest.json "s3://$BUCKET/$PREFIX/files/manifest.json" --acl public-read \
+            --cache-control no-cache --only-show-errors
+
   report:
     name: Report
-    needs: [state, snapshot, publish]
+    needs: [state, snapshot, publish, files]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -226,7 +250,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: ${{ needs.state.result }} ${{ needs.snapshot.result }} ${{ needs.publish.result }}
+          RESULTS: ${{ needs.state.result }} ${{ needs.snapshot.result }} ${{ needs.publish.result }} ${{ needs.files.result }}
         run: |
           set -euo pipefail
           problems=()

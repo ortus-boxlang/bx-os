@@ -41,7 +41,8 @@
 #   BXOS_BINARY=/bxos         the bxos program to install (the CI build for this CPU)
 #   SNAP=2026/12/01           the package mirror week (YYYY/MM/DD) the build reads (try/mirror/servers.sh: the pool, that week,
 #                             then upstream); MIRROR_BASE=URL another mirror, or none for Arch's own servers. The finished system keeps
-#                             the upstream line: the Arch Linux Archive for SNAP (x86_64), mirror.archlinuxarm.org (aarch64)
+#                             the upstream line: the Arch Linux Archive for SNAP (x86_64), mirror.archlinuxarm.org (aarch64).
+#                             Rust (RUSTUP_DIST_SERVER) and the JDKs (BXOS_JAVA_MIRROR) come from the mirror's files/ folder too
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
 #   TRY_PKG_URL=URL           the Try guest package repository ([bxos-try], published by bx-os-try, signed with the same key as [bxos])
@@ -81,6 +82,10 @@ case "$ARCH" in
 esac
 # MIRROR is what the finished system keeps; the build itself reads the BxOS package mirror first (try/mirror/servers.sh)
 . "$SRC/try/mirror/servers.sh"; BUILD_SERVERS=$(mirror_servers "$ARCH" "$SNAP")
+# the pinned files the build downloads from the mirror too: rustup's toolchain and bxos java's JDKs (try/mirror/files.json)
+MIRROR_FILES=$(mirror_files)
+MIRROR_ENV=()
+[[ -z "$MIRROR_FILES" ]] || MIRROR_ENV=(RUSTUP_DIST_SERVER="$MIRROR_FILES/rust" BXOS_JAVA_MIRROR="$MIRROR_FILES")
 # the initramfs the kernel's mkinitcpio preset makes (pacman rebuilds it there on every kernel update)
 INITRAMFS_FILE=initramfs-linux.img
 if [[ "$EDITION" == mac ]]; then KERNEL=linux-asahi; KERNEL_FILE=vmlinuz-linux-asahi; INITRAMFS_FILE=initramfs-linux-asahi.img; fi
@@ -239,7 +244,7 @@ pac_retry() {
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
 # BXOS_EDITION tells install.sh which image it builds (a Try image gets no Rust toolchain); RUSTUP_AUTO_INSTALL=0 keeps a cargo or rustc
 # run during the build from fetching the toolchain the image leaves for first use
-as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0 http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
+as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0 "${MIRROR_ENV[@]}" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
 # make_target: the disk file and its two partitions, formatted (TARGET=image); or the caller's partitions formatted (TARGET=disk): the
 # root always, the ESP only with ESP_FORMAT=1. An ESP that is kept must already be FAT.

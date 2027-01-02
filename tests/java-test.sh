@@ -87,4 +87,9 @@ cp -a "$tmp/jenv-src" "$tmp/seed"; : > "$tmp/seed/SEEDED"
 BXOS_JENV_DIR="$tmp/jenv-seeded" BXOS_JENV_SEED="$tmp/seed" BXOS_JENV_REPO="$tmp/no-such-repo" "$binary" java setup --yes > "$tmp/seeded.out" 2>&1 \
 	|| fail "setup with the packaged jenv: $(tail -5 "$tmp/seeded.out")"
 [[ -f "$tmp/jenv-seeded/SEEDED" && -x "$tmp/jenv-seeded/bin/jenv" ]] || fail 'jenv copied from the packaged one'
+# with BXOS_JAVA_MIRROR (the package mirror's files/ folder), install takes this CPU's pinned JDK from there
+mkdir -p "$tmp/mirror/java"; cp "$tmp/jdk21.tar.gz" "$tmp/mirror/java/temurin-21-aarch64.tar.gz"
+env -u BXOS_JAVA_DOWNLOAD_URL BXOS_CPU=aarch64 BXOS_JAVA_MIRROR="file://$tmp/mirror/" BXOS_JAVA_DIR="$tmp/data/java-mirror" \
+	"$binary" java install 21 --yes --json > "$tmp/mirror.out" 2>&1 || fail "install from the mirror: $(tail -5 "$tmp/mirror.out")"
+[[ -x "$tmp/data/java-mirror/temurin-21.0.13_9/bin/java" ]] || fail 'the JDK came from the mirror'
 echo "java tests passed"
