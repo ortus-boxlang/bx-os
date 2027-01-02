@@ -1,5 +1,5 @@
 --!nonstrict
--- The pieces the backup screens of BxOS share (backups, backupplaces, backupfolders and timemachine): asking bxos, long work that goes on when the
+-- The pieces the backup screens of BxOS share (backups, backupplaces, backupfolders, timemachine and restore): asking bxos, long work that goes on when the
 -- panel closes, files with a secret, and the cards, ticks and fields they are drawn with. It keeps no state but the work it started.
 
 local bxos = require("./bxos.luau")
@@ -8,6 +8,7 @@ local kit = require("./kit.luau")
 local M = {}
 
 local str = kit.str
+local secrets = 0 -- how many files with a secret were written, so that two in one moment have their own name
 local running = {} -- the long work this panel waits for: name -> function(answer, why)
 
 function M.list(v)
@@ -138,7 +139,8 @@ function M.secretFile(folder, text)
 	if str(folder) == "" then
 		return nil
 	end
-	local file = folder .. "/screen-" .. tostring(noctalia.nowMs())
+	secrets += 1
+	local file = folder .. "/screen-" .. tostring(noctalia.nowMs()) .. "-" .. secrets
 	if not noctalia.writeFile(file, text .. "\n") then
 		return nil
 	end

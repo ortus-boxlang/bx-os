@@ -26,6 +26,9 @@ class extends="bxos.core.BaseModel" {
 		variables.tell = "";
 		variables.opened = "";
 		variables.passphraseFile = "";
+		// the state and the step that is being done, for a screen that wants to show its last line
+		variables.state = {};
+		variables.step = {};
 		// a save must not read the settings while they come back, and two restores share a folder
 		variables.lock = new bxos.util.RunLock( "machine-backup", arguments.runner );
 		return this;
@@ -43,13 +46,17 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Passes a line of progress on.
+	 * Passes a line of progress on, and keeps it with the step so a screen can show it.
 	 *
-	 * @param line The line.
+	 * @param line The line. One that starts with a space belongs to the step that is being done.
 	 *
 	 * @return Nothing.
 	 */
-	private function progress( line ) {
+	function progress( line ) {
+		if ( !structIsEmpty( variables.step ) && left( arguments.line, 1 ) == " " ) {
+			variables.step.text = trim( arguments.line );
+			write( variables.state );
+		}
 		if ( isSimpleValue( variables.tell ) )
 			return;
 		var listener = variables.tell;
@@ -93,13 +100,54 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The last restore, for `backup machine` and the screens.
 	 *
-	 * @return { known, unfinished, id, computer, started, undo, steps: [ { id, label, status, text, left } ] }.
+	 * @return { known, unfinished, running, needs_passphrase, id, time, computer, started, undo, steps: [ { id, label, status, text, left, done, total } ] }: running is true while a
+	 *   program works on it, needs_passphrase when --continue has to open the place again with your passphrase, done and total count the apps.
 	 */
 	function summary() {
 		var state = load();
 		if ( structIsEmpty( state ) )
-			return { "known": false, "unfinished": false, "steps": [] };
-		return { "known": true, "unfinished": isOpen( state ), "id": state.id, "computer": state.computer, "started": state.started, "undo": state.undo, "steps": state.steps };
+			return { "known": false, "unfinished": false, "running": false, "needs_passphrase": false, "steps": [] };
+		var isUnfinished = isOpen( state );
+		var isRunning = isUnfinished && variables.lock.isTaken();
+		if ( isRunning )
+			for ( var step in state.steps )
+				if ( step.id == "apps" && step.status == "running" )
+					count( step );
+		return { "known": true, "unfinished": isUnfinished, "running": isRunning, "needs_passphrase": isUnfinished && ( state.isTyped ?: false ) && needsPlace( state ), "id": state.id, "time": state.time, "computer": state.computer, "started": state.started, "undo": state.undo, "steps": state.steps };
+	}
+
+	/**
+	 * Counts the packages of the running step that are here by now. One call of the package manager installs them all, so it cannot tell.
+	 *
+	 * @param step The step. It gets done and total.
+	 *
+	 * @return Nothing.
+	 */
+	private function count( step ) {
+		var wanted = arguments.step.wanted ?: [];
+		if ( !wanted.len() )
+			return;
+		var here = new bxos.models.backup.MachineApps( variables.runner ).installed();
+		arguments.step.done = wanted.filter( function( name ) {
+			return structKeyExists( here, name );
+		} ).len();
+		arguments.step.total = wanted.len();
+	}
+
+	/**
+	 * Tells whether what is left to do reads from the place again.
+	 *
+	 * @param state The state.
+	 *
+	 * @return True when it does.
+	 */
+	private function needsPlace( state ) {
+		if ( !( arguments.state.isReady ?: false ) )
+			return true;
+		for ( var step in arguments.state.steps )
+			if ( step.status != "done" && arrayFind( [ "keys", "system", "files" ], step.id ) )
+				return true;
+		return false;
 	}
 
 	/**
@@ -159,6 +207,7 @@ class extends="bxos.core.BaseModel" {
 			if ( !chosen.len() )
 				return fail( "precondition", "that backup has none of these parts. It has " & saved.toList( ", " ) );
 			var facts = describe( row, about, chosen );
+			facts.files = savedFiles( row );
 			if ( len( arguments.options.models ) && !arrayFind( chosen, "ai" ) )
 				usageError( "--models needs the part ai, and a backup that has it" );
 			var models = len( arguments.options.models ) ? new bxos.models.backup.MachineAi( variables.runner ).chosen( arguments.options.models, facts.ai.models ) : [];
@@ -167,7 +216,7 @@ class extends="bxos.core.BaseModel" {
 				return plan( "bring back " & row.computer & " as it was on " & replace( row.time, "T", " " ), facts, arguments.options.dry, planLines( facts, chosen, withFiles, arguments.options.existing ) );
 			if ( variables.proc.isRoot() )
 				return fail( "precondition", "run this as yourself, not as root" );
-			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "models": models, "row": row, "about": about, "isGroup": isGroup, "isReady": false, "steps": [] };
+			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "models": models, "row": row, "about": about, "isGroup": isGroup, "isTyped": len( arguments.options.passphraseFile ) > 0, "isReady": false, "steps": [] };
 			for ( var id in chosen )
 				state.steps.append( { "id": id, "label": variables.parts.label( id ), "status": "waiting", "text": "", "left": [] } );
 			if ( arrayFind( chosen, "settings" ) || arrayFind( chosen, "themes" ) )
@@ -215,23 +264,53 @@ class extends="bxos.core.BaseModel" {
 	 * @param about The content of its machine.json.
 	 * @param chosen The ids of the parts.
 	 *
-	 * @return { id, time, computer, distribution, parts, apps, plugins, ai, keys, never }: apps, plugins and the models in ai are the ones that are missing here.
+	 * @return { id, time, computer, distribution, parts, apps, plugins, ai, keys, themes, wallpapers, never }: apps, plugins and the models in ai are the ones that are missing here, and apps.gone the
+	 *   packages among them that the repositories do not have any more. texts says in words what extras, system and services bring.
 	 */
 	private function describe( row, about, chosen ) {
-		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "ai": {}, "extras": {}, "system": {}, "services": {}, "never": variables.parts.never() };
+		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "themes": val( arguments.about.themes ?: 0 ), "wallpapers": val( arguments.about.wallpapers ?: 0 ), "apps": {}, "plugins": [], "ai": {}, "extras": {}, "system": {}, "services": {}, "texts": {}, "never": variables.parts.never() };
 		if ( arrayFind( arguments.chosen, "apps" ) )
 			facts.apps = new bxos.models.backup.MachineApps( variables.runner ).missing( arguments.about.apps );
 		if ( arrayFind( arguments.chosen, "plugins" ) )
 			facts.plugins = new bxos.models.backup.MachinePlugins( variables.runner ).missing( arguments.about.plugins ?: [] );
 		if ( arrayFind( arguments.chosen, "ai" ) )
 			facts.ai = new bxos.models.backup.MachineAi( variables.runner ).missing( arguments.about.ai ?: {} );
-		if ( arrayFind( arguments.chosen, "extras" ) )
-			facts.extras = new bxos.models.backup.MachineExtras( variables.runner ).missing( arguments.about.extras ?: {} );
-		if ( arrayFind( arguments.chosen, "system" ) )
-			facts.system = new bxos.models.backup.MachineSystem( variables.runner ).missing( arguments.about.system ?: {} );
-		if ( arrayFind( arguments.chosen, "services" ) )
-			facts.services = new bxos.models.backup.MachineServices( variables.runner ).missing( arguments.about.services ?: {}, arguments.about.home );
+		if ( arrayFind( arguments.chosen, "extras" ) ) {
+			var extras = new bxos.models.backup.MachineExtras( variables.runner );
+			facts.extras = extras.missing( arguments.about.extras ?: {} );
+			facts.texts.extras = extras.planText( facts.extras );
+		}
+		if ( arrayFind( arguments.chosen, "system" ) ) {
+			var system = new bxos.models.backup.MachineSystem( variables.runner );
+			facts.system = system.missing( arguments.about.system ?: {} );
+			facts.texts.system = system.planText( facts.system );
+		}
+		if ( arrayFind( arguments.chosen, "services" ) ) {
+			var services = new bxos.models.backup.MachineServices( variables.runner );
+			facts.services = services.missing( arguments.about.services ?: {}, arguments.about.home );
+			facts.texts.services = services.planText( facts.services );
+		}
 		return facts;
+	}
+
+	/**
+	 * The save of your files that goes with a save of the machine.
+	 *
+	 * @param row The chosen save of the machine.
+	 *
+	 * @return { paths, size, size_text }: paths is empty when your files were not saved, size 0 when it is not known.
+	 */
+	private function savedFiles( row ) {
+		var found = newestFiles( variables.places.snapshots( variables.opened.environment, "bxos" ), { "computer": arguments.row.computer, "row": arguments.row } );
+		var size = val( found.size ?: 0 );
+		// a restic before 0.17 does not write it down, so it adds the files up
+		if ( !size && !structIsEmpty( found ) ) {
+			var run = new bxos.models.backup.BackupData( variables.runner ).restic( variables.opened.environment, [ "stats", found.id, "--mode", "restore-size", "--json" ], 60 );
+			var start = find( "{", run.output & "" );
+			if ( run.exitCode == 0 && start && isJSON( mid( run.output, start, len( run.output ) ) ) )
+				size = val( jsonDeserialize( mid( run.output, start, len( run.output ) ) ).total_size ?: 0 );
+		}
+		return { "paths": found.paths ?: [], "size": size, "size_text": size ? new bxos.util.Fmt().bytes( size ) : "" };
 	}
 
 	/**
@@ -287,6 +366,8 @@ class extends="bxos.core.BaseModel" {
 				line &= ": " & ( count ? count & " to install" : "all here already" );
 				if ( apps.foreign.len() )
 					line &= ", " & apps.foreign.len() & " of them built from the AUR";
+				if ( apps.gone.len() )
+					line &= ", " & apps.gone.len() & " no longer exist: " & apps.gone.toList( " " );
 				if ( apps.hardware.len() )
 					line &= ". Left out, they belong to the other computer: " & apps.hardware.toList( " " );
 				if ( apps.other.len() )
@@ -305,11 +386,11 @@ class extends="bxos.core.BaseModel" {
 				var ai = aiLines( arguments.facts.ai, arguments.facts.models );
 				line &= ai.text & ( len( ai.models ) ? char( 10 ) & ai.models : "" );
 			} else if ( id == "extras" )
-				line &= ": " & new bxos.models.backup.MachineExtras( variables.runner ).planText( arguments.facts.extras );
+				line &= ": " & arguments.facts.texts.extras;
 			else if ( id == "system" )
-				line &= ": " & new bxos.models.backup.MachineSystem( variables.runner ).planText( arguments.facts.system );
+				line &= ": " & arguments.facts.texts.system;
 			else if ( id == "services" )
-				line &= ": " & new bxos.models.backup.MachineServices( variables.runner ).planText( arguments.facts.services );
+				line &= ": " & arguments.facts.texts.services;
 			else if ( id == "files" )
 				line &= ". A file that is here already: " & ( arguments.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.existing == "replace" ? "the one from the backup replaces it" : "it stays, and the one from the backup is left out" ) );
 			lines.append( line );
@@ -359,7 +440,10 @@ class extends="bxos.core.BaseModel" {
 				continue;
 			progress( step.label );
 			step.status = "running";
+			step.text = "";
 			step.left = [];
+			variables.state = arguments.state;
+			variables.step = step;
 			write( arguments.state );
 			try {
 				var answer = doStep( step.id, arguments.state );
@@ -371,6 +455,8 @@ class extends="bxos.core.BaseModel" {
 				step.status = "failed";
 				step.text = e.message;
 			}
+			variables.step = {};
+			structDelete( step, "wanted" );
 			write( arguments.state );
 		}
 		// what is left to do needs the copy; without it there is nothing to go on with
@@ -403,11 +489,10 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function doStep( id, state ) {
 		var about = arguments.state.about;
-		// this runs inside another class, where the functions of this one are not known
-		var listener = variables.tell;
+		// this runs inside another class, where only the public functions of this one are known
+		var restore = this;
 		var line = function( text ) {
-			if ( !isSimpleValue( listener ) )
-				listener( "  " & text );
+			restore.progress( "  " & text );
 		};
 		switch ( arguments.id ) {
 			case "settings":
@@ -421,6 +506,9 @@ class extends="bxos.core.BaseModel" {
 			case "apps":
 				var installer = new bxos.models.backup.MachineApps( variables.runner );
 				var wanted = installer.missing( about.apps );
+				variables.step.wanted = duplicate( wanted.packages ).append( wanted.foreign, true ).filter( function( name ) {
+					return !arrayFind( wanted.gone, name );
+				} );
 				var apps = installer.install( wanted, line );
 				return { text: apps.installed & " installed" & ( wanted.hardware.len() ? "; " & wanted.hardware.len() & " belong to the other computer and were left out" : "" ), left: apps.left };
 			case "plugins":
