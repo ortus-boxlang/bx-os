@@ -412,8 +412,9 @@ def prison():
 	check("but not changed", attempt("write", home + "/shared/new.txt").startswith("failed") and not (folder / "shared/new.txt").exists())
 	attempt("write", home + "/open/new.txt")
 	check("a folder allowed for writing can be changed", (folder / "open/new.txt").exists())
-	for secret in [home + "/refused/file.txt", home + "/config/plugins.json", "/etc/passwd", str(registry), "/proc/%d/environ" % os.getpid()]:
-		check("cannot read " + secret, attempt("read", secret).startswith("failed"), attempt("read", secret))
+	# what a broken sandbox would show never goes to the log: only that it could be read
+	for closed in [home + "/refused/file.txt", home + "/config/plugins.json", "/etc/passwd", str(registry), "/proc/%d/environ" % os.getpid()]:
+		check("cannot read " + closed, attempt("read", closed).startswith("failed"), "it could")
 	check("cannot change its own code", attempt("write", "/app/code/panels/Cell.bx").startswith("failed"))
 	check("has nothing of the user's environment", attempt("environment", "FOLDER") == "nothing", attempt("environment", "FOLDER"))
 	check("a program runs inside the sandbox only", attempt("system", "cat " + home + "/refused/file.txt").find("a secret") < 0, attempt("system", "cat " + home + "/refused/file.txt"))
