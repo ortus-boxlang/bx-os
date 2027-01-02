@@ -19,6 +19,11 @@ grep -q UNSIGNED "$tmp/err" || fail 'the unsigned warning'
 [[ -f "$tmp/out/u/bxos.db.tar.gz" && -f "$tmp/out/u/$(basename "$pkg")" && ! -e "$tmp/out/u/$(basename "$pkg").sig" ]] || fail 'unsigned files'
 grep -q -- '--sign' "$LOG" && fail 'unsigned run asked repo-add to sign'
 [[ "$(code bash "$tmp/repo/scripts/build-pkg-repo.sh" "$tmp/out/x")" == 2 ]] || fail 'no packages exits 2'
+# a package with an epoch is copied in without the colon (GitHub artifacts refuse one), and repo-add records that file
+echo "pkg" > "$tmp/brave-bin-1:1.101.68-1-x86_64.pkg.tar.zst"; : > "$LOG"
+run bash "$tmp/repo/scripts/build-pkg-repo.sh" "$tmp/out/e" "$tmp/brave-bin-1:1.101.68-1-x86_64.pkg.tar.zst" >/dev/null 2>&1 || fail 'epoch build'
+[[ -f "$tmp/out/e/brave-bin-1_1.101.68-1-x86_64.pkg.tar.zst" ]] && ! ls "$tmp/out/e" | grep -q : || fail "epoch file name: $(ls "$tmp/out/e")"
+grep -q "repo-add $tmp/out/e/bxos.db.tar.gz $tmp/out/e/brave-bin-1_1.101.68-1-x86_64.pkg.tar.zst" "$LOG" || fail "repo-add gets the copied file: $(cat "$LOG")"
 
 # the key pair
 run bash "$tmp/repo/scripts/gen-pkg-key.sh" "$tmp/priv" >/dev/null || fail 'gen-pkg-key'
