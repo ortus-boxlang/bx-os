@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Live ISO installs**: installing over a partition that held another file system (the manual disk choice) no longer fails to mount the new system, and an install no longer asks the GitHub API for MatchBox: the ISO carries it.
 - **Backups**: the ages of backups were wrong outside the time zone UTC.
+- **Backups on Ubuntu 26.04**: files that nobody touched no longer show as maybe changed.
 - **Backups**: a save with a key that the cloud refuses waited for many minutes. It now says so in seconds.
 - **Backups**: the plan of `bxos backup repair` said that nothing was lost when files were.
 - **Backups**: on a system without `cmp`, every file counted as changed when files came back.

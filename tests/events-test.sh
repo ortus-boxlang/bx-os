@@ -54,6 +54,8 @@ python3 "$tmp/fakehypr.py" "$tmp/run/hypr/sig1/.socket2.sock" & pids="$pids $!"
 run boxlang schedule "$tmp/data/scheduler/Scheduler.bx" >"$tmp/boxlang.log" 2>&1 & pids="$pids $!"
 for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.5; done
 [[ -S "$tmp/run/bxos/events.sock" ]] || fail "the bus socket never appeared: $(grep -v 'Picked up' "$tmp/boxlang.log" | head -5)"
+# the bus makes the socket first and closes it for others right after (its folder is closed from the start)
+for _ in $(seq 1 20); do [[ "$(stat -c %a "$tmp/run/bxos/events.sock")" == 600 ]] && break; sleep 0.1; done
 [[ "$(stat -c %a "$tmp/run/bxos/events.sock")" == 600 ]] || fail 'the socket is 0600'
 [[ "$(stat -c %a "$tmp/run/bxos")" == 700 ]] || fail 'the socket folder is 0700'
 # the bus writes its lifecycle into the shared BxOS log (names only, never a command); it writes the line just after it opens the socket
