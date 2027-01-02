@@ -1,5 +1,5 @@
 /**
- * One timed task of a plugin: which function it calls and when. Made with task() in config/Scheduler.bx.
+ * One timed task of a plugin: a function with @Schedule. BxOS keeps the time and asks the plugin to run it.
  *
  * It never runs twice at once: a run that is due while the last one still works is skipped. Times are the computer's own. A time that passed while
  * the computer slept runs when it wakes up; one that passed while it was off is not made up for.
@@ -9,14 +9,12 @@ class {
 	/**
 	 * Creates the task.
 	 *
-	 * @param name Its name.
+	 * @param name Its function: Forecast.refresh.
 	 *
 	 * @return The task.
 	 */
 	function init( name ) {
 		variables.name = arguments.name;
-		variables.job = "";
-		variables.data = {};
 		variables.seconds = 0;
 		variables.time = "";
 		variables.days = [ 1, 2, 3, 4, 5, 6, 7 ];
@@ -27,115 +25,52 @@ class {
 		return this;
 	}
 
-	// ---- what an author writes ----
-
 	/**
-	 * Says what to run.
+	 * Takes what an author wrote in @Schedule.
 	 *
-	 * @param job A model and its function: Forecast.refresh.
-	 * @param data The arguments of the function, by name.
+	 * @param when One of everySeconds (5 or more), everyMinutes, everyHours or everyDayAt (as 08:30), and optionally on (an array of days: monday,
+	 *        weekdays, weekends) and startNow (true to run when the plugin starts too).
 	 *
-	 * @return The task.
+	 * @return The task. Throws when something does not fit.
 	 */
-	function call( job, data = {} ) {
-		if ( !isSimpleValue( arguments.job ) ) refuse( "needs the name of a function in models/, such as Forecast.refresh" );
-		variables.job = arguments.job;
-		variables.data = arguments.data;
+	function at( when ) {
+		var known = [ "everySeconds", "everyMinutes", "everyHours", "everyDayAt", "on", "startNow" ];
+		for ( var key in arguments.when ) if ( !known.containsNoCase( key ) ) refuse( "has " & key & ", which @Schedule does not know; use " & known.toList( ", " ) );
+		var times = known.slice( 1, 4 ).filter( ( key ) => structKeyExists( when, key ) );
+		if ( times.len() != 1 ) refuse( "needs one of everySeconds, everyMinutes, everyHours or everyDayAt" );
+		if ( times[ 1 ] == "everyDayAt" ) {
+			if ( !reFind( "^([01][0-9]|2[0-3]):[0-5][0-9]$", toString( arguments.when.everyDayAt ) ) ) refuse( "needs a time such as 08:30, not " & arguments.when.everyDayAt );
+			variables.time = arguments.when.everyDayAt;
+		} else {
+			var count = arguments.when[ times[ 1 ] ];
+			if ( !isNumeric( count ) ) refuse( "needs a number for " & times[ 1 ] );
+			variables.seconds = count * { "everySeconds": 1, "everyMinutes": 60, "everyHours": 3600 }[ times[ 1 ] ];
+			if ( variables.seconds < 5 ) refuse( "runs every 5 seconds or less often" );
+		}
+		if ( structKeyExists( arguments.when, "on" ) ) variables.days = daysOf( arguments.when.on );
+		variables.startsNow = arguments.when.startNow ?: false;
 		return this;
 	}
 
 	/**
-	 * Runs it again and again.
+	 * Reads the days of a task.
 	 *
-	 * @param seconds The seconds between two runs, 5 or more.
+	 * @param names An array of day names, weekdays or weekends.
 	 *
-	 * @return The task.
+	 * @return An array of numbers, 1 for Monday to 7 for Sunday.
 	 */
-	function everySeconds( seconds ) {
-		if ( !isNumeric( arguments.seconds ) || arguments.seconds < 5 ) refuse( "runs every 5 seconds or less often" );
-		variables.seconds = arguments.seconds;
-		variables.time = "";
-		return this;
-	}
-
-	/**
-	 * Runs it every few minutes.
-	 *
-	 * @param minutes The minutes between two runs.
-	 *
-	 * @return The task.
-	 */
-	function everyMinutes( minutes ) {
-		return everySeconds( arguments.minutes * 60 );
-	}
-
-	/**
-	 * Runs it every few hours.
-	 *
-	 * @param hours The hours between two runs.
-	 *
-	 * @return The task.
-	 */
-	function everyHours( hours ) {
-		return everySeconds( arguments.hours * 3600 );
-	}
-
-	/**
-	 * Runs it once a day.
-	 *
-	 * @param time The time, as 08:30.
-	 *
-	 * @return The task.
-	 */
-	function everyDayAt( time ) {
-		if ( !reFind( "^([01][0-9]|2[0-3]):[0-5][0-9]$", arguments.time ) ) refuse( "needs a time such as 08:30, not " & arguments.time );
-		variables.time = arguments.time;
-		variables.seconds = 0;
-		return this;
-	}
-
-	/**
-	 * Runs it once a week.
-	 *
-	 * @param day The day: 1 is Monday, 7 is Sunday.
-	 * @param time The time, as 08:30.
-	 *
-	 * @return The task.
-	 */
-	function everyWeekOn( day, time ) {
-		if ( !isNumeric( arguments.day ) || arguments.day < 1 || arguments.day > 7 || arguments.day != int( arguments.day ) ) refuse( "needs a day from 1 (Monday) to 7 (Sunday)" );
-		variables.days = [ int( arguments.day ) ];
-		return everyDayAt( arguments.time );
-	}
-
-	/**
-	 * Runs it only from Monday to Friday.
-	 *
-	 * @return The task.
-	 */
-	function onWeekdays() {
-		variables.days = [ 1, 2, 3, 4, 5 ];
-		return this;
-	}
-
-	/**
-	 * Runs it only on Saturday and Sunday.
-	 *
-	 * @return The task.
-	 */
-	function onWeekends() {
-		variables.days = [ 6, 7 ];
-		return this;
-	}
-
-	/**
-	 * Runs it also when the plugin starts.
-	 *
-	 * @return The task.
-	 */
-	function startNow() {
-		variables.startsNow = true;
-		return this;
+	private function daysOf( names ) {
+		var week = [ "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday" ];
+		var out = [];
+		for ( var name in ( isArray( arguments.names ) ? arguments.names : [ arguments.names ] ) ) {
+			if ( lCase( name ) == "weekdays" ) out.append( [ 1, 2, 3, 4, 5 ], true );
+			else if ( lCase( name ) == "weekends" ) out.append( [ 6, 7 ], true );
+			else if ( week.find( lCase( name ) ) > 0 ) out.append( week.find( lCase( name ) ) );
+			else refuse( "has the day " & name & "; use " & week.toList( ", " ) & ", weekdays or weekends" );
+		}
+		if ( !out.len() ) refuse( "has no days" );
+		out.sort( "numeric" );
+		return out;
 	}
 
 	/**
@@ -159,31 +94,11 @@ class {
 	}
 
 	/**
-	 * What to run.
-	 *
-	 * @return Model.function.
-	 */
-	function getJob() {
-		return variables.job;
-	}
-
-	/**
-	 * The arguments of the function.
-	 *
-	 * @return A struct.
-	 */
-	function getData() {
-		return variables.data;
-	}
-
-	/**
-	 * Checks that the task is complete and sets its first time.
+	 * Sets its first time.
 	 *
 	 * @param now The time in milliseconds.
 	 */
 	function prepare( now ) {
-		if ( !len( variables.job ) ) refuse( "does not say what to run: add .call( ""Model.function"" )" );
-		if ( !variables.seconds && !len( variables.time ) ) refuse( "does not say when: add everyMinutes(), everyDayAt() or another time" );
 		variables.next = variables.startsNow ? arguments.now : following( arguments.now );
 	}
 
@@ -245,13 +160,13 @@ class {
 	/**
 	 * The task as data.
 	 *
-	 * @return { name, job, when, next, last }: next in milliseconds; last is empty or { time, problem }.
+	 * @return { name, when, next, last }: next in milliseconds; last is empty or { time, problem }.
 	 */
 	function describe() {
 		var when = len( variables.time ) ? "at " & variables.time : "every " & ( variables.seconds % 3600 == 0 ? variables.seconds / 3600 & " hours" : ( variables.seconds % 60 == 0 ? variables.seconds / 60 & " minutes" : variables.seconds & " seconds" ) );
 		var names = [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ];
 		if ( variables.days.len() < 7 ) when &= " on " & variables.days.map( ( day ) => names[ day ] ).toList( ", " );
-		return { "name": variables.name, "job": variables.job, "when": when, "next": variables.next, "last": variables.last };
+		return { "name": variables.name, "when": when, "next": variables.next, "last": variables.last };
 	}
 
 }

@@ -1,0 +1,119 @@
+/**
+ * What a plugin may do outside its sandbox: what plugin.json asks for, and which of that the user allowed.
+ *
+ * A permission is network:WEBSITE, run:PROGRAM, read:FOLDER or write:FOLDER. What the user did not allow is blocked, also when it is new after an update.
+ */
+class {
+
+	/**
+	 * Creates them.
+	 *
+	 * @param wanted The permissions in plugin.json.
+	 * @param allowed The ones the user allowed, from plugins.json.
+	 *
+	 * @return The permissions.
+	 */
+	function init( wanted, allowed ) {
+		variables.wanted = arguments.wanted.map( ( one ) => clean( one ) );
+		variables.allowed = arguments.allowed.map( ( one ) => clean( one ) );
+		return this;
+	}
+
+	/**
+	 * Writes a permission in one way.
+	 *
+	 * @param permission As in plugin.json.
+	 *
+	 * @return kind:detail, with a website in lower case and a folder without a slash at the end.
+	 */
+	private function clean( permission ) {
+		var kind = lCase( trim( listFirst( arguments.permission, ":" ) ) );
+		var detail = trim( mid( arguments.permission, len( listFirst( arguments.permission, ":" ) ) + 2, len( arguments.permission ) ) );
+		if ( kind == "network" ) detail = lCase( detail );
+		if ( [ "read", "write" ].contains( kind ) && len( detail ) > 1 ) detail = reReplace( detail, "/+$", "" );
+		return kind & ":" & detail;
+	}
+
+	/**
+	 * Every permission the plugin asks for.
+	 *
+	 * @return An array of { permission, allowed }.
+	 */
+	function list() {
+		return variables.wanted.map( ( one ) => ( { "permission": one, "allowed": variables.allowed.contains( one ) } ) );
+	}
+
+	/**
+	 * Allows one.
+	 *
+	 * @param permission The permission.
+	 */
+	function allow( permission ) {
+		var one = clean( arguments.permission );
+		if ( !variables.allowed.contains( one ) ) variables.allowed.append( one );
+	}
+
+	/**
+	 * Takes one back.
+	 *
+	 * @param permission The permission.
+	 */
+	function deny( permission ) {
+		var taken = clean( arguments.permission );
+		variables.allowed = variables.allowed.filter( ( one ) => one != taken );
+	}
+
+	/**
+	 * What is allowed of one kind. Something the plugin no longer asks for does not count.
+	 *
+	 * @param kind network, run, read or write.
+	 *
+	 * @return An array of details: websites, programs or folders.
+	 */
+	function details( kind ) {
+		var start = arguments.kind & ":";
+		return variables.wanted.filter( ( one ) => left( one, len( start ) ) == start && variables.allowed.contains( one ) ).map( ( one ) => mid( one, len( start ) + 1, len( one ) ) );
+	}
+
+	/**
+	 * Says whether a website may be contacted.
+	 *
+	 * @param website The website: api.example.com.
+	 *
+	 * @return True when it is allowed by name, or by *.example.com.
+	 */
+	function allowsWebsite( website ) {
+		var host = lCase( arguments.website );
+		return details( "network" ).some( ( one ) => one == host || ( left( one, 2 ) == "*." && len( one ) > 3 && right( host, len( one ) - 1 ) == mid( one, 2, len( one ) ) ) );
+	}
+
+	/**
+	 * Says whether a program may be started.
+	 *
+	 * @param program Its name.
+	 *
+	 * @return True when it is allowed. A path never is.
+	 */
+	function allowsProgram( program ) {
+		return !find( "/", arguments.program ) && details( "run" ).contains( arguments.program );
+	}
+
+	/**
+	 * The folders the sandbox shows, as they are on this computer. A folder that is not there is left out.
+	 *
+	 * @param home The user's home folder.
+	 *
+	 * @return An array of { path, isWritable }.
+	 */
+	function folders( home ) {
+		var out = [];
+		for ( var kind in [ "read", "write" ] ) {
+			for ( var one in details( kind ) ) {
+				var path = one == "~" ? arguments.home : ( left( one, 2 ) == "~/" ? arguments.home & mid( one, 2, len( one ) ) : one );
+				if ( left( path, 1 ) == "/" && directoryExists( path ) ) out.append( { path: path, isWritable: kind == "write" } );
+			}
+		}
+		return out;
+	}
+
+}

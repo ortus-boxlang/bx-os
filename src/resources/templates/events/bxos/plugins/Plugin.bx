@@ -1,101 +1,114 @@
 /**
- * One running plugin: its classes found by folder, everything injected, its views, commands and timed tasks, and its queues.
+ * One plugin, inside its own sandbox: its classes, what they ask for, its views, commands, timed tasks and queues.
  *
- * PluginHost creates it. The author's classes never see it: they use what BaseView and the injected objects offer.
+ * It runs on MatchBox in the plugin's process, and on the BoxLang JVM in `bxos plugins test`. Everything outside the plugin is asked from the host:
+ * PluginLine (the connection to BxOS) or the pretend host of a test. Works with: PluginLine, PluginProgram, BaseView, PluginQueue.
  */
 class {
 
 	/**
 	 * Creates the plugin. Nothing of its code runs until start().
 	 *
-	 * @param entry name, folder, developed (true for a folder linked with `bxos plugins develop`) and manifest (plugin.json).
-	 * @param host The PluginHost.
+	 * @param entry name, folder (its code), data (its own folder for files), language (as es_MX) and classes: a struct of path (panels.Details) to a
+	 *        function that makes one.
+	 * @param host Has ask( what, data ), which waits for an answer, and tell( what, data ), which does not.
 	 *
 	 * @return The plugin.
 	 */
 	function init( entry, host ) {
 		variables.name = arguments.entry.name;
 		variables.folder = arguments.entry.folder;
-		variables.developed = arguments.entry.developed ?: false;
-		variables.manifest = arguments.entry.manifest;
+		variables.data = arguments.entry.data;
+		variables.language = arguments.entry.language ?: "";
+		variables.makers = arguments.entry.classes;
 		variables.host = arguments.host;
-		variables.models = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
-		// one thread at a time makes and wires an object; the same thread may come back for a model that needs another
-		variables.making = createObject( "java", "java.util.concurrent.locks.ReentrantLock" ).init();
+		variables.reader = new bxos.plugins.Annotations();
+		variables.models = {};
+		variables.services = {};
 		variables.views = {};
-		variables.interceptors = [];
+		variables.interceptors = {};
 		variables.queues = {};
-		variables.listen = [];
-		variables.settings = "";
-		variables.configuration = "";
-		variables.secrets = {};
-		variables.reserved = [];
+		variables.listeners = [];
 		variables.commands = {};
 		variables.tasks = [];
+		variables.clickable = {};
+		variables.reserved = [];
+		variables.settings = "";
+		variables.configuration = "";
 		variables.translations = "";
 		return this;
 	}
 
-	// ---- starting and stopping ----
+	// ---- what BxOS asks ----
 
 	/**
-	 * Loads every class of the plugin, injects what they ask for and calls onLoad(). Throws when something is wrong.
+	 * Does what BxOS asks.
+	 *
+	 * @param what start, stop, view, hear, command, task or settings.
+	 * @param data What it needs, see the function of each.
+	 *
+	 * @return The answer, as data.
+	 */
+	function answer( what, data = {} ) {
+		switch ( arguments.what ) {
+			case "start": return start();
+			case "stop": return stop();
+			case "view": return show( arguments.data );
+			case "hear": return hear( arguments.data );
+			case "command": return command( arguments.data.name, arguments.data.words ?: [], arguments.data.options ?: {} );
+			case "task": return runJob( arguments.data.job );
+			case "settings": return settingsChanged( arguments.data.values );
+		}
+		throw( type = "bxos.failed", message = "a plugin does not know " & arguments.what );
+	}
+
+	/**
+	 * Makes every class of the plugin, injects what they ask for and calls onLoad(). Throws when something is wrong.
+	 *
+	 * @return What the plugin has, see describe().
 	 */
 	function start() {
-		variables.host.map( "/bxosplugins/" & variables.name, variables.folder );
-		variables.reserved = functionNames( new bxos.plugins.BaseView() );
-		if ( !fileExists( variables.folder & "/PluginConfig.bx" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx is missing" );
-		variables.translations = new bxos.plugins.Translations( variables.folder & "/translations" );
-		variables.configuration = make( "PluginConfig" );
-		if ( !structKeyExists( variables.configuration, "$describe" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx must extend bxos.plugins.BasePlugin" );
+		variables.reserved = variables.reader.functionsOf( new bxos.plugins.BaseView() ).map( ( one ) => lCase( one.name ) );
+		variables.translations = new bxos.plugins.Translations( variables.folder & "/translations", variables.language );
+		if ( !structKeyExists( variables.makers, "PluginConfig" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx is missing" );
+		variables.configuration = make( "PluginConfig", "bxos.plugins.BasePlugin" );
 		variables.configuration.$belongsTo( this );
-		var described = variables.configuration.$describe();
-		variables.queues = described.queues;
-		variables.listen = described.listen;
-		variables.settings = new bxos.plugins.PluginSettings( variables.name, described.settings, variables.host.settingsFile( variables.name ), ( secret ) => readSecret( secret ) );
+		variables.settings = new bxos.plugins.PluginSettings( variables.reader.propertiesOf( variables.configuration ), variables.translations, variables.host );
+		variables.settings.accept( variables.host.ask( "settings", { "declared": variables.settings.getDeclared() } ) );
+		var queues = variables.configuration.$describe().queues;
+		for ( var queue in queues ) variables.queues[ queue ] = new bxos.plugins.PluginQueue( queues[ queue ] );
 		wire( variables.configuration );
-		for ( var interceptor in classes( "interceptors" ) ) variables.interceptors.append( wire( make( "interceptors." & interceptor ) ) );
-		for ( var kind in [ "widgets", "panels" ] ) {
-			for ( var found in classes( kind ) ) {
-				var key = lCase( found );
-				if ( structKeyExists( variables.views, key ) ) throw( type = "bxos.failed", message = "two views are called " & found & "; a widget and a panel need different names" );
-				var one = make( kind & "." & found );
-				if ( !structKeyExists( one, "$prepare" ) ) throw( type = "bxos.failed", message = kind & "/" & found & ".bx must extend bxos.plugins." & ( kind == "widgets" ? "BaseWidget" : "BasePanel" ) );
-				one.$prepare( this, key );
-				variables.views[ key ] = { name: found, kind: kind == "widgets" ? "widget" : "panel", view: wire( one ), refreshed: getTickCount() };
-			}
+		findTasks( "PluginConfig", variables.configuration );
+		for ( var interceptor in classes( "interceptors" ) ) {
+			variables.interceptors[ interceptor ] = wire( make( "interceptors." & interceptor ) );
+			findListeners( interceptor, "", variables.interceptors[ interceptor ] );
 		}
+		for ( var kind in [ "widgets", "panels" ] ) for ( var found in classes( kind ) ) startView( kind, found );
 		for ( var command in classes( "commands" ) ) {
-			var about = describeCommand( command, make( "commands." & command ) );
+			var about = describeCommand( command, make( "commands." & command, "bxos.plugins.BaseCommand" ) );
 			variables.commands[ about.name ] = about;
 		}
+		// a class that cannot be made shows when the plugin starts, not at the first click
+		for ( var place in [ "models", "handlers" ] ) for ( var one in classes( place ) ) findTasks( one, model( one ) );
 		variables.configuration.onLoad();
-		if ( fileExists( variables.folder & "/config/Scheduler.bx" ) ) prepareTasks();
+		return describe();
 	}
 
 	/**
-	 * Reads config/Scheduler.bx.
-	 */
-	private function prepareTasks() {
-		var scheduler = make( "config.Scheduler" );
-		if ( !structKeyExists( scheduler, "$describe" ) || !structKeyExists( scheduler, "task" ) ) throw( type = "bxos.failed", message = "config/Scheduler.bx must extend bxos.plugins.BaseScheduler" );
-		wire( scheduler.$belongsTo( this ) );
-		var found = scheduler.$describe();
-		for ( var one in found ) {
-			one.prepare( milliseconds() );
-			// a wrong name shows when the plugin starts, not at night
-			findJob( one.getJob() );
-		}
-		variables.tasks = found;
-	}
-
-	/**
-	 * The time.
+	 * Makes one widget or panel.
 	 *
-	 * @return Milliseconds since 1970.
+	 * @param kind widgets or panels.
+	 * @param className Its class name.
 	 */
-	private function milliseconds() {
-		return createObject( "java", "java.lang.System" ).currentTimeMillis();
+	private function startView( kind, className ) {
+		var key = lCase( arguments.className );
+		if ( structKeyExists( variables.views, key ) ) throw( type = "bxos.failed", message = "two views are called " & arguments.className & "; a widget and a panel need different names" );
+		var isWidget = arguments.kind == "widgets";
+		var one = make( arguments.kind & "." & arguments.className, isWidget ? "bxos.plugins.BaseWidget" : "bxos.plugins.BasePanel" );
+		one.$prepare( this, key );
+		variables.clickable[ key ] = variables.reader.functionsOf( one ).filter( ( found ) => found.isPublic && !variables.reserved.contains( lCase( found.name ) ) ).map( ( found ) => lCase( found.name ) );
+		variables.views[ key ] = { name: arguments.className, kind: isWidget ? "widget" : "panel", view: wire( one ) };
+		findListeners( arguments.className, key, one );
 	}
 
 	/**
@@ -106,6 +119,65 @@ class {
 	}
 
 	/**
+	 * Does one thing with a view and draws it. BxOS asks one thing of a view at a time.
+	 *
+	 * @param data view (its channel name) and step: open, read, change (name, value), action (name, arguments), refresh, draw, event (name, message)
+	 *        or close. open also has again: true to load a view that is open already.
+	 *
+	 * @return { isOpen, content }: the drawing, without content when nobody has the view open.
+	 */
+	private function show( data ) {
+		if ( !structKeyExists( variables.views, arguments.data.view ) ) throw( type = "bxos.unknown-channel", message = "the plugin " & variables.name & " has no view " & arguments.data.view );
+		var view = variables.views[ arguments.data.view ].view;
+		var step = arguments.data.step;
+		if ( [ "open", "read", "change", "action" ].contains( step ) && ( !view.$isOpened() || ( arguments.data.again ?: false ) ) ) view.$open();
+		if ( !view.$isOpened() ) return { "isOpen": false };
+		switch ( step ) {
+			case "change":
+				view.$change( arguments.data.name, arguments.data.value );
+				break;
+			case "action":
+				view.$action( arguments.data.name, arguments.data.arguments ?: {} );
+				break;
+			case "refresh":
+				view.$refresh();
+				break;
+			case "event":
+				view[ arguments.data.name ]( new bxos.plugins.PluginMessage( arguments.data.message ) );
+				break;
+			case "close":
+				view.$close();
+				return { "isOpen": false };
+		}
+		return { "isOpen": true, "content": view.$draw() };
+	}
+
+	/**
+	 * Gives one message to one function of an interceptor.
+	 *
+	 * @param data className, name (the function) and message.
+	 */
+	private function hear( data ) {
+		var interceptor = variables.interceptors[ arguments.data.className ];
+		interceptor[ arguments.data.name ]( new bxos.plugins.PluginMessage( arguments.data.message ) );
+	}
+
+	/**
+	 * Takes new settings and gives them to every object that asked for one.
+	 *
+	 * @param values The values by name.
+	 */
+	private function settingsChanged( values ) {
+		variables.settings.accept( arguments.values );
+		wire( variables.configuration, true );
+		for ( var interceptor in variables.interceptors ) wire( variables.interceptors[ interceptor ], true );
+		for ( var key in variables.views ) wire( variables.views[ key ].view, true );
+		for ( var one in variables.models ) wire( variables.models[ one ], true );
+	}
+
+	// ---- classes and injection ----
+
+	/**
 	 * The classes in one of the plugin's folders.
 	 *
 	 * @param kind widgets, panels, models, interceptors, handlers or commands.
@@ -113,9 +185,9 @@ class {
 	 * @return An array of class names, sorted.
 	 */
 	private function classes( kind ) {
-		var path = variables.folder & "/" & arguments.kind;
-		if ( !directoryExists( path ) ) return [];
-		var out = directoryList( path, false, "name", "*.bx" ).map( ( file ) => left( file, len( file ) - 3 ) );
+		var start = arguments.kind & ".";
+		var out = [];
+		for ( var path in variables.makers ) if ( left( path, len( start ) ) == start ) out.append( mid( path, len( start ) + 1, len( path ) ) );
 		out.sort( "text" );
 		return out;
 	}
@@ -124,31 +196,19 @@ class {
 	 * Creates one class of the plugin.
 	 *
 	 * @param path The class under the plugin's folder: panels.Details.
+	 * @param base The class of BxOS it must extend, or empty for any.
 	 *
 	 * @return The object.
 	 */
-	private function make( path ) {
-		var full = "bxosplugins." & variables.name & "." & arguments.path;
-		return new "#full#"();
+	private function make( path, base = "" ) {
+		var maker = variables.makers[ arguments.path ];
+		var made = maker();
+		if ( len( arguments.base ) && !isInstanceOf( made, arguments.base ) ) throw( type = "bxos.failed", message = replace( arguments.path, ".", "/" ) & ".bx must extend " & arguments.base );
+		return made;
 	}
 
 	/**
-	 * The names of the functions of an object.
-	 *
-	 * @param object The object.
-	 *
-	 * @return An array of names in lower case.
-	 */
-	private function functionNames( object ) {
-		var out = [];
-		for ( var key in arguments.object ) out.append( lCase( key ) );
-		return out;
-	}
-
-	// ---- injection ----
-
-	/**
-	 * Gives an object what its properties ask for with inject="...".
+	 * Gives an object what its properties ask for with @Inject( "..." ). The settings of PluginConfig.bx are set too.
 	 *
 	 * @param object The object.
 	 * @param onlySettings True to set only the settings again, after one changed.
@@ -156,15 +216,13 @@ class {
 	 * @return The object.
 	 */
 	private function wire( object, onlySettings = false ) {
-		var known = getMetadata( arguments.object );
-		while ( isStruct( known ) && !structIsEmpty( known ) ) {
-			for ( var one in ( known.properties ?: [] ) ) {
-				var wanted = one.annotations?.inject ?: ( one.inject ?: "" );
-				if ( !len( wanted ) ) continue;
-				if ( arguments.onlySettings && left( wanted, 13 ) != "bxos:setting:" ) continue;
-				invoke( arguments.object, "set" & one.name, [ resolve( wanted ) ] );
-			}
-			known = known.extends ?: {};
+		for ( var one in variables.reader.propertiesOf( arguments.object ) ) {
+			var wanted = structKeyExists( one.annotations, "Inject" ) ? one.annotations.Inject : "";
+			// a secret is only read when it is used
+			if ( !len( wanted ) && structKeyExists( one.annotations, "Setting" ) && ( !isStruct( one.annotations.Setting ) || ( one.annotations.Setting.kind ?: "" ) != "secret" ) ) wanted = "bxos:setting:" & one.name;
+			if ( !len( wanted ) || ( arguments.onlySettings && left( wanted, 13 ) != "bxos:setting:" ) ) continue;
+			var setter = "set" & one.name;
+			arguments.object[ setter ]( resolve( wanted ) );
 		}
 		return arguments.object;
 	}
@@ -178,84 +236,52 @@ class {
 	 */
 	private function resolve( wanted ) {
 		if ( left( arguments.wanted, 13 ) == "bxos:setting:" ) return setting( mid( arguments.wanted, 14, len( arguments.wanted ) ) );
-		switch ( arguments.wanted ) {
-			case "bxos:settings": return variables.settings;
-			case "bxos:events": return service( "events", () => variables.host.events( ( type, data ) => broadcast( type, data ) ) );
-			case "bxos:translations": return variables.translations;
-			case "bxos:log": return service( "log", () => new bxos.plugins.PluginLog( variables.name, ( text, level ) => variables.host.writeLine( variables.name, text, level ) ) );
-			case "bxos:storage": return service( "storage", () => new bxos.plugins.PluginStorage( variables.host.storageFolder( variables.name ) ) );
-			case "bxos:http": return service( "http", () => new bxos.plugins.PluginHttp( variables.manifest.permissions ?: [], variables.host.contactsFile( variables.name ), ( website, isBlocked ) => variables.host.onContact( variables.name, variables.manifest.title, website, isBlocked ) ) );
-			case "bxos:shell": return service( "shell", () => new bxos.plugins.PluginShell( variables.name, variables.manifest.title, variables.host.shell() ) );
-		}
-		if ( left( arguments.wanted, 5 ) == "bxos:" ) throw( type = "bxos.failed", message = "there is nothing called " & arguments.wanted & " to inject" );
-		return model( arguments.wanted );
+		if ( left( arguments.wanted, 5 ) != "bxos:" ) return model( arguments.wanted );
+		if ( !structKeyExists( variables.services, arguments.wanted ) ) variables.services[ arguments.wanted ] = makeService( arguments.wanted );
+		return variables.services[ arguments.wanted ];
 	}
 
 	/**
-	 * Gives an object that exists once per plugin, making it the first time.
+	 * Makes one of the objects BxOS offers.
 	 *
-	 * @param key Its name.
-	 * @param maker A function that makes it.
+	 * @param wanted bxos:settings, bxos:events, bxos:log, bxos:storage, bxos:http, bxos:shell or bxos:translations.
 	 *
 	 * @return The object.
 	 */
-	private function service( key, maker ) {
-		variables.making.lockInterruptibly();
-		try {
-			if ( !variables.models.containsKey( "bxos:" & arguments.key ) ) variables.models.put( "bxos:" & arguments.key, arguments.maker() );
-			return variables.models.get( "bxos:" & arguments.key );
-		} finally {
-			variables.making.unlock();
+	private function makeService( wanted ) {
+		switch ( arguments.wanted ) {
+			case "bxos:settings": return variables.settings;
+			case "bxos:translations": return variables.translations;
+			case "bxos:events": return new bxos.plugins.PluginEvents( variables.host );
+			case "bxos:log": return new bxos.plugins.PluginLog( variables.host );
+			case "bxos:storage": return new bxos.plugins.PluginStorage( variables.data );
+			case "bxos:http": return new bxos.plugins.PluginHttp( variables.host );
+			case "bxos:shell": return new bxos.plugins.PluginShell( variables.host );
 		}
+		throw( type = "bxos.failed", message = "there is nothing called " & arguments.wanted & " to inject" );
 	}
 
 	/**
-	 * Gives a model or a handler of the plugin. Each is created once. Two that ask for each other get each other.
+	 * Gives a model or a handler of the plugin. Each is made once. Two that ask for each other get each other.
 	 *
 	 * @param wanted The class name, in models/ or handlers/.
 	 *
 	 * @return The object.
 	 */
 	function model( wanted ) {
-		variables.making.lockInterruptibly();
-		try {
-			if ( variables.models.containsKey( arguments.wanted ) ) return variables.models.get( arguments.wanted );
-			for ( var kind in [ "models", "handlers" ] ) {
-				if ( !classes( kind ).contains( arguments.wanted ) ) continue;
-				var made = make( kind & "." & arguments.wanted );
-				variables.models.put( arguments.wanted, made );
-				try {
-					wire( made );
-					if ( structKeyExists( made, "onReady" ) ) made.onReady();
-				} catch ( any e ) {
-					// never keep one that is only half ready
-					variables.models.remove( arguments.wanted );
-					rethrow;
-				}
-				return made;
-			}
-		} finally {
-			variables.making.unlock();
+		if ( structKeyExists( variables.models, arguments.wanted ) ) return variables.models[ arguments.wanted ];
+		for ( var kind in [ "models", "handlers" ] ) {
+			if ( !structKeyExists( variables.makers, kind & "." & arguments.wanted ) ) continue;
+			var made = make( kind & "." & arguments.wanted );
+			variables.models[ arguments.wanted ] = made;
+			wire( made );
+			if ( structKeyExists( made, "onReady" ) ) made.onReady();
+			return made;
 		}
 		throw( type = "bxos.failed", message = "there is no class " & arguments.wanted & " in models/ or handlers/" );
 	}
 
-	/**
-	 * Reads a secret through `bxos secrets`, and remembers it for a minute.
-	 *
-	 * @param secret The secret's name.
-	 *
-	 * @return Its value, or an empty string.
-	 */
-	private function readSecret( secret ) {
-		var kept = variables.secrets[ arguments.secret ] ?: {};
-		if ( !structIsEmpty( kept ) && getTickCount() - kept.at < 60000 ) return kept.value;
-		var value = variables.host.readSecret( arguments.secret );
-		variables.secrets[ arguments.secret ] = { value: value, at: getTickCount() };
-		return value;
-	}
-
-	// ---- settings ----
+	// ---- what the classes use ----
 
 	/**
 	 * Reads one setting.
@@ -269,45 +295,42 @@ class {
 	}
 
 	/**
-	 * The settings object.
+	 * The texts in the user's language.
 	 *
-	 * @return The PluginSettings.
+	 * @return The Translations.
 	 */
-	function getSettings() {
-		return variables.settings;
+	function getTranslations() {
+		return variables.translations;
 	}
 
 	/**
-	 * Gives every object the settings again, after one changed.
+	 * What reads annotations.
+	 *
+	 * @return The Annotations.
 	 */
-	function settingsChanged() {
-		variables.secrets = {};
-		wire( variables.configuration, true );
-		for ( var interceptor in variables.interceptors ) wire( interceptor, true );
-		for ( var key in variables.views ) wire( variables.views[ key ].view, true );
-		for ( var one in variables.models.keySet().toArray() ) if ( left( one, 5 ) != "bxos:" ) wire( variables.models.get( one ), true );
+	function annotations() {
+		return variables.reader;
 	}
 
-	// ---- what the views use ----
-
 	/**
-	 * Says whether a click may not call a function because the base class owns it.
+	 * Says whether a click may call a function of a view: a public one the author wrote.
 	 *
+	 * @param view The view's channel name.
 	 * @param wanted The function name.
 	 *
-	 * @return True when it is reserved.
+	 * @return True when it may.
 	 */
-	function isReserved( wanted ) {
-		return variables.reserved.contains( lCase( arguments.wanted ) );
+	function isClickable( view, wanted ) {
+		return variables.clickable[ arguments.view ].contains( lCase( arguments.wanted ) );
 	}
 
 	/**
-	 * Draws a view again.
+	 * Asks for a view to be drawn again.
 	 *
 	 * @param view The view's channel name.
 	 */
 	function update( view ) {
-		variables.host.update( variables.name, arguments.view );
+		variables.host.tell( "update", { "view": arguments.view } );
 	}
 
 	/**
@@ -317,11 +340,11 @@ class {
 	 * @param data What it says.
 	 */
 	function broadcast( type, data = {} ) {
-		variables.host.broadcast( variables.name, arguments.type, arguments.data );
+		variables.host.tell( "broadcast", { "type": arguments.type, "data": arguments.data } );
 	}
 
 	/**
-	 * Runs a function of a model on a queue.
+	 * Runs a function of a model on a queue. The plugin hears QUEUE.done or QUEUE.failed when it ends.
 	 *
 	 * @param queue A queue named in PluginConfig.bx.
 	 * @param job Model.function.
@@ -330,7 +353,28 @@ class {
 	function enqueue( queue, job, data = {} ) {
 		if ( !structKeyExists( variables.queues, arguments.queue ) ) throw( type = "bxos.failed", message = "PluginConfig.bx has no queue " & arguments.queue );
 		var found = findJob( arguments.job );
-		variables.host.enqueue( variables.name, arguments.queue, variables.queues[ arguments.queue ], () => invoke( found.target, found.method, data ), arguments.data );
+		var line = arguments.queue;
+		var given = arguments.data;
+		var taken = variables.queues[ line ].offer( () => {
+			try {
+				var result = found.target[ found.method ]( argumentCollection = given );
+				broadcast( line & ".done", { "result": plain( result ), "data": given } );
+			} catch ( any e ) {
+				broadcast( line & ".failed", { "message": variables.host.explain( e ), "data": given } );
+			}
+		} );
+		if ( !taken ) throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
+	}
+
+	/**
+	 * Makes sure an answer can be sent as data.
+	 *
+	 * @param value What a function gave.
+	 *
+	 * @return The value, or an empty string for nothing and for an object.
+	 */
+	private function plain( value ) {
+		return isNull( arguments.value ) || isObject( arguments.value ) ? "" : arguments.value;
 	}
 
 	/**
@@ -342,16 +386,67 @@ class {
 	 */
 	private function findJob( job ) {
 		if ( listLen( arguments.job, "." ) != 2 ) throw( type = "bxos.failed", message = "a job is written as Model.function, not " & arguments.job );
-		var target = model( listFirst( arguments.job, "." ) );
+		var wanted = listFirst( arguments.job, "." );
+		var target = wanted == "PluginConfig" ? variables.configuration : model( wanted );
 		var method = listLast( arguments.job, "." );
-		if ( !structKeyExists( target, method ) ) throw( type = "bxos.failed", message = listFirst( arguments.job, "." ) & " has no function " & method );
+		if ( !structKeyExists( target, method ) ) throw( type = "bxos.failed", message = wanted & " has no function " & method );
 		return { target: target, method: method };
 	}
 
-	// ---- commands and timed tasks ----
+	// ---- timed tasks and events ----
 
 	/**
-	 * Reads what a command is called and takes.
+	 * Finds the functions of a class with @Schedule.
+	 *
+	 * @param className Its class name.
+	 * @param object The object.
+	 */
+	private function findTasks( className, object ) {
+		for ( var one in variables.reader.functionsOf( arguments.object, true ) ) {
+			if ( !structKeyExists( one.annotations, "Schedule" ) ) continue;
+			var job = arguments.className & "." & one.name;
+			if ( !isStruct( one.annotations.Schedule ) ) throw( type = "bxos.failed", message = "@Schedule on " & job & " needs a struct, such as { everyMinutes : 30 }" );
+			if ( one.parameters.some( ( parameter ) => parameter.required ?: false ) ) throw( type = "bxos.failed", message = job & " has @Schedule, so it cannot have required arguments" );
+			variables.tasks.append( { "job": job, "when": one.annotations.Schedule } );
+		}
+	}
+
+	/**
+	 * Runs a timed task now.
+	 *
+	 * @param job Model.function.
+	 *
+	 * @return What the function gives, as data.
+	 */
+	private function runJob( job ) {
+		var found = findJob( arguments.job );
+		return plain( found.target[ found.method ]() );
+	}
+
+	/**
+	 * Finds what a class wants to hear: functions such as onUsbAdded for the system and the plugin itself, and functions with @Listen for another plugin.
+	 *
+	 * @param className Its class name.
+	 * @param view Its channel name when it is a view, else empty.
+	 * @param object The object.
+	 */
+	private function findListeners( className, view, object ) {
+		for ( var one in variables.reader.functionsOf( arguments.object ) ) {
+			var heard = { "className": arguments.className, "view": arguments.view, "name": one.name, "channel": "", "event": "" };
+			if ( structKeyExists( one.annotations, "Listen" ) ) {
+				var wanted = one.annotations.Listen;
+				if ( !isStruct( wanted ) || !len( wanted.channel ?: "" ) || !len( wanted.event ?: "" ) ) throw( type = "bxos.failed", message = "@Listen on " & arguments.className & "." & one.name & " needs { channel : ""plugin:NAME"", event : ""some.event"" }" );
+				heard.channel = wanted.channel;
+				heard.event = lCase( wanted.event );
+			} else if ( !one.isPublic || !reFind( "^on[A-Z]", one.name ) || [ "onClose", "onLoad", "onUnload", "onReady" ].containsNoCase( one.name ) ) continue;
+			variables.listeners.append( heard );
+		}
+	}
+
+	// ---- commands ----
+
+	/**
+	 * Reads what a command is called and takes, from run() and its annotations.
 	 *
 	 * @param className Its class name.
 	 * @param object An instance.
@@ -359,49 +454,91 @@ class {
 	 * @return { name, className, summary, usage, parameters }.
 	 */
 	private function describeCommand( className, object ) {
-		if ( !structKeyExists( arguments.object, "$belongsTo" ) || !structKeyExists( arguments.object, "run" ) ) throw( type = "bxos.failed", message = "commands/" & arguments.className & ".bx must extend bxos.plugins.BaseCommand" );
-		var known = getMetadata( arguments.object );
-		var runs = ( known.functions ?: [] ).filter( ( one ) => compareNoCase( one.name, "run" ) == 0 );
+		var runs = variables.reader.functionsOf( arguments.object, true ).filter( ( one ) => compareNoCase( one.name, "run" ) == 0 );
 		if ( !runs.len() ) throw( type = "bxos.failed", message = "commands/" & arguments.className & ".bx has no function run()" );
-		var parameters = runs[ 1 ].parameters.map( ( one ) => ( { "name": one.name, "type": lCase( one.type ?: "any" ), "required": one.required ?: false } ) );
-		var name = lCase( reReplace( arguments.className, "([a-z0-9])([A-Z])", "\1-\2", "all" ) );
+		var parameters = runs[ 1 ].parameters.map( ( one ) => {
+			var notes = one.annotations ?: {};
+			return { "name": one.name, "type": lCase( one.type ?: "any" ), "required": one.required ?: false, "description": say( notes.Description ?: "" ), "options": notes.Options ?: [], "range": notes.Range ?: {} };
+		} );
+		var name = dashed( arguments.className );
 		var usage = "bxos plugins run " & variables.name & " " & name;
 		for ( var one in parameters ) usage &= one.required ? " " & uCase( one.name ) : " [" & ( one.type == "boolean" ? "--" & one.name : uCase( one.name ) ) & "]";
-		return { "name": name, "className": arguments.className, "summary": runs[ 1 ].documentation?.hint ?: ( known.documentation?.hint ?: "" ), "usage": usage, "parameters": parameters };
+		return { "name": name, "className": arguments.className, "summary": say( runs[ 1 ].annotations.Description ?: "" ), "usage": usage, "parameters": parameters };
 	}
 
 	/**
-	 * The commands as data.
+	 * Looks a text of an annotation up in the translations.
 	 *
-	 * @return An array of { name, summary, usage }, sorted by name.
+	 * @param text The text, or the name of one.
+	 *
+	 * @return The text for the user.
 	 */
-	function describeCommands() {
-		var names = structKeyArray( variables.commands );
-		names.sort( "text" );
-		return names.map( ( name ) => ( { "name": name, "summary": variables.commands[ name ].summary, "usage": variables.commands[ name ].usage } ) );
+	private function say( text ) {
+		return len( arguments.text ) ? variables.translations.translate( arguments.text ) : "";
 	}
 
 	/**
-	 * Finds what a command must do with what the user typed. Nothing runs yet.
+	 * Writes a class name as a command: ShowCities is show-cities.
+	 *
+	 * @param className The class name.
+	 *
+	 * @return The command.
+	 */
+	private function dashed( className ) {
+		var out = "";
+		var wasSmall = false;
+		for ( var letter in listToArray( arguments.className, "" ) ) {
+			var isLarge = reFind( "[A-Z]", letter ) > 0;
+			if ( isLarge && wasSmall ) out &= "-";
+			out &= lCase( letter );
+			wasSmall = !isLarge;
+		}
+		return out;
+	}
+
+	/**
+	 * Runs a command with what the user typed.
 	 *
 	 * @param wanted The command's name.
 	 * @param words The words after it.
 	 * @param options What was typed as --name=value, by name.
 	 *
-	 * @return A function that runs it and gives its result. Throws bxos.usage when the words do not fit.
+	 * @return What run() gives. Throws bxos.usage when the words do not fit.
 	 */
-	function command( wanted, words = [], options = {} ) {
+	private function command( wanted, words, options ) {
 		if ( !structKeyExists( variables.commands, arguments.wanted ) ) throw( type = "bxos.usage", message = "the plugin " & variables.name & " has no command " & arguments.wanted & ( structIsEmpty( variables.commands ) ? "" : ". It has: " & describeCommands().map( ( one ) => one.name ).toList( ", " ) ) );
 		var about = variables.commands[ arguments.wanted ];
+		var given = fill( about, arguments.wanted, arguments.words, arguments.options );
+		for ( var one in about.parameters ) {
+			if ( structKeyExists( given, one.name ) ) given[ one.name ] = check( one, given[ one.name ] );
+			else if ( one.required ) throw( type = "bxos.usage", message = one.name & " is missing. Usage: " & about.usage );
+		}
+		var result = wire( make( "commands." & about.className ).$belongsTo( this ) ).run( argumentCollection = given );
+		if ( !isNull( result ) && isObject( result ) ) throw( type = "bxos.failed", message = "run() must return a text, a list or a struct" );
+		return isNull( result ) ? "" : result;
+	}
+
+	/**
+	 * Puts the words and options on the arguments of a command.
+	 *
+	 * @param about The command, see describeCommand().
+	 * @param name Its name as the user typed it.
+	 * @param words The words.
+	 * @param options The options.
+	 *
+	 * @return The arguments by name.
+	 */
+	private function fill( about, name, words, options ) {
 		var given = {};
 		for ( var option in arguments.options ) {
-			var fitting = about.parameters.filter( ( one ) => compareNoCase( one.name, replace( option, "-", "", "all" ) ) == 0 );
-			if ( !fitting.len() ) throw( type = "bxos.usage", message = arguments.wanted & " does not take --" & option & ". Usage: " & about.usage );
+			var plainName = replace( option, "-", "", "all" );
+			var fitting = arguments.about.parameters.filter( ( one ) => compareNoCase( one.name, plainName ) == 0 );
+			if ( !fitting.len() ) throw( type = "bxos.usage", message = arguments.name & " does not take --" & option & ". Usage: " & arguments.about.usage );
 			given[ fitting[ 1 ].name ] = arguments.options[ option ];
 		}
-		var open = about.parameters.filter( ( one ) => !structKeyExists( given, one.name ) );
+		var open = arguments.about.parameters.filter( ( one ) => !structKeyExists( given, one.name ) );
 		for ( var place = 1; place <= arguments.words.len(); place++ ) {
-			if ( place > open.len() ) throw( type = "bxos.usage", message = "too many words. Usage: " & about.usage );
+			if ( place > open.len() ) throw( type = "bxos.usage", message = "too many words. Usage: " & arguments.about.usage );
 			// a last argument that is an array takes every word that is left
 			if ( open[ place ].type == "array" ) {
 				given[ open[ place ].name ] = arguments.words.slice( place );
@@ -409,138 +546,74 @@ class {
 			}
 			given[ open[ place ].name ] = arguments.words[ place ];
 		}
-		for ( var one in about.parameters ) {
-			if ( !structKeyExists( given, one.name ) ) {
-				if ( one.required ) throw( type = "bxos.usage", message = one.name & " is missing. Usage: " & about.usage );
-				continue;
-			}
-			var value = given[ one.name ];
-			if ( [ "numeric", "integer" ].contains( one.type ) && !isNumeric( value ) ) throw( type = "bxos.usage", message = one.name & " must be a number, not " & value );
-			if ( one.type == "boolean" && !isBoolean( value ) ) throw( type = "bxos.usage", message = one.name & " is true or false, not " & value );
-			if ( one.type == "array" && !isArray( value ) ) given[ one.name ] = [ value ];
+		return given;
+	}
+
+	/**
+	 * Checks one argument against its type and its annotations options and range.
+	 *
+	 * @param about The argument, see describeCommand().
+	 * @param value What the user typed.
+	 *
+	 * @return The value with the right type. Throws bxos.usage.
+	 */
+	private function check( about, value ) {
+		var good = arguments.value;
+		var name = arguments.about.name;
+		if ( [ "numeric", "integer" ].contains( arguments.about.type ) ) {
+			if ( !isNumeric( good ) ) throw( type = "bxos.usage", message = name & " must be a number, not " & good );
+			good = val( good );
 		}
-		return () => wire( make( "commands." & about.className ).$belongsTo( this ) ).run( argumentCollection = given );
+		if ( arguments.about.type == "boolean" ) {
+			if ( !isBoolean( good ) ) throw( type = "bxos.usage", message = name & " is true or false, not " & good );
+			good = !!good;
+		}
+		if ( arguments.about.type == "array" && !isArray( good ) ) good = [ good ];
+		if ( arguments.about.options.len() && !arguments.about.options.some( ( one ) => toString( one ) == toString( good ) ) ) throw( type = "bxos.usage", message = name & " must be one of " & arguments.about.options.toList( ", " ) );
+		var range = arguments.about.range;
+		if ( structKeyExists( range, "min" ) && good < range.min ) throw( type = "bxos.usage", message = name & " must be " & range.min & " or more" );
+		if ( structKeyExists( range, "max" ) && good > range.max ) throw( type = "bxos.usage", message = name & " must be " & range.max & " or less" );
+		return good;
+	}
+
+	// ---- the plugin as data ----
+
+	/**
+	 * What the plugin has, for BxOS: what to show, when to run it and what it wants to hear.
+	 *
+	 * @return { views, listeners, tasks, commands }.
+	 */
+	function describe() {
+		return { "views": describeViews(), "listeners": variables.listeners, "tasks": variables.tasks, "commands": describeCommands() };
 	}
 
 	/**
-	 * The timed tasks.
+	 * The commands as data.
 	 *
-	 * @return An array of ScheduledTask.
+	 * @return An array of { name, summary, usage, parameters }, sorted by name.
 	 */
-	function getTasks() {
-		return variables.tasks;
+	private function describeCommands() {
+		var names = structKeyArray( variables.commands );
+		names.sort( "text" );
+		return names.map( ( name ) => {
+			var one = variables.commands[ name ];
+			return { "name": one.name, "summary": one.summary, "usage": one.usage, "parameters": one.parameters };
+		} );
 	}
 
 	/**
-	 * Runs the function of a timed task now.
+	 * The views as data.
 	 *
-	 * @param task The ScheduledTask.
-	 *
-	 * @return What the function gives.
+	 * @return An array of { name, title, kind, size, placement, refreshSeconds }, sorted by name.
 	 */
-	function runTask( task ) {
-		var found = findJob( arguments.task.getJob() );
-		return invoke( found.target, found.method, arguments.task.getData() );
-	}
-
-	/**
-	 * The texts in the user's language.
-	 *
-	 * @return The Translations.
-	 */
-	function getTranslations() {
-		return variables.translations;
-	}
-
-	// ---- what the host asks ----
-
-	/**
-	 * One view with its details.
-	 *
-	 * @param wanted The view's channel name.
-	 *
-	 * @return { name, kind, view, refreshed }.
-	 */
-	function view( wanted ) {
-		if ( !structKeyExists( variables.views, arguments.wanted ) ) throw( type = "bxos.unknown-channel", message = "the plugin " & variables.name & " has no view " & arguments.wanted );
-		return variables.views[ arguments.wanted ];
-	}
-
-	/**
-	 * All views.
-	 *
-	 * @return A struct of channel name to { name, kind, view, refreshed }.
-	 */
-	function getViews() {
-		return variables.views;
-	}
-
-	/**
-	 * The interceptors.
-	 *
-	 * @return An array of objects.
-	 */
-	function getInterceptors() {
-		return variables.interceptors;
-	}
-
-	/**
-	 * The channels of other plugins this one listens to.
-	 *
-	 * @return An array of channel names.
-	 */
-	function getListen() {
-		return variables.listen;
-	}
-
-	/**
-	 * The plugin's folder.
-	 *
-	 * @return The path.
-	 */
-	function getFolder() {
-		return variables.folder;
-	}
-
-	/**
-	 * Says whether the plugin is a folder linked with `bxos plugins develop`.
-	 *
-	 * @return True when it is.
-	 */
-	function isDeveloped() {
-		return variables.developed;
-	}
-
-	/**
-	 * The views as data, for the shell adapter and `bxos plugins show`.
-	 *
-	 * @return An array of { name, title, kind, size, placement, refreshSeconds }.
-	 */
-	function describeViews() {
-		var out = [];
+	private function describeViews() {
 		var keys = structKeyArray( variables.views );
 		keys.sort( "text" );
-		for ( var key in keys ) {
+		return keys.map( ( key ) => {
 			var one = { "name": key, "title": variables.views[ key ].name, "kind": variables.views[ key ].kind };
 			one.append( variables.views[ key ].view.$describe() );
-			out.append( one );
-		}
-		return out;
-	}
-
-	/**
-	 * The names of the events the plugin has a function for.
-	 *
-	 * @return An array of function names, sorted.
-	 */
-	function describeEvents() {
-		var found = {};
-		var all = duplicate( variables.interceptors, false );
-		for ( var key in variables.views ) all.append( variables.views[ key ].view );
-		for ( var one in all ) for ( var member in one ) if ( reFind( "^on[A-Z]", member ) && ![ "onClose", "onLoad", "onUnload", "onReady" ].containsNoCase( member ) ) found[ member ] = true;
-		var out = structKeyArray( found );
-		out.sort( "text" );
-		return out;
+			return one;
+		} );
 	}
 
 }

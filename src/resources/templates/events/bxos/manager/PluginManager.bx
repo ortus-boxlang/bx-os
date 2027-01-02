@@ -1,0 +1,422 @@
+/**
+ * Coordinates the plugins inside the scheduler service. It never runs a plugin's code: each plugin has a process of its own in a sandbox.
+ *
+ * It reads which plugins are on (~/.config/bxos/plugins.json, written by `bxos plugins`), checks that each is still the version that was reviewed,
+ * starts it, starts it again when it ends by itself, and turns it off when it keeps failing.
+ * Works with: EventBus (starts it), ManagedPlugin (one plugin), bxos.models.plugins.Plugins (the command, through the `plugins` request on the socket).
+ */
+class {
+
+	/**
+	 * Creates the manager. Nothing starts until start().
+	 *
+	 * @param bus The EventBus.
+	 * @param paths config and state (the BxOS folders), bin (the bxos program), socket (of the event bus; the plugins' own sockets go beside it) and optionally own (the
+	 *        folder with BxOS's MatchBox), timeLimit in milliseconds, commandSeconds and limits (false to run without systemd, for tests).
+	 *
+	 * @return The manager.
+	 */
+	function init( bus, paths ) {
+		variables.bus = arguments.bus;
+		variables.channels = arguments.bus.getChannels();
+		variables.paths = arguments.paths;
+		variables.interfaceVersion = 1;
+		variables.failureLimit = 5;
+		variables.plugins = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.failures = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.resting = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.program = new bxos.manager.Program();
+		variables.adapter = new bxos.manager.NoctaliaShell();
+		variables.here = getDirectoryFromPath( getMetadata( this ).path );
+		variables.sandbox = new bxos.manager.Sandbox( variables.program, { limits: arguments.paths.limits ?: true, own: arguments.paths.own ?: "" } );
+		variables.compiler = new bxos.manager.Compiler( variables.program, variables.sandbox, createObject( "java", "java.io.File" ).init( variables.here & "../plugins" ).getCanonicalPath(), arguments.paths.state & "/plugins/programs" );
+		variables.stopped = false;
+		return this;
+	}
+
+	/**
+	 * Takes the interface channels, starts the plugins that are on and the watch. Never throws.
+	 *
+	 * @return The manager.
+	 */
+	function start() {
+		variables.channels.handle( "interface:", ( message ) => onInterface( message ), ( channel ) => limitsOf( channel ) );
+		asyncRun( () => {
+			try {
+				variables.sandbox.limitAll();
+				apply();
+			} catch ( any e ) { variables.bus.note( "plugins could not start: " & e.message, "ERROR" ); }
+			while ( !variables.stopped ) {
+				sleep( 1000 );
+				try { tick(); } catch ( any e ) {}
+			}
+		}, "io-tasks" );
+		return this;
+	}
+
+	/**
+	 * Stops every plugin.
+	 */
+	function stop() {
+		variables.stopped = true;
+		for ( var one in variables.plugins.values().toArray() ) one.stop();
+	}
+
+	/**
+	 * Finds a plugin that is on.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The ManagedPlugin. Throws when there is none.
+	 */
+	function get( name ) {
+		var found = variables.plugins.get( arguments.name );
+		if ( isNull( found ) ) throw( type = "bxos.unknown-channel", message = "The plugin " & arguments.name & " is off" & ( structKeyExists( stoppedPlugins(), arguments.name ) ? ": " & stoppedPlugins()[ arguments.name ].reason : "" ) );
+		return found;
+	}
+
+	/**
+	 * Gives one message of the shell adapter to its plugin.
+	 *
+	 * @param message The Message on interface:NAME:VIEW.
+	 */
+	private function onInterface( message ) {
+		if ( listLen( arguments.message.getChannel(), ":" ) != 3 ) throw( type = "bxos.unknown-channel", message = "an interface channel is interface:PLUGIN:VIEW" );
+		get( listGetAt( arguments.message.getChannel(), 2, ":" ) ).onInterface( arguments.message );
+	}
+
+	/**
+	 * How the queue of an interface channel behaves.
+	 *
+	 * @param channel The channel.
+	 *
+	 * @return The options for Queue.
+	 */
+	private function limitsOf( channel ) {
+		var found = listLen( arguments.channel, ":" ) > 1 ? variables.plugins.get( listGetAt( arguments.channel, 2, ":" ) ) : javaCast( "null", 0 );
+		return isNull( found ) ? {} : found.limits();
+	}
+
+	// ---- files and the computer ----
+
+	/**
+	 * Reads which plugins are on.
+	 *
+	 * @return A struct of name to { enabled, folder, developed, fingerprint }.
+	 */
+	private function registry() {
+		var all = variables.bus.readJson( variables.paths.config & "/plugins.json", {} );
+		return isStruct( all ) && isStruct( all.plugins ?: "" ) ? all.plugins : {};
+	}
+
+	/**
+	 * Reads which plugins the host turned off itself, and why.
+	 *
+	 * @return A struct of name to { reason, time }.
+	 */
+	private function stoppedPlugins() {
+		var all = variables.bus.readJson( variables.paths.state & "/plugins/stopped.json", {} );
+		return isStruct( all ) ? all : {};
+	}
+
+	/**
+	 * One line that changes when anything in a plugin's folder changes.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return The fingerprint, or an empty string when the folder cannot be read.
+	 */
+	function fingerprintOf( folder ) {
+		var result = variables.program.run( [ "sh", variables.here & "fingerprint.sh", arguments.folder ], 20 );
+		return result.exitCode == 0 ? result.output : "";
+	}
+
+	/**
+	 * The names and times of the files of a linked folder, without git's own.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return One text that changes when a file is saved, added or removed.
+	 */
+	function stampOf( folder ) {
+		if ( !directoryExists( arguments.folder ) ) return "";
+		var out = [];
+		var File = createObject( "java", "java.io.File" );
+		for ( var entry in directoryList( arguments.folder, false, "path" ) ) {
+			if ( left( getFileFromPath( entry ), 1 ) == "." ) continue;
+			out.append( entry & File.init( entry ).lastModified() );
+			if ( directoryExists( entry ) ) for ( var inner in directoryList( entry, true, "path" ) ) out.append( inner & File.init( inner ).lastModified() );
+		}
+		return hash( out.toList( "|" ) );
+	}
+
+	/**
+	 * Reads a secret of the user.
+	 *
+	 * @param secret The secret's name.
+	 *
+	 * @return Its value, or an empty string.
+	 */
+	function readSecret( secret ) {
+		var result = variables.program.run( [ variables.paths.bin ?: "bxos", "secrets", "get", arguments.secret, "--show", "--json" ], 15 );
+		if ( result.exitCode != 0 || !isJSON( result.output ) ) return "";
+		return jsonDeserialize( result.output ).data?.value ?: "";
+	}
+
+	/**
+	 * Reads and checks plugin.json.
+	 *
+	 * @param name The plugin's name.
+	 * @param folder Its folder.
+	 *
+	 * @return The manifest.
+	 */
+	function readManifest( name, folder ) {
+		var file = arguments.folder & "/plugin.json";
+		if ( !fileExists( file ) ) throw( type = "bxos.failed", message = "plugin.json is missing in " & arguments.folder );
+		var manifest = variables.bus.readJson( file, {} );
+		if ( !isStruct( manifest ) || ( manifest.name ?: "" ) != arguments.name ) throw( type = "bxos.failed", message = "plugin.json does not name the plugin " & arguments.name );
+		for ( var field in [ "title", "version", "interfaceVersion" ] ) if ( !len( manifest[ field ] ?: "" ) ) throw( type = "bxos.failed", message = "plugin.json has no " & field );
+		// the same rule as bxos.util.SemanticVersion
+		if ( !reFind( "^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$", toString( manifest.version ) ) ) throw( type = "bxos.failed", message = "the version " & manifest.version & " is not a semantic version; write three numbers, such as 1.0.0" );
+		if ( val( manifest.interfaceVersion ) > variables.interfaceVersion ) throw( type = "bxos.failed", message = "it is written for the plugin interface " & manifest.interfaceVersion & "; this BxOS knows " & variables.interfaceVersion & ". Update BxOS: bxos update" );
+		for ( var program in ( manifest.requires ?: [] ) ) if ( !variables.program.isInstalled( program ) ) throw( type = "bxos.failed", message = "it needs the program " & program );
+		return manifest;
+	}
+
+	/**
+	 * The user's language, from the environment of the session or from the system's file.
+	 *
+	 * @return As es_MX.UTF-8, or en.
+	 */
+	function language() {
+		var system = createObject( "java", "java.lang.System" );
+		for ( var name in [ "LC_ALL", "LC_MESSAGES", "LANG" ] ) {
+			var value = system.getenv( name ) ?: "";
+			if ( reFind( "^[a-z]{2,3}([_.@-]|$)", value ) ) return value;
+		}
+		var file = "/etc/locale.conf";
+		if ( fileExists( file ) ) for ( var line in listToArray( fileRead( file ), char( 10 ) ) ) if ( left( line, 5 ) == "LANG=" ) return replace( mid( line, 6, len( line ) ), """", "", "all" );
+		return "en";
+	}
+
+	/**
+	 * The user's home folder.
+	 *
+	 * @return The path.
+	 */
+	function home() {
+		return createObject( "java", "java.lang.System" ).getenv( "HOME" ) ?: "/tmp";
+	}
+
+	// ---- starting and stopping ----
+
+	/**
+	 * Makes what runs the same as what is on in plugins.json: stops what was turned off or changed, starts what is new, and passes on permissions.
+	 *
+	 * @param again The name of a plugin to start again even when nothing changed, or * for all.
+	 *
+	 * @return The status, see status().
+	 */
+	function apply( again = "" ) {
+		if ( arguments.again == "*" ) variables.resting.clear();
+		else if ( len( arguments.again ) ) variables.resting.remove( arguments.again );
+		lock name="bxos-plugins-apply" timeout="120" {
+			var wanted = registry();
+			var off = stoppedPlugins();
+			for ( var name in variables.plugins.keySet().toArray() ) {
+				var running = variables.plugins.get( name );
+				var entry = wanted[ name ] ?: {};
+				var isOn = ( entry.enabled ?: false ) && !structKeyExists( off, name ) && running.isSameAs( entry );
+				if ( isOn && arguments.again != "*" && arguments.again != name && running.status() != "failed" ) {
+					running.setAllowed( entry.allowed ?: [] );
+					continue;
+				}
+				variables.plugins.remove( name );
+				variables.failures.remove( name );
+				running.stop();
+			}
+			var starting = [];
+			for ( var fresh in wanted ) if ( ( wanted[ fresh ].enabled ?: false ) && !structKeyExists( off, fresh ) && !variables.plugins.containsKey( fresh ) ) starting.append( add( fresh, wanted[ fresh ] ) );
+			// side by side, so one that takes long does not hold up the rest
+			if ( starting.len() ) arrayEach( starting, ( one ) => {
+				if ( !variables.resting.containsKey( one.getName() ) ) one.start();
+			}, true, 4 );
+		}
+		return status();
+	}
+
+	/**
+	 * Adds one plugin. It does not run yet.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry in plugins.json.
+	 *
+	 * @return The ManagedPlugin.
+	 */
+	private function add( name, entry ) {
+		var all = { name: arguments.name };
+		all.append( arguments.entry );
+		var made = new bxos.manager.ManagedPlugin( all, this, { bus: variables.bus, channels: variables.channels, program: variables.program, adapter: variables.adapter, sandbox: variables.sandbox, compiler: variables.compiler, paths: variables.paths } );
+		variables.plugins.put( arguments.name, made );
+		return made;
+	}
+
+	/**
+	 * Stops one plugin until somebody starts it or the service starts again.
+	 *
+	 * @param name The plugin's name.
+	 */
+	private function rest( name ) {
+		variables.resting.put( arguments.name, true );
+		get( arguments.name ).stop();
+	}
+
+	// ---- problems ----
+
+	/**
+	 * Starts a plugin again that ended by itself, unless it keeps doing that.
+	 *
+	 * @param plugin The ManagedPlugin.
+	 * @param reason Why it ended.
+	 */
+	function onCrash( plugin, reason ) {
+		if ( variables.stopped ) return;
+		arguments.plugin.note( "ended: " & arguments.reason, "ERROR" );
+		if ( !countFailure( arguments.plugin, arguments.reason ) ) return;
+		var one = arguments.plugin;
+		asyncRun( () => {
+			sleep( 500 );
+			// one that was replaced meanwhile is stopped, not failed
+			if ( !variables.stopped && one.status() == "failed" ) one.start();
+		}, "io-tasks" );
+	}
+
+	/**
+	 * Counts one failure of a plugin. Five in a minute turn it off.
+	 *
+	 * @param plugin The ManagedPlugin.
+	 * @param text What went wrong.
+	 *
+	 * @return False when that was one too many.
+	 */
+	function countFailure( plugin, text ) {
+		var fresh = createObject( "java", "java.util.concurrent.ConcurrentLinkedDeque" ).init();
+		var times = variables.failures.putIfAbsent( arguments.plugin.getName(), fresh ) ?: fresh;
+		times.addLast( getTickCount() );
+		while ( times.size() > 0 && getTickCount() - times.peekFirst() > 60000 ) times.pollFirst();
+		if ( times.size() < variables.failureLimit ) return true;
+		turnOff( arguments.plugin, "it failed " & variables.failureLimit & " times in a minute. Last: " & arguments.text );
+		return false;
+	}
+
+	/**
+	 * Turns a plugin off because it misbehaves, remembers why and tells the user.
+	 *
+	 * @param plugin The ManagedPlugin.
+	 * @param reason Why, in plain words.
+	 */
+	function turnOff( plugin, reason ) {
+		var one = arguments.plugin;
+		var name = one.getName();
+		var why = arguments.reason;
+		lock name="bxos-plugins-stopped" timeout="10" {
+			var off = stoppedPlugins();
+			if ( structKeyExists( off, name ) ) return;
+			off[ name ] = { "reason": why, "time": variables.bus.epoch() };
+			directoryCreate( variables.paths.state & "/plugins", true, true );
+			fileWrite( variables.paths.state & "/plugins/stopped.json", jsonSerialize( off ) );
+		}
+		// on another thread: this one may be a queue of the plugin, which stop() closes
+		asyncRun( () => {
+			one.note( "turned off: " & why, "ERROR" );
+			one.tellViewers( "This plugin was turned off: " & why );
+			variables.adapter.notify( "BxOS", one.getTitle() & " was turned off", why & ". Turn it on again with: bxos plugins enable " & name, true );
+			variables.plugins.remove( name );
+			variables.failures.remove( name );
+			one.stop( "off" );
+		}, "io-tasks" );
+	}
+
+	// ---- every second ----
+
+	/**
+	 * Lets every plugin do what is due, and starts a linked folder again whose files changed.
+	 */
+	private function tick() {
+		for ( var one in variables.plugins.values().toArray() ) {
+			if ( one.isEdited() ) apply( one.getName() );
+			else one.tick();
+		}
+	}
+
+	// ---- what the command asks ----
+
+	/**
+	 * What every plugin does now.
+	 *
+	 * @return An array, see ManagedPlugin.describe(), sorted by name.
+	 */
+	function status() {
+		var names = [];
+		for ( var one in variables.plugins.keySet().toArray() ) names.append( one );
+		names.sort( "text" );
+		var out = [];
+		for ( var name in names ) {
+			var found = variables.plugins.get( name );
+			if ( !isNull( found ) ) out.append( found.describe() );
+		}
+		return out;
+	}
+
+	/**
+	 * The newest log lines of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 * @param since Only lines written after this time, in milliseconds.
+	 *
+	 * @return An array of { time, level, text }, oldest first.
+	 */
+	private function linesOf( name, since ) {
+		var out = [];
+		for ( var message in variables.channels.history( "log:" & arguments.name ) ) {
+			var one = message.toStruct();
+			if ( one.time > arguments.since ) out.append( { "time": one.time, "level": one.data.level, "text": one.data.text } );
+		}
+		return out;
+	}
+
+	/**
+	 * Answers the `plugins` request on the socket.
+	 *
+	 * @param request action (status, apply, restart, stop, run, log, setting or reset), and name, key, value, since, command, words and options where they
+	 *        are needed. restart without a name starts all again.
+	 *
+	 * @return The answer, always with ok.
+	 */
+	function answer( request ) {
+		var name = arguments.request.name ?: "";
+		try {
+			switch ( arguments.request.action ?: "status" ) {
+				case "status": return { "ok": true, "plugins": status() };
+				case "apply": return { "ok": true, "plugins": apply() };
+				case "restart": return { "ok": true, "plugins": apply( len( name ) ? name : "*" ) };
+				case "stop":
+					rest( name );
+					return { "ok": true, "plugins": status() };
+				case "run":
+					if ( !variables.plugins.containsKey( name ) ) return { "ok": false, "code": "precondition", "error": "the plugin " & name & " is not running" };
+					return get( name ).run( arguments.request.command ?: "", arguments.request.words ?: [], arguments.request.options ?: {} );
+				case "log": return { "ok": true, "lines": linesOf( name, val( arguments.request.since ?: 0 ) ) };
+				case "setting":
+				case "reset":
+					if ( !variables.plugins.containsKey( name ) || get( name ).status() != "running" ) return { "ok": false, "error": "the plugin " & name & " is not running" };
+					return { "ok": true, "value": arguments.request.action == "reset" ? get( name ).change( arguments.request.key ) : get( name ).change( arguments.request.key, arguments.request.value ) };
+			}
+			return { "ok": false, "error": "plugins does not know " & arguments.request.action };
+		} catch ( any e ) {
+			return { "ok": false, "error": e.message };
+		}
+	}
+
+}

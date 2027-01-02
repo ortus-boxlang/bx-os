@@ -1,0 +1,283 @@
+/**
+ * The process of one plugin: starts it in its sandbox, carries questions over its private socket, and ends it. One JSON object per line, see
+ * bxos.plugins.PluginLine for the other end.
+ *
+ * What comes from the plugin is not trusted: a line has a largest size, and a plugin that talks too fast is slowed down.
+ */
+class {
+
+	/**
+	 * Creates the process. Nothing runs until start().
+	 *
+	 * @param name The plugin's name.
+	 * @param folder The folder for its socket.
+	 * @param sandbox The Sandbox.
+	 * @param events onAsk( what, data ) gives an answer, onTell( what, data ), onEnd( reason ) when it ended without being asked to.
+	 *
+	 * @return The process.
+	 */
+	function init( name, folder, sandbox, events ) {
+		variables.name = arguments.name;
+		variables.folder = arguments.folder;
+		variables.sandbox = arguments.sandbox;
+		variables.events = arguments.events;
+		variables.unit = "bxos-plugin-" & arguments.name & "-" & left( createUUID(), 8 );
+		variables.waiting = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.number = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.writing = createObject( "java", "java.util.concurrent.locks.ReentrantLock" ).init();
+		variables.closing = createObject( "java", "java.util.concurrent.atomic.AtomicBoolean" ).init( false );
+		variables.largest = 4194304;
+		variables.process = "";
+		variables.channel = "";
+		variables.listener = "";
+		return this;
+	}
+
+	/**
+	 * Starts the plugin's program and waits until it connects.
+	 *
+	 * @param options What Sandbox.run() needs: program, code, data, home, language and folders.
+	 */
+	function start( options ) {
+		var Files = createObject( "java", "java.nio.file.Files" );
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		var path = variables.folder & "/line.sock";
+		directoryCreate( variables.folder, true, true );
+		Files.setPosixFilePermissions( Paths.get( variables.folder, [] ), createObject( "java", "java.nio.file.attribute.PosixFilePermissions" ).fromString( "rwx------" ) );
+		Files.deleteIfExists( Paths.get( path, [] ) );
+		variables.listener = createObject( "java", "java.nio.channels.ServerSocketChannel" ).open( createObject( "java", "java.net.StandardProtocolFamily" ).UNIX );
+		variables.listener.bind( createObject( "java", "java.net.UnixDomainSocketAddress" ).of( path ) );
+		arguments.options.line = variables.folder;
+		var output = variables.folder & "/output";
+		var started = createObject( "java", "java.util.concurrent.CompletableFuture" ).init();
+		watchOver( variables.sandbox.run( variables.unit, arguments.options ), output, started );
+		try {
+			started.get( javaCast( "long", 10 ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS );
+			connect();
+		} catch ( any e ) {
+			var said = fileExists( output ) ? trim( fileRead( output ) ) : "";
+			end();
+			throw( type = "bxos.failed", message = "its sandbox did not start" & ( len( said ) ? ": " & left( said, 300 ) : "" ) );
+		}
+		asyncRun( () => read(), "io-tasks" );
+	}
+
+	/**
+	 * Starts the program on a thread that lives as long as it does: Linux ends the sandbox with the thread that started it.
+	 *
+	 * @param command The command.
+	 * @param output The file for what it prints.
+	 * @param started A CompletableFuture that hears when it runs.
+	 */
+	private function watchOver( command, output, started ) {
+		var line = arguments.command;
+		var target = arguments.output;
+		var ready = arguments.started;
+		createObject( "java", "java.lang.Thread" ).ofPlatform().daemon( true ).name( variables.unit ).start( () => {
+			try {
+				var File = createObject( "java", "java.io.File" );
+				var builder = createObject( "java", "java.lang.ProcessBuilder" ).init( line.map( ( part ) => toString( part ) ) );
+				builder.redirectErrorStream( true ).redirectInput( File.init( "/dev/null" ) ).redirectOutput( File.init( target ) );
+				variables.process = builder.start();
+				ready.complete( true );
+				var code = variables.process.waitFor();
+				fail( code == 137 ? "it was ended by Linux, probably because it used too much memory" : "it ended by itself (" & code & ")" );
+			} catch ( any e ) {
+				ready.completeExceptionally( createObject( "java", "java.lang.IllegalStateException" ).init( e.message ) );
+			}
+		} );
+	}
+
+	/**
+	 * Waits up to ten seconds for the plugin to connect. Nobody else may after it.
+	 */
+	private function connect() {
+		variables.listener.configureBlocking( false );
+		var until = getTickCount() + 10000;
+		while ( getTickCount() < until && variables.process.isAlive() ) {
+			var found = variables.listener.accept();
+			if ( !isNull( found ) ) {
+				variables.channel = found;
+				variables.channel.configureBlocking( true );
+				variables.listener.close();
+				return;
+			}
+			sleep( 20 );
+		}
+		throw( type = "bxos.failed", message = "it did not connect" );
+	}
+
+	/**
+	 * Reads what the plugin sends until it ends.
+	 */
+	private function read() {
+		var Bytes = createObject( "java", "java.nio.charset.StandardCharsets" );
+		var buffer = createObject( "java", "java.nio.ByteBuffer" ).allocate( javaCast( "int", 65536 ) );
+		var rest = createObject( "java", "java.lang.StringBuilder" ).init();
+		var since = getTickCount();
+		var heard = 0;
+		try {
+			while ( variables.channel.read( buffer ) >= 0 ) {
+				buffer.flip();
+				// one character for each byte, so a letter of two bytes may be cut here without harm
+				rest.append( Bytes.ISO_8859_1.decode( buffer ).toString() );
+				buffer.clear();
+				var place = rest.indexOf( char( 10 ) );
+				while ( place >= 0 ) {
+					var line = rest.substring( 0, place );
+					rest.delete( 0, place + 1 );
+					receive( createObject( "java", "java.lang.String" ).init( line.getBytes( Bytes.ISO_8859_1 ), Bytes.UTF_8 ) );
+					heard++;
+					place = rest.indexOf( char( 10 ) );
+				}
+				if ( rest.length() > variables.largest ) return fail( "it sent more than 4 megabytes at once" );
+				if ( getTickCount() - since > 1000 ) {
+					since = getTickCount();
+					heard = 0;
+				} else if ( heard > 500 ) {
+					// it waits, nobody else does
+					sleep( 1000 );
+				}
+			}
+		} catch ( any e ) {
+			if ( !variables.closing.get() ) return fail( "its connection broke: " & e.message );
+		}
+		// the program ends by itself when it closes the connection: watchOver() tells
+	}
+
+	/**
+	 * Ends the plugin because of what it did.
+	 *
+	 * @param reason Why, in plain words.
+	 */
+	function fail( reason ) {
+		if ( variables.closing.get() ) return;
+		end();
+		variables.events.onEnd( arguments.reason );
+	}
+
+	/**
+	 * Takes one line of the plugin.
+	 *
+	 * @param text The line.
+	 */
+	private function receive( text ) {
+		if ( !isJSON( arguments.text ) ) return;
+		var message = jsonDeserialize( arguments.text );
+		if ( !isStruct( message ) ) return;
+		if ( structKeyExists( message, "tell" ) ) {
+			try {
+				variables.events.onTell( toString( message.tell ), message.data ?: {} );
+			} catch ( any e ) {}
+			return;
+		}
+		if ( structKeyExists( message, "ask" ) ) return variables.events.onAsk( toString( message.ask ), message.data ?: {}, ( answer ) => {
+			answer[ "id" ] = message.id;
+			try { write( answer ); } catch ( any e ) {}
+		} );
+		var found = variables.waiting.remove( toString( message.id ?: "" ) );
+		if ( !isNull( found ) ) found.complete( message );
+	}
+
+	/**
+	 * Asks the plugin to do something and waits for the answer.
+	 *
+	 * @param what What to do, see bxos.plugins.Plugin.answer().
+	 * @param data What it needs.
+	 * @param seconds How long it may take.
+	 *
+	 * @return The answer. Throws what the plugin says is wrong, and bxos.too-slow. What takes too long is stopped; the rest of the plugin goes on.
+	 */
+	function ask( what, data = {}, seconds = 5 ) {
+		var id = toString( variables.number.incrementAndGet() );
+		var future = createObject( "java", "java.util.concurrent.CompletableFuture" ).init();
+		variables.waiting.put( id, future );
+		try {
+			write( { "id": id, "do": arguments.what, "data": arguments.data } );
+			var answer = future.get( javaCast( "long", int( arguments.seconds * 1000 ) ), createObject( "java", "java.util.concurrent.TimeUnit" ).MILLISECONDS );
+		} catch ( any e ) {
+			variables.waiting.remove( id );
+			if ( variables.closing.get() ) throw( type = "bxos.failed", message = "the plugin ended" );
+			asyncRun( () => cancel( id ), "io-tasks" );
+			throw( type = "bxos.too-slow", message = "it took more than " & arguments.seconds & " seconds" );
+		}
+		if ( structKeyExists( answer, "error" ) ) throw( type = len( answer.error.type ?: "" ) ? answer.error.type : "bxos.failed", message = answer.error.message );
+		return answer.value ?: "";
+	}
+
+	/**
+	 * Stops one job in the plugin. When the plugin does not even say that it is there, the whole plugin is stuck and ends.
+	 *
+	 * @param id The job.
+	 */
+	private function cancel( id ) {
+		try {
+			write( { "cancel": arguments.id } );
+			ping();
+		} catch ( any e ) {
+			fail( "it was stuck" );
+		}
+	}
+
+	/**
+	 * Asks the plugin whether it is there. Throws when it does not answer within two seconds.
+	 */
+	private function ping() {
+		var id = "ping-" & variables.number.incrementAndGet();
+		var future = createObject( "java", "java.util.concurrent.CompletableFuture" ).init();
+		variables.waiting.put( id, future );
+		try {
+			write( { "id": id, "do": "ping" } );
+			future.get( javaCast( "long", 2 ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS );
+		} finally {
+			variables.waiting.remove( id );
+		}
+	}
+
+	/**
+	 * Sends one line.
+	 *
+	 * @param message The line, as a struct.
+	 */
+	private function write( message ) {
+		var bytes = createObject( "java", "java.nio.ByteBuffer" ).wrap( ( jsonSerialize( arguments.message ) & char( 10 ) ).getBytes( "UTF-8" ) );
+		variables.writing.lockInterruptibly();
+		try {
+			while ( bytes.hasRemaining() ) variables.channel.write( bytes );
+		} finally {
+			variables.writing.unlock();
+		}
+	}
+
+	/**
+	 * Ends the process and everything it started. Who waits for an answer hears it at once.
+	 */
+	function end() {
+		if ( !variables.closing.compareAndSet( false, true ) ) return;
+		for ( var one in [ variables.channel, variables.listener ] ) if ( !isSimpleValue( one ) ) try { one.close(); } catch ( any e ) {}
+		if ( !isSimpleValue( variables.process ) ) {
+			variables.process.destroyForcibly();
+			variables.sandbox.end( variables.unit );
+		}
+		for ( var id in variables.waiting.keySet().toArray() ) {
+			var future = variables.waiting.remove( id );
+			if ( !isNull( future ) ) future.completeExceptionally( createObject( "java", "java.lang.IllegalStateException" ).init( "the plugin ended" ) );
+		}
+	}
+
+	/**
+	 * How much memory the plugin uses.
+	 *
+	 * @return Bytes, counted by Linux for the program itself. Zero when it does not run.
+	 */
+	function memory() {
+		if ( isSimpleValue( variables.process ) || !variables.process.isAlive() ) return 0;
+		var total = 0;
+		for ( var one in variables.process.descendants().toList() ) {
+			var file = "/proc/" & one.pid() & "/statm";
+			try { total += val( listGetAt( fileRead( file ), 2, " " ) ) * 4096; } catch ( any e ) {}
+		}
+		return total;
+	}
+
+}

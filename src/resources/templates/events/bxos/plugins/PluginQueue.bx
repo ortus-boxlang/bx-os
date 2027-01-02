@@ -1,0 +1,73 @@
+/**
+ * One queue of a plugin. It runs inside the plugin's own sandbox, so waiting work uses the plugin's memory and ends with it.
+ */
+class {
+
+	/**
+	 * Creates the queue.
+	 *
+	 * @param options workers (3, from 1 to 4; one keeps strict order) and limit (how many jobs may wait, 1,000 at most).
+	 *
+	 * @return The queue.
+	 */
+	function init( options = {} ) {
+		variables.workers = max( 1, min( 4, int( val( arguments.options.workers ?: 3 ) ) ) );
+		variables.limit = max( 1, min( 1000, int( val( arguments.options.limit ?: 1000 ) ) ) );
+		variables.waiting = [];
+		variables.working = 0;
+		return this;
+	}
+
+	/**
+	 * Adds a job. It never waits.
+	 *
+	 * @param job A function without arguments. It must not throw.
+	 *
+	 * @return False when the queue is full.
+	 */
+	function offer( job ) {
+		if ( variables.waiting.len() >= variables.limit ) return false;
+		variables.waiting.append( arguments.job );
+		startNext();
+		return true;
+	}
+
+	/**
+	 * Starts jobs while a worker is free.
+	 */
+	private function startNext() {
+		while ( variables.working < variables.workers && variables.waiting.len() > 0 ) {
+			var job = variables.waiting[ 1 ];
+			variables.waiting.deleteAt( 1 );
+			variables.working++;
+			startOne( job );
+		}
+	}
+
+	/**
+	 * Runs one job beside the others, then the next one.
+	 *
+	 * @param job The function.
+	 */
+	private function startOne( job ) {
+		var work = arguments.job;
+		asyncRun( () => {
+			try {
+				work();
+			} finally {
+				variables.working--;
+				startNext();
+			}
+		} );
+	}
+
+	/**
+	 * How much is left to do.
+	 *
+	 * @return The jobs that wait and the ones that run.
+	 */
+	function size() {
+		return variables.waiting.len() + variables.working;
+	}
+
+}

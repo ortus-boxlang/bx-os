@@ -1,0 +1,167 @@
+/**
+ * The connection of a plugin with BxOS: one private socket with one JSON object per line. It is the only way out of the sandbox.
+ *
+ * BxOS sends { id, do, data } and gets { id, value } or { id, error }. It stops a job that takes too long with { cancel }.
+ * The plugin sends { id, ask, data } and gets { id, value } or { id, error }, or sends { tell, data } without an answer.
+ * Works with: Plugin (does the jobs), bxos.manager.PluginProcess (the other end).
+ */
+class {
+
+	/**
+	 * Creates the connection. Nothing is sent until open().
+	 *
+	 * @param path The socket.
+	 * @param source The folder the plugin was compiled in, to name its files in errors.
+	 *
+	 * @return The connection.
+	 */
+	function init( path, source ) {
+		variables.path = arguments.path;
+		variables.source = arguments.source;
+		variables.plugin = "";
+		variables.socket = "";
+		variables.answers = {};
+		variables.jobs = {};
+		variables.number = 0;
+		variables.outbox = [];
+		variables.isWriting = false;
+		variables.isOpen = false;
+		return this;
+	}
+
+	/**
+	 * Connects, and starts doing what BxOS asks of a plugin.
+	 *
+	 * @param plugin The Plugin.
+	 */
+	function open( plugin ) {
+		variables.plugin = arguments.plugin;
+		variables.socket = socketNew( "unix" ).connect( variables.path );
+		variables.isOpen = true;
+		variables.socket.onClose( ( socket ) => {
+			variables.isOpen = false;
+		} );
+		variables.socket.onLine( ( text, socket ) => {
+			receive( jsonDeserialize( text ) );
+		} );
+	}
+
+	/**
+	 * Waits until BxOS closes the connection.
+	 */
+	function wait() {
+		while ( variables.isOpen ) sleep( 250 );
+	}
+
+	/**
+	 * Takes one line of BxOS.
+	 *
+	 * @param message The line, as a struct.
+	 */
+	private function receive( message ) {
+		if ( structKeyExists( arguments.message, "do" ) ) {
+			// says that the plugin still listens, without touching its code
+			if ( arguments.message.do == "ping" ) return send( { "id": arguments.message.id, "value": true } );
+			return begin( arguments.message );
+		}
+		if ( structKeyExists( arguments.message, "cancel" ) ) {
+			if ( structKeyExists( variables.jobs, arguments.message.cancel ) ) variables.jobs[ arguments.message.cancel ].cancel( true );
+			structDelete( variables.jobs, arguments.message.cancel );
+			return;
+		}
+		if ( structKeyExists( variables.answers, arguments.message.id ) ) variables.answers[ arguments.message.id ].complete( arguments.message );
+	}
+
+	/**
+	 * Does one job beside the others and sends the answer.
+	 *
+	 * @param job { id, do, data }.
+	 */
+	private function begin( job ) {
+		var one = arguments.job;
+		variables.jobs[ one.id ] = asyncRun( () => {
+			var answer = { "id": one.id };
+			try {
+				var value = variables.plugin.answer( one.do, one.data ?: {} );
+				answer[ "value" ] = isNull( value ) ? "" : value;
+			} catch ( any e ) {
+				answer[ "error" ] = { "type": e.type ?: "", "message": explain( e ) };
+			}
+			structDelete( variables.jobs, one.id );
+			send( answer );
+		} );
+	}
+
+	/**
+	 * Asks BxOS for something and waits for it. The rest of the plugin goes on meanwhile.
+	 *
+	 * @param what What to ask: http, run, secret, settings, copy, openLink, lastEvent or recentEvents.
+	 * @param data What it needs.
+	 *
+	 * @return The answer. Throws what BxOS says is wrong.
+	 */
+	function ask( what, data = {} ) {
+		variables.number++;
+		var id = "plugin-" & variables.number;
+		variables.answers[ id ] = futureNew();
+		try {
+			send( { "id": id, "ask": arguments.what, "data": arguments.data } );
+			var answer = variables.answers[ id ].get( 90000 );
+		} finally {
+			structDelete( variables.answers, id );
+		}
+		if ( structKeyExists( answer, "error" ) ) throw( type = answer.error.type, message = answer.error.message );
+		return answer.value;
+	}
+
+	/**
+	 * Tells BxOS something.
+	 *
+	 * @param what What it is: update, broadcast, log, notify, openPanel or closePanel.
+	 * @param data What it says.
+	 */
+	function tell( what, data = {} ) {
+		send( { "tell": arguments.what, "data": arguments.data } );
+	}
+
+	/**
+	 * Sends one line. Lines never mix: a second one waits until the first is out.
+	 *
+	 * @param message The line, as a struct.
+	 */
+	private function send( message ) {
+		variables.outbox.append( jsonSerialize( arguments.message ) );
+		if ( variables.isWriting ) return;
+		variables.isWriting = true;
+		try {
+			while ( variables.outbox.len() > 0 && variables.isOpen ) {
+				var text = variables.outbox[ 1 ];
+				variables.outbox.deleteAt( 1 );
+				variables.socket.writeLine( text );
+			}
+		} finally {
+			variables.isWriting = false;
+		}
+	}
+
+	/**
+	 * Says what went wrong, with the file and the line when they are the plugin's own.
+	 *
+	 * @param problem The caught error.
+	 *
+	 * @return One line.
+	 */
+	function explain( problem ) {
+		var text = trim( listFirst( arguments.problem.message ?: "", char( 10 ) ) );
+		if ( !len( text ) ) text = "it failed without a message";
+		// " in /build/plugin/panels/Main.bx:12"
+		for ( var step in listToArray( toString( arguments.problem.stackTrace ?: "" ), char( 10 ) ) ) {
+			var place = find( variables.source & "/", step );
+			if ( place == 0 ) continue;
+			var spot = trim( mid( step, place + len( variables.source ) + 1, len( step ) ) );
+			return text & " (" & listFirst( spot, ":" ) & ", line " & val( listGetAt( spot & ":0", 2, ":" ) ) & ")";
+		}
+		return text;
+	}
+
+}

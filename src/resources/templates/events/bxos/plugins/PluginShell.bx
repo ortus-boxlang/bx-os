@@ -1,22 +1,17 @@
 /**
- * What a plugin may ask the desktop. Injected as bxos:shell. The parts only the shell in use can do are in NoctaliaShell.
+ * What a plugin may ask the desktop. Injected as bxos:shell. BxOS does it, for the shell in use.
  */
 class {
 
 	/**
 	 * Creates it.
 	 *
-	 * @param plugin The plugin's name.
-	 * @param title The plugin's title, for its notifications.
-	 * @param shell The adapter of the shell in use.
+	 * @param host What carries questions to BxOS, see PluginLine.
 	 *
 	 * @return The shell.
 	 */
-	function init( plugin, title, shell ) {
-		variables.plugin = arguments.plugin;
-		variables.title = arguments.title;
-		variables.shell = arguments.shell;
-		variables.program = new bxos.plugins.Program();
+	function init( host ) {
+		variables.host = arguments.host;
 		return this;
 	}
 
@@ -28,7 +23,7 @@ class {
 	 * @param important True to keep it on the screen until it is read.
 	 */
 	function notify( title, text = "", important = false ) {
-		variables.shell.notify( variables.title, arguments.title, arguments.text, arguments.important );
+		variables.host.tell( "notify", { "title": arguments.title, "text": arguments.text, "important": arguments.important } );
 	}
 
 	/**
@@ -37,7 +32,7 @@ class {
 	 * @param name The panel's class name.
 	 */
 	function openPanel( name ) {
-		variables.shell.openPanel( variables.plugin, lCase( arguments.name ) );
+		variables.host.tell( "openPanel", { "name": lCase( arguments.name ) } );
 	}
 
 	/**
@@ -46,7 +41,7 @@ class {
 	 * @param name The panel's class name.
 	 */
 	function closePanel( name ) {
-		variables.shell.closePanel( variables.plugin, lCase( arguments.name ) );
+		variables.host.tell( "closePanel", { "name": lCase( arguments.name ) } );
 	}
 
 	/**
@@ -57,7 +52,7 @@ class {
 	 * @return True when it is there.
 	 */
 	function copy( text ) {
-		return variables.program.run( [ "wl-copy", "--", arguments.text ], 5 ).exitCode == 0;
+		return variables.host.ask( "copy", { "text": arguments.text } );
 	}
 
 	/**
@@ -66,23 +61,20 @@ class {
 	 * @param address The address.
 	 */
 	function openLink( address ) {
-		if ( !reFindNoCase( "^(https?://|mailto:)", arguments.address ) ) throw( type = "bxos.invalid", message = "openLink takes a web or mail address" );
-		variables.program.start( [ "xdg-open", arguments.address ] );
+		variables.host.ask( "openLink", { "address": arguments.address } );
 	}
 
 	/**
-	 * Runs a program. It needs the permission run:PROGRAM in plugin.json.
+	 * Runs a program. It needs the permission run:PROGRAM.
 	 *
 	 * @param program The program's name.
 	 * @param values Its arguments, one per place. No shell reads them, so nothing needs quotes.
-	 * @param seconds How long it may take.
+	 * @param seconds How long it may take, 60 at most.
 	 *
-	 * @return A struct: exitCode and output.
+	 * @return A struct: exitCode and output. Throws bxos.blocked when the user did not allow the program.
 	 */
 	function run( program, values = [], seconds = 10 ) {
-		var command = [ arguments.program ];
-		for ( var one in arguments.values ) command.append( one );
-		return variables.program.run( command, arguments.seconds );
+		return variables.host.ask( "run", { "program": arguments.program, "values": arguments.values, "seconds": arguments.seconds } );
 	}
 
 }

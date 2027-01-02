@@ -26,15 +26,40 @@ def write(name, files, version=1):
 
 
 def fingerprint(home):
-	return subprocess.run(["sh", str(folder / "bxos/plugins/fingerprint.sh"), str(home)], capture_output=True, text=True, check=True).stdout.strip()
+	return subprocess.run(["sh", str(folder / "bxos/manager/fingerprint.sh"), str(home)], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def register(name, home=None, **more):
 	"""Puts a plugin in plugins.json as `bxos plugins enable` does."""
 	known = json.loads(registry.read_text())["plugins"] if registry.exists() else {}
 	home = home or folder / "installed" / name
-	known[name] = {"enabled": True, "folder": str(home), "developed": False, "fingerprint": fingerprint(home), **more}
+	known[name] = {"enabled": True, "folder": str(home), "developed": False, "fingerprint": fingerprint(home), "allowed": json.loads((home / "plugin.json").read_text()).get("permissions", []), **more}
 	registry.write_text(json.dumps({"plugins": known}))
+
+
+PRISONER = """
+@Inject( "bxos:http" ) property name="web";
+@Inject( "bxos:shell" ) property name="shell";
+function load() { return { said : "nothing" }; }
+function view() { return interface.text( state.said ); }
+function attempt( what, words ) {
+	try { state.said = toString( reach( what, words ) ); } catch ( any e ) { state.said = "failed " & e.message; }
+}
+function reach( what, words ) {
+	switch ( what ) {
+		case "read": return fileRead( words[ 1 ] );
+		case "write": fileWrite( words[ 1 ], "x" ); return "written";
+		case "environment": return server.system.environment[ words[ 1 ] ] ?: "nothing";
+		case "system": return systemExecute( "sh", [ "-c", words[ 1 ] ] ).output;
+		case "processes": return directoryList( "/proc", false, "name" ).filter( ( one ) => isNumeric( one ) ).len();
+		case "connect": socketNew( "tcp" ).connect( "127.0.0.1", 22 ); return "connected";
+		case "run": return shell.run( words[ 1 ], [ "hi" ] ).output;
+		case "web": return web.get( words[ 1 ] ).text;
+		case "secret": return setting( words[ 1 ] );
+		case "crash": systemExecute( "sh", [ "-c", "kill -9 -1" ] ); sleep( 5000 ); return "alive";
+	}
+}
+"""
 
 
 def panel(body):
@@ -49,18 +74,23 @@ def prepare():
 	write("unversioned", {"plugin.json": json.dumps({"name": "unversioned", "title": "Unversioned", "version": "1.0", "interfaceVersion": 1})})
 	write("needy", {"plugin.json": json.dumps({"name": "needy", "title": "Needy", "version": "1.0.0", "interfaceVersion": 1, "requires": ["no-such-program"]})})
 	write("tampered", {})
-	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
-	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
-	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 4500; while ( getTickCount() < until ) n++; }')})
-	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('property name="web" inject="bxos:http";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
-	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
-	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
-	scheduler = 'class extends="bxos.plugins.BaseScheduler" { function configure() { %s } }'
-	write("forgetful", {"config/Scheduler.bx": scheduler % 'task( "a" ).everyMinutes( 5 );'})
-	write("hasty", {"config/Scheduler.bx": scheduler % 'task( "a" ).call( "Nobody.home" ).everyMinutes( 5 );'})
+	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\n@Setting\nproperty name="size" type="elephant";\n}'})
+	write("asker", {"panels/Ask.bx": panel('@Inject( "NoSuchModel" ) property name="x";')})
+	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 60000; while ( getTickCount() < until ) n++; }')})
+	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('@Inject( "bxos:http" ) property name="web";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
+	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 90000; while ( getTickCount() < until ) n++; }\n}'})
+	write("counter", {"models/Shared.bx": 'class { @Inject( "bxos:log" ) property name="log"; variables.ready = false; variables.mark = createUUID(); function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & variables.mark; } }', **{"panels/%s.bx" % n: panel('@Inject( "Shared" ) property name="shared";\nfunction view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: shared.say() } ); }') for n in ["One", "Two"]}})
+	write("forgetful", {"models/Work.bx": 'class {\n@Schedule( { startNow : true } )\nfunction go() {}\n}'})
+	write("hasty", {"models/Work.bx": 'class {\n@Schedule( { everyMinutes : 5, on : [ "someday" ] } )\nfunction go() {}\n}'})
+	# what a plugin in its sandbox may not do
+	write("prisoner", {"plugin.json": json.dumps({"name": "prisoner", "title": "Prisoner", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["run:echo", "read:~/shared", "write:~/open", "read:~/refused", "network:127.0.0.1"]}), "panels/Cell.bx": panel(PRISONER)})
 	write("lazy", {"commands/Now.bx": 'class extends="bxos.plugins.BaseCommand" {}'})
 	for name in ["counter", "calendar", "broken", "future", "unversioned", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
 		register(name)
+	for name, text in {"shared": "a letter", "open": "a door", "refused": "a secret"}.items():
+		(folder / name).mkdir()
+		(folder / name / "file.txt").write_text(text)
+	register("prisoner", allowed=["read:~/shared", "write:~/open"])
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
 
@@ -89,12 +119,12 @@ def run():
 		sys.exit(1)  # the checks below read every plugin's state
 
 	# loading: the good ones run, every bad one says why and stops nobody
-	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
-	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "unversioned": "1.0 is not a semantic version", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "does not say what to run", "hasty": "no class Nobody", "lazy": "has no function run()"}.items():
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "prisoner", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "unversioned": "1.0 is not a semantic version", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "needs one of everySeconds", "hasty": "has the day someday", "lazy": "has no function run()"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
 	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])
-	check("events are found by name", weather["events"] == ["onDownloadsDone", "onDownloadsFailed", "onForecastArrived", "onMeetingStarted", "onUsbAdded"], weather["events"])
+	check("events are found by name", weather["events"] == ["onDownloadsDone", "onDownloadsFailed", "onForecastArrived", "onUsbAdded", "showMeeting"], weather["events"])
 	check("settings are described", {s["name"]: s["type"] for s in weather["settings"]} == {"city": "text", "celsius": "boolean", "style": "choice", "days": "number", "key": "secret"}, weather["settings"])
 
 	check("commands are found by folder", [(c["name"], c["summary"], c["usage"]) for c in weather["commands"]] == [("now", "Shows the weather now.", "bxos plugins run weather now [CITY] [DAYS] [--all]"), ("show-cities", "Gives the words back.", "bxos plugins run weather show-cities FIRST [OTHERS]")], weather["commands"])
@@ -106,7 +136,7 @@ def run():
 	check("words and options fill the arguments", command("now", "Madrid", all=True, days="3")["value"] | {"days": 3} == command("now")["value"] | {"city": "Madrid", "all": True, "days": 3}, command("now", "Madrid", all=True, days="3"))
 	check("the last list takes the rest", command("show-cities", "Ana", "b", "c")["value"] == ["Hola Ana", "2 more: b, c"], command("show-cities", "Ana", "b", "c"))
 	check("a command may give nothing", command("show-cities", "nothing") == {"ok": True, "value": ""}, command("show-cities", "nothing"))
-	for words, options, said in [(["show-cities"], {}, "first is missing"), (["now", "a", "2", "true", "x"], {}, "too many words"), (["now"], {"wind": "1"}, "does not take --wind"), (["now", "a", "b"], {}, "days must be a number"), (["later"], {}, "has no command later")]:
+	for words, options, said in [(["show-cities"], {}, "first is missing"), (["now", "a", "2", "true", "x"], {}, "too many words"), (["now"], {"wind": "1"}, "does not take --wind"), (["now", "a", "b"], {}, "days must be a number"), (["now", "a", "10"], {}, "days must be 9 or less"), (["later"], {}, "has no command later")]:
 		answer = command(*words, **options)
 		check("usage: %s" % said, answer.get("code") == "usage" and said in answer["error"], answer)
 	answer = command("show-cities", "fail")
@@ -116,8 +146,8 @@ def run():
 	check("a command needs a running plugin", request(path, {"op": "plugins", "action": "run", "name": "broken", "command": "x"})["code"] == "precondition")
 
 	tasks = {t["name"]: t for t in weather["tasks"]}
-	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"count": "every 5 seconds", "report": "at 08:30 on Monday, Tuesday, Wednesday, Thursday, Friday", "weekly": "at 23:59 on Sunday", "broken": "every 2 hours"}, tasks)
-	check("the next times are right", time.strftime("%H:%M", time.localtime(tasks["report"]["next"] / 1000)) == "08:30" and time.localtime(tasks["report"]["next"] / 1000).tm_wday < 5 and time.localtime(tasks["weekly"]["next"] / 1000).tm_wday == 6 and 0 < tasks["weekly"]["next"] / 1000 - time.time() <= 7 * 86400, tasks)
+	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"Places.count": "every 5 seconds", "Places.report": "at 08:30 on Monday, Tuesday, Wednesday, Thursday, Friday", "Places.weekly": "at 23:59 on Sunday", "Places.broken": "every 2 hours"}, tasks)
+	check("the next times are right", time.strftime("%H:%M", time.localtime(tasks["Places.report"]["next"] / 1000)) == "08:30" and time.localtime(tasks["Places.report"]["next"] / 1000).tm_wday < 5 and time.localtime(tasks["Places.weekly"]["next"] / 1000).tm_wday == 6 and 0 < tasks["Places.weekly"]["next"] / 1000 - time.time() <= 7 * 86400, tasks)
 
 	def now():
 		return {t["name"]: t for t in next(p for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] == "weather")["tasks"]}
@@ -129,7 +159,7 @@ def run():
 			break
 		time.sleep(0.2)
 	check("a task starts with the plugin and runs again", kept() >= 4, kept())
-	check("a task that fails says why and the plugin stays", "the printer is on fire" in now()["broken"]["last"]["problem"] and now()["count"]["last"]["problem"] == "", now())
+	check("a task that fails says why and the plugin stays", "the printer is on fire" in now()["Places.broken"]["last"]["problem"] and now()["Places.count"]["last"]["problem"] == "", now())
 
 	details = "interface:weather:details"
 	shell = Client(path)
@@ -318,27 +348,25 @@ def run():
 	said = [pair.wait(lambda m: m["type"] == "said")["data"]["text"] for _ in range(2)]
 	check("a model is made once, also for two views at a time", said[0] == said[1] and said[0].startswith("true "), said)
 
-	# an endless calculation: turned off, and the service restarts
-	calendar.subscribe("interface:spinner:spin")
-	calendar.ask("interface:spinner:spin", "open")
-	calendar.send("interface:spinner:spin", "action", {"name": "spin"})
-	calendar.wait(lambda m: m["channel"] == "interface:spinner:spin" and m["type"] == "error" and "turned off" in m["data"]["message"], 8)
-	time.sleep(0.4)
-	check("the service restarts to end it", "systemctl --user restart bxos-scheduler.service" in (folder / "calls").read_text())
+	# an endless calculation is ended, and everything else goes on
+	spinner = Client(path)
+	spinner.subscribe("interface:spinner:spin")
+	spinner.ask("interface:spinner:spin", "open")
+	spinner.send("interface:spinner:spin", "action", {"name": "spin"})
+	check("an endless calculation is ended", spinner.wait(lambda m: m["type"] == "error", 8)["data"]["code"] == "too-slow")
+	check("and the same plugin goes on", spinner.ask("interface:spinner:spin", "read")["data"].get("content", {}).get("element") == "text")
 
-	# the same in onLoad(): nothing else can end it
-	(folder / "calls").write_text("")
+	# the same in onLoad(): only this plugin stays off
 	register("stubborn")
-	threading.Thread(target=request, args=(path, {"op": "plugins", "action": "apply"}), daemon=True).start()
-	for _ in range(120):
-		if "restart bxos-scheduler.service" in (folder / "calls").read_text():
-			break
-		time.sleep(0.2)
+	started = time.time()
+	answer = {p["name"]: p["state"] for p in request(path, {"op": "plugins", "action": "apply"})["plugins"]}
 	stopped = json.loads((folder / "state/plugins/stopped.json").read_text())
-	check("an onLoad() that never ends turns it off and restarts the service", "restart bxos-scheduler.service" in (folder / "calls").read_text() and "could not be interrupted" in stopped.get("stubborn", {}).get("reason", ""), stopped)
+	check("an onLoad() that never ends turns only itself off", "15 seconds" in stopped.get("stubborn", {}).get("reason", "") and answer["calendar"] == "running" and time.time() - started < 25, stopped)
+
+	prison()
 
 	# a linked folder reloads on save, also after a mistake, and only the changed code
-	home = write("draft", {"panels/Page.bx": panel('function view() { return interface.text( helper() ); }\nfunction helper() { return "one"; }'), "models/Base.bx": 'class { function say() { return "base one"; } }', "models/Child.bx": 'class extends="Base" {}', "panels/Heir.bx": panel('property name="child" inject="Child";\nfunction view() { return interface.text( child.say() ); }')})
+	home = write("draft", {"panels/Page.bx": panel('function view() { return interface.text( helper() ); }\nfunction helper() { return "one"; }'), "models/Base.bx": 'class { function say() { return "base one"; } }', "models/Child.bx": 'class extends="Base" {}', "panels/Heir.bx": panel('@Inject( "Child" ) property name="child";\nfunction view() { return interface.text( child.say() ); }')})
 	register("draft", home, developed=True, fingerprint="")
 	request(path, {"op": "plugins", "action": "apply"})
 	author = Client(path)
@@ -365,6 +393,63 @@ def run():
 	check("the bus says so", request(path, {"op": "last", "kind": "plugin.disabled"})["event"]["text"] == "calendar")
 	waiting = shell.ask("control", "status")["data"]["waiting"]
 	check("nothing of it is left", not [q for q in waiting if ":calendar:" in q], waiting)
+
+
+def prison():
+	"""What a plugin can and cannot reach from its sandbox."""
+	cell = Client(path)
+	cell.subscribe("interface:prisoner:cell", "plugin:prisoner")
+
+	def attempt(name, *words):
+		answer = cell.ask("interface:prisoner:cell", "action", {"name": "attempt", "arguments": {"what": name, "words": list(words)}})
+		return answer["data"]["content"]["properties"]["text"] if "content" in answer["data"] else answer["data"]["message"]
+
+	def state():
+		return next(p for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] == "prisoner")
+
+	home = str(folder)
+	check("an allowed folder can be read", attempt("read", home + "/shared/file.txt") == "a letter", attempt("read", home + "/shared/file.txt"))
+	check("but not changed", attempt("write", home + "/shared/new.txt").startswith("failed") and not (folder / "shared/new.txt").exists())
+	attempt("write", home + "/open/new.txt")
+	check("a folder allowed for writing can be changed", (folder / "open/new.txt").exists())
+	for secret in [home + "/refused/file.txt", home + "/config/plugins.json", "/etc/passwd", str(registry), "/proc/%d/environ" % os.getpid()]:
+		check("cannot read " + secret, attempt("read", secret).startswith("failed"), attempt("read", secret))
+	check("cannot change its own code", attempt("write", "/app/code/panels/Cell.bx").startswith("failed"))
+	check("has nothing of the user's environment", attempt("environment", "FOLDER") == "nothing", attempt("environment", "FOLDER"))
+	check("a program runs inside the sandbox only", attempt("system", "cat " + home + "/refused/file.txt").find("a secret") < 0, attempt("system", "cat " + home + "/refused/file.txt"))
+	check("sees no other programs", int(attempt("processes")) < 8, attempt("processes"))
+	check("has no internet of its own", attempt("connect").startswith("failed"), attempt("connect"))
+	check("a program of the user needs its permission", "echo was blocked" in attempt("run", "echo"), attempt("run", "echo"))
+	check("a website needs its permission", "127.0.0.1 was blocked" in attempt("web", "http://127.0.0.1:1/"), attempt("web", "http://127.0.0.1:1/"))
+	check("another plugin's secret is not given", "no setting PLUGIN_WEATHER_KEY" in attempt("secret", "PLUGIN_WEATHER_KEY"), attempt("secret", "PLUGIN_WEATHER_KEY"))
+	check("the status lists what is allowed", state()["permissions"] == [{"permission": "run:echo", "allowed": False}, {"permission": "read:~/shared", "allowed": True}, {"permission": "write:~/open", "allowed": True}, {"permission": "read:~/refused", "allowed": False}, {"permission": "network:127.0.0.1", "allowed": False}], state()["permissions"])
+	check("and the memory", 1000000 < state()["memory"] < 900000000, state()["memory"])
+
+	# the user changes a permission: a program at once, a folder after a restart of this plugin
+	register("prisoner", allowed=["run:echo", "read:~/refused"])
+	request(path, {"op": "plugins", "action": "apply"})
+	check("a program that is allowed later runs", attempt("run", "echo") == "hi", attempt("run", "echo"))
+	check("a folder that is allowed later is there", attempt("read", home + "/refused/file.txt") == "a secret")
+	check("and one that is taken back is gone", attempt("read", home + "/shared/file.txt").startswith("failed"))
+
+	# a crash ends and restarts only this plugin
+	cell.send("interface:prisoner:cell", "action", {"name": "attempt", "arguments": {"what": "crash", "words": []}})
+	cell.wait(lambda m: m["type"] == "error" and "stopped" in m["data"]["message"], 8)
+	for _ in range(40):
+		if state()["state"] == "running":
+			break
+		time.sleep(0.2)
+	check("a crash starts the plugin again", state()["state"] == "running", state())
+	check("with its panel", attempt("read", home + "/refused/file.txt") == "a secret")
+	check("the others did not notice", all(p["state"] == "running" for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] in ["calendar", "surfer"]))
+
+	# stop until somebody starts it
+	request(path, {"op": "plugins", "action": "stop", "name": "prisoner"})
+	check("stop keeps it stopped", state()["state"] == "stopped")
+	request(path, {"op": "plugins", "action": "apply"})
+	check("also after another change", state()["state"] == "stopped")
+	request(path, {"op": "plugins", "action": "restart", "name": "prisoner"})
+	check("until it is started", state()["state"] == "running", state())
 
 
 if sys.argv[1] == "prepare":

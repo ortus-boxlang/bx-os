@@ -1,0 +1,96 @@
+/**
+ * Does for one plugin what its sandbox cannot: websites, programs, the clipboard, notifications, secrets and the event bus. Every request is checked
+ * against what the user allowed. Works with: ManagedPlugin, Permissions, Websites.
+ */
+class {
+
+	/**
+	 * Creates it.
+	 *
+	 * @param plugin The ManagedPlugin.
+	 * @param services bus, program, adapter (the shell in use) and websites.
+	 *
+	 * @return The object.
+	 */
+	function init( plugin, services ) {
+		variables.plugin = arguments.plugin;
+		variables.services = arguments.services;
+		variables.notified = [];
+		return this;
+	}
+
+	/**
+	 * Answers a question of the plugin.
+	 *
+	 * @param what settings, secret, http, run, copy, openLink, lastEvent or recentEvents.
+	 * @param data What it needs, see bxos.plugins.
+	 *
+	 * @return The answer. Throws bxos.blocked when the user did not allow it.
+	 */
+	function ask( what, data ) {
+		switch ( arguments.what ) {
+			case "settings": return variables.plugin.declareSettings( arguments.data.declared );
+			case "secret": return variables.plugin.getSettings().secretValue( arguments.data.name );
+			case "http": return variables.services.websites.send( arguments.data.method, arguments.data.address, arguments.data.body, { headers: arguments.data.headers, seconds: arguments.data.seconds } );
+			case "run": return run( arguments.data );
+			case "copy": return variables.services.program.run( [ "wl-copy", "--", arguments.data.text ], 5 ).exitCode == 0;
+			case "openLink":
+				if ( !reFindNoCase( "^(https?://|mailto:)", arguments.data.address ) ) throw( type = "bxos.invalid", message = "openLink takes a web or mail address" );
+				return variables.services.program.start( [ "xdg-open", arguments.data.address ] );
+			case "lastEvent": return variables.services.bus.fetch( "last:" & lCase( arguments.data.kind ) );
+			case "recentEvents": return variables.services.bus.since( 0, arguments.data.kind );
+		}
+		throw( type = "bxos.failed", message = "BxOS does not know " & arguments.what );
+	}
+
+	/**
+	 * Runs a program.
+	 *
+	 * @param data program, values and seconds.
+	 *
+	 * @return { exitCode, output }.
+	 */
+	private function run( data ) {
+		var name = toString( arguments.data.program );
+		if ( !variables.plugin.getPermissions().allowsProgram( name ) ) {
+			variables.plugin.note( "blocked the program " & name, "WARN" );
+			throw( type = "bxos.blocked", message = name & " was blocked: the permission run:" & name & " is not in plugin.json, or is not allowed" );
+		}
+		return variables.services.program.run( [ name ].append( arguments.data.values, true ), max( 1, min( 60, val( arguments.data.seconds ) ) ) );
+	}
+
+	/**
+	 * Takes what the plugin tells.
+	 *
+	 * @param what update, broadcast, log, notify, openPanel or closePanel.
+	 * @param data What it says.
+	 */
+	function tell( what, data ) {
+		switch ( arguments.what ) {
+			case "update": return variables.plugin.update( arguments.data.view );
+			case "broadcast": return variables.plugin.broadcast( arguments.data.type, arguments.data.data );
+			case "log":
+				var level = [ "INFO", "WARN", "ERROR", "DEBUG" ].contains( arguments.data.level ) ? arguments.data.level : "INFO";
+				return variables.plugin.note( left( reReplace( arguments.data.text, "[[:cntrl:]]+", " ", "all" ), 2000 ), level );
+			case "notify": return notify( arguments.data );
+			case "openPanel":
+			case "closePanel":
+				if ( !variables.plugin.hasView( arguments.data.name ) ) return variables.plugin.note( "there is no panel " & arguments.data.name, "WARN" );
+				if ( arguments.what == "openPanel" ) variables.services.adapter.openPanel( variables.plugin.getName(), arguments.data.name );
+				else variables.services.adapter.closePanel( variables.plugin.getName(), arguments.data.name );
+		}
+	}
+
+	/**
+	 * Shows a notification with the plugin's title. More than five in ten seconds only go to the log.
+	 *
+	 * @param data title, text and important.
+	 */
+	private function notify( data ) {
+		variables.notified = variables.notified.filter( ( time ) => getTickCount() - time < 10000 );
+		if ( variables.notified.len() >= 5 ) return variables.plugin.note( "too many notifications, left out: " & left( arguments.data.title, 100 ), "WARN" );
+		variables.notified.append( getTickCount() );
+		variables.services.adapter.notify( variables.plugin.getTitle(), left( arguments.data.title, 200 ), left( arguments.data.text, 1000 ), arguments.data.important ?: false );
+	}
+
+}
