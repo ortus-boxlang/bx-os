@@ -1,0 +1,1199 @@
+/**
+ * What the Boxy settings panel (the Noctalia plugin bxos/boxy-settings) needs beyond one area's values: one combined read for each page,
+ * the changes of a page applied together, and the actions of a page (run a routine, remove a secret, approve a skill).
+ *
+ * Every bx-agents call goes through bxos.models.boxy.BxAgentsClient and every value that is a secret goes on a program's standard
+ * input, never on a command line. A test gives a fake client, runner, hub and boxy. Used by `bxos boxy settings AREA page|set|do`.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the panel model.
+	 *
+	 * @param client A bxos.models.boxy.BxAgentsClient, or "" to make the real one.
+	 * @param runner A function( argv, timeout, input ) that replaces real programs (tests), or "".
+	 * @param hub A bxos.models.ai.AiAgentHub, or "" to make the real one.
+	 * @param boxy A bxos.models.boxy.Boxy, or "" to make the real one.
+	 *
+	 * @return This object.
+	 */
+	function init(
+		client = "",
+		runner = "",
+		hub = "",
+		boxy = ""
+	) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.runner = arguments.runner;
+		variables.hub = isSimpleValue( arguments.hub )
+			? new bxos.models.ai.AiAgentHub( arguments.runner )
+			: arguments.hub;
+		variables.client = isSimpleValue( arguments.client )
+			? new bxos.models.boxy.BxAgentsClient(
+				arguments.runner,
+				"",
+				"",
+				"Boxy",
+				variables.hub
+			)
+			: arguments.client;
+		variables.boxyModel = arguments.boxy;
+		variables.map = new bxos.models.boxy.BoxySettingsMap();
+		variables.panelMap = new bxos.models.boxy.BoxyPanelMap();
+		variables.settings = new bxos.models.boxy.BoxySettings( variables.client, arguments.boxy );
+		return this;
+	}
+
+	/**
+	 * Reads everything one page shows, in one call.
+	 *
+	 * @param area A page: look, voice, model, tools, memory, routines, connections, secrets, web, activity or advanced.
+	 * @param options The command options for the activity page: source, level, tail.
+	 *
+	 * @return The page's values (see the area functions), always with `area`. A part that cannot be read is { available: false, error, hint }.
+	 */
+	struct function page( required string area, struct options = {} ) {
+		if ( !variables.settings.isArea( arguments.area ) )
+			usageError(
+				arguments.area & " is not a Boxy settings area (" & variables
+					.settings
+					.areas()
+					.toList( ", " ) & ")"
+			);
+		var result = {};
+		switch ( arguments.area ) {
+			case "look":
+				result = lookPage();
+				break;
+			case "voice":
+				result = voicePage();
+				break;
+			case "model":
+				result = modelPage();
+				break;
+			case "tools":
+				result = toolsPage();
+				break;
+			case "memory":
+				result = memoryPage();
+				break;
+			case "routines":
+				result = routinesPage();
+				break;
+			case "connections":
+				result = connectionsPage();
+				break;
+			case "web":
+				result = webPage();
+				break;
+			case "activity":
+				result = activityPage( arguments.options );
+				break;
+			case "advanced":
+				result = advancedPage();
+				break;
+			default:
+				result = variables.settings.read( arguments.area );
+		}
+		result.area = arguments.area;
+		return result;
+	}
+
+	/**
+	 * Runs `set --changes`: applies every change of one page, then restarts Boxy when asked.
+	 *
+	 * @param area The page.
+	 * @param changes A struct of panel key to value.
+	 * @param restart True to restart Boxy afterwards, when it is running.
+	 * @param yes True when the change was approved.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: a plan without --yes, 6 when a write is refused (what was already written stays, and is named).
+	 */
+	function change(
+		required string area,
+		required struct changes,
+		boolean restart = false,
+		boolean yes = false,
+		boolean dry = false
+	) {
+		if ( !variables.settings.isArea( arguments.area ) || arguments.area == "secrets" )
+			usageError(
+				arguments.area & " has no settings to change this way"
+			);
+		var keys = [];
+		for ( var k in arguments.changes )
+			keys.append( k );
+		keys.sort( "text" );
+		if ( !keys.len() && !arguments.restart )
+			usageError( "--changes needs at least one setting" );
+		var own = arguments.area == "look" || arguments.area == "voice";
+		var composed = {
+			ok: true,
+			error: "",
+			sets: [],
+			unsets: []
+		};
+		if ( !own && keys.len() ) {
+			var read = variables.client.call( [ "settings", "list" ] );
+			if ( !read.ok )
+				return fail(
+					"failed",
+					read.error & ( len( read.hint ) ? " (" & read.hint & ")" : "" )
+				);
+			composed = variables.panelMap.compose(
+				arguments.area,
+				arguments.changes,
+				isStruct( read.data.values ?: "" ) ? read.data.values : {},
+				defaults()
+			);
+			if ( !composed.ok )
+				usageError( composed.error );
+			// check every write before the first one, so a refusal does not leave half a page applied
+			for ( var item in composed.sets ) {
+				var checked = variables.map.checkWrite( item.key, item.value );
+				if ( !checked.ok )
+					usageError( checked.error );
+			}
+		}
+		if ( !arguments.yes || arguments.dry )
+			return plan(
+				"Boxy settings: " & arguments.area,
+				{
+					area: arguments.area,
+					keys: keys,
+					restart: arguments.restart
+				},
+				arguments.dry,
+				[
+					( keys.len() ? "Change " & keys.toList( ", " ) : "Change nothing" ) & (
+						own ? " in BxOS's own Boxy settings" : " in Boxy's Agent.yml (a backup is saved first)"
+					),
+					arguments.restart ? "Restart Boxy if it is running" : "Boxy uses it the next time it starts"
+				]
+			);
+		var written = [];
+		if ( own )
+			for ( var key in keys ) {
+				var one = variables.settings.write(
+					key,
+					arguments.changes[ key ],
+					arguments.area
+				);
+				if ( !one.ok )
+					return partial( one.error, written );
+				written.append( key );
+			}
+		else {
+			for ( var key in composed.unsets ) {
+				var removed = variables.client.call( [
+					"settings",
+					"unset",
+					key
+				] );
+				if ( !removed.ok )
+					return partial( removed.error, written );
+				written.append( key );
+			}
+			for ( var item in composed.sets ) {
+				var done = variables.settings.write( item.key, item.value );
+				if ( !done.ok )
+					return partial(
+						done.error & ( len( done.hint ) ? " (" & done.hint & ")" : "" ),
+						written
+					);
+				written.append( item.key );
+			}
+		}
+		var restarted = arguments.restart ? variables.hub.restartIfRunning( "Boxy" ) : false;
+		return say(
+			"ok",
+			{
+				area: arguments.area,
+				written: written,
+				restarted: restarted
+			},
+			[ "Saved " & keys.toList( ", " ) & ( restarted ? " and restarted Boxy." : "." ) ]
+		);
+	}
+
+	/**
+	 * Runs `do`: one action of a page.
+	 *
+	 * @param verb The action, such as routine.run, vault.add, token.create, skills.approve or model.test.
+	 * @param value What it acts on: a name or an id.
+	 * @param extra The other words it needs (name, schedule, prompt, hosts, description, expires, provider, model, url, secretFile).
+	 * @param yes True when the change was approved.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: a plan without --yes, 2 for an unknown verb or a missing word, 6 when it failed.
+	 */
+	function act(
+		required string verb,
+		string value = "",
+		struct extra = {},
+		boolean yes = false,
+		boolean dry = false
+	) {
+		var verbs = [
+			"routine.run",
+			"routine.pause",
+			"routine.resume",
+			"routine.delete",
+			"routine.add",
+			"routine.edit",
+			"routine.clean",
+			"vault.add",
+			"vault.replace",
+			"vault.remove",
+			"token.create",
+			"token.revoke",
+			"users.admin",
+			"users.member",
+			"data.backup",
+			"notes.clear",
+			"skills.approve",
+			"skills.remove",
+			"session.export",
+			"model.add",
+			"model.delete",
+			"model.test",
+			"model.use",
+			"model.key",
+			"extension.update",
+			"extension.remove"
+		];
+		if ( !arrayFind( verbs, arguments.verb ) )
+			usageError(
+				arguments.verb & " is not a Boxy action (" & verbs.toList( ", " ) & ")"
+			);
+		var needsValue = !arrayFind(
+			[
+				"data.backup",
+				"notes.clear",
+				"routine.clean"
+			],
+			arguments.verb
+		);
+		if ( needsValue && !len( arguments.value ) )
+			usageError( arguments.verb & " needs --value=NAME" );
+		// a name that starts with a dash would read as a flag of the program it goes to
+		if ( len( arguments.value ) && left( arguments.value, 1 ) == "-" )
+			usageError( "that name cannot start with a dash" );
+		if ( !arguments.yes || arguments.dry )
+			return plan(
+				"Boxy: " & arguments.verb,
+				{
+					verb: arguments.verb,
+					value: arguments.value
+				},
+				arguments.dry,
+				[ arguments.verb & ( len( arguments.value ) ? " " & arguments.value : "" ) ]
+			);
+		switch ( arguments.verb ) {
+			case "routine.run":
+
+			case "routine.pause":
+
+			case "routine.resume":
+				return relay(
+					variables.client.call(
+						[
+							"routines",
+							listLast( arguments.verb, "." ),
+							arguments.value
+						]
+					)
+				);
+			case "routine.delete":
+				return relay(
+					variables.client.call( [
+						"routines",
+						"delete",
+						arguments.value,
+						"--yes"
+					] )
+				);
+			case "routine.add":
+				var words = [
+					"routines",
+					"add",
+					"--name=" & arguments.value
+				];
+				for ( var key in [ "schedule", "prompt" ] ) {
+					if ( !len( arguments.extra[ key ] ?: "" ) )
+						usageError( "a new routine needs a schedule and a prompt" );
+					words.append( "--" & key & "=" & arguments.extra[ key ] );
+				}
+				return relay( variables.client.call( words ) );
+			case "routine.edit":
+				var changed = [
+					"routines",
+					"edit",
+					arguments.value
+				];
+				for ( var key in [ "schedule", "prompt" ] )
+					if ( len( arguments.extra[ key ] ?: "" ) )
+						changed.append( "--" & key & "=" & arguments.extra[ key ] );
+				return relay( variables.client.call( changed ) );
+			case "routine.clean":
+				return relay(
+					variables.client.call(
+						[
+							"routines",
+							"clean",
+							arguments.value,
+							"--older-than=30d",
+							"--yes"
+						]
+					)
+				);
+			case "vault.add":
+
+			case "vault.replace":
+				return storeSecret(
+					arguments.verb,
+					arguments.value,
+					arguments.extra
+				);
+			case "vault.remove":
+				return relay(
+					variables.client.call(
+						[
+							"vault",
+							"remove",
+							"--name=" & arguments.value,
+							"--yes"
+						]
+					)
+				);
+			case "token.create":
+				return newToken( arguments.value, arguments.extra );
+			case "token.revoke":
+				return relay(
+					variables.client.call( [
+						"token",
+						"revoke",
+						"--name=" & arguments.value
+					] )
+				);
+			case "users.admin":
+
+			case "users.member":
+				return relay(
+					variables.client.call(
+						[
+							"users",
+							listLast( arguments.verb, "." ),
+							"--name=" & arguments.value
+						]
+					)
+				);
+			case "data.backup":
+				return relay(
+					variables.client.call(
+						[ "backup" ],
+						"",
+						300
+					)
+				);
+			case "notes.clear":
+				var cleared = variables.client.call( [
+					"notes",
+					"clear",
+					"--scope=user"
+				] );
+				if ( cleared.ok )
+					cleared = variables.client.call( [
+						"notes",
+						"clear",
+						"--scope=agent"
+					] );
+				return relay( cleared );
+			case "skills.approve":
+
+			case "skills.remove":
+				return variables.hub.manageSkills(
+					[
+						"Boxy",
+						listLast( arguments.verb, "." ),
+						arguments.value
+					],
+					true,
+					false
+				);
+			case "session.export":
+				return exportSession( arguments.value );
+			case "model.add":
+				return addProfile( arguments.value, arguments.extra );
+			case "model.delete":
+				return relay(
+					variables.client.call(
+						[
+							"settings",
+							"unset",
+							"profiles." & profileName( arguments.value )
+						]
+					)
+				);
+			case "model.test":
+				var tested = variables.client.call(
+					[
+						"models",
+						"test",
+						"--profile=" & profileName( arguments.value )
+					],
+					"",
+					180
+				);
+				return relay( tested );
+			case "model.use":
+				var used = variables.settings.write( "profile", profileName( arguments.value ) );
+				if ( !used.ok )
+					return fail( "failed", used.error );
+				var restarted = variables.hub.restartIfRunning( "Boxy" );
+				return say(
+					"ok",
+					{
+						profile: arguments.value,
+						restarted: restarted
+					},
+					[ "Boxy uses " & arguments.value & "." ]
+				);
+			case "model.key":
+				var secret = takeSecret( arguments.extra );
+				if ( !new bxos.util.Names().valid( "secret", arguments.value ) )
+					usageError(
+						arguments.value & " is not a key name, such as OPENAI_API_KEY"
+					);
+				var problem = new bxos.models.secrets.Secrets( variables.runner ).store( arguments.value, secret );
+				if ( len( problem ) )
+					return fail( "failed", problem );
+				return say(
+					"ok",
+					{ name: arguments.value },
+					[ "Saved " & arguments.value & "." ]
+				);
+		}
+		return relay(
+			variables.client.call(
+				[
+					"extensions",
+					listLast( arguments.verb, "." ),
+					arguments.value,
+					"--yes"
+				],
+				"",
+				300
+			)
+		);
+	}
+
+	/**
+	 * Records what a bx-agents call answered.
+	 *
+	 * @param result A BxAgentsClient.call() result.
+	 *
+	 * @return ok with { data, text }, or a failure with bx-agents' own words.
+	 */
+	private function relay( required struct result ) {
+		if ( !arguments.result.ok )
+			return fail(
+				"failed",
+				arguments.result.error & ( len( arguments.result.hint ) ? " (" & arguments.result.hint & ")" : "" )
+			);
+		var text = toString( arguments.result.text ?: "" );
+		return say(
+			"ok",
+			{
+				data: arguments.result.data,
+				text: text
+			},
+			[ len( text ) ? left( text, 400 ) : "Done." ]
+		);
+	}
+
+	/**
+	 * A change that stopped half way.
+	 *
+	 * @param error Why.
+	 * @param written The keys already written.
+	 *
+	 * @return The failure, naming what was already saved.
+	 */
+	private function partial( required string error, required array written ) {
+		return fail(
+			"failed",
+			arguments.error & (
+				arguments.written.len() ? " (already saved: " & arguments.written.toList( ", " ) & ")" : ""
+			)
+		);
+	}
+
+	/**
+	 * Reads a secret a panel left in a private file and deletes the file.
+	 *
+	 * @param extra The action's extra words: secretFile.
+	 *
+	 * @return The secret. Stops with a usage error when there is none.
+	 */
+	private string function takeSecret( required struct extra ) {
+		var value = new bxos.util.Sudo().takeFile( arguments.extra.secretFile ?: "" );
+		if ( !len( value ) )
+			usageError(
+				"this needs --secret-file=FILE: a private file with the secret, which is deleted"
+			);
+		return value;
+	}
+
+	/**
+	 * Adds or replaces a secret in Boxy's vault. The value goes to `bxAgents vault ... --stdin` on standard input.
+	 *
+	 * @param verb vault.add or vault.replace.
+	 * @param name The secret's name.
+	 * @param extra secretFile, and for the rest of the row hosts and description.
+	 *
+	 * @return The recorded result.
+	 */
+	private function storeSecret(
+		required string verb,
+		required string name,
+		required struct extra
+	) {
+		var secret = takeSecret( arguments.extra );
+		var words = [
+			"vault",
+			arguments.verb == "vault.add" ? "add" : "edit",
+			"--name=" & arguments.name
+		];
+		if ( arguments.verb == "vault.replace" )
+			words.append( "--value" );
+		for ( var key in [ "hosts", "description" ] )
+			if ( len( arguments.extra[ key ] ?: "" ) )
+				words.append( "--" & key & "=" & arguments.extra[ key ] );
+		words.append( "--stdin" );
+		var result = variables.client.call(
+			words,
+			"",
+			60,
+			secret
+		);
+		if ( !result.ok )
+			return fail(
+				"failed",
+				replace(
+					result.error,
+					secret,
+					"(hidden)",
+					"all"
+				)
+			);
+		return say(
+			"ok",
+			{ name: arguments.name },
+			[ "Saved " & arguments.name & "." ]
+		);
+	}
+
+	/**
+	 * Makes an access token and hands it back once: bx-agents does not keep it and BxOS does not either.
+	 *
+	 * @param name The token's name.
+	 * @param extra expires, such as 90d (the default).
+	 *
+	 * @return The recorded result with data { name, token }.
+	 */
+	private function newToken( required string name, required struct extra ) {
+		var result = variables.client.call(
+			[
+				"token",
+				"create",
+				"--name=" & arguments.name,
+				"--expires=" & ( len( arguments.extra.expires ?: "" ) ? arguments.extra.expires : "90d" )
+			]
+		);
+		if ( !result.ok )
+			return fail( "failed", result.error );
+		var token = "";
+		for ( var line in listToArray( toString( result.text ?: "" ), char( 10 ) ) )
+			if ( left( trim( line ), 4 ) == "bxa_" )
+				token = trim( line );
+		return say(
+			"ok",
+			{
+				name: arguments.name,
+				token: token
+			},
+			[ "Token for " & arguments.name & " (shown once):", token ]
+		);
+	}
+
+	/**
+	 * Writes one conversation to a Markdown file in Downloads.
+	 *
+	 * @param id The conversation id.
+	 *
+	 * @return The recorded result with data { file }.
+	 */
+	private function exportSession( required string id ) {
+		var home = new bxos.util.Env().home();
+		var folder = home & "/Downloads";
+		directoryCreate(
+			folder,
+			true,
+			true
+		);
+		var file = folder & "/boxy-chat-" & left(
+			reReplace(
+				arguments.id,
+				"[^A-Za-z0-9-]",
+				"",
+				"all"
+			),
+			8
+		) & ".md";
+		var result = variables.client.call(
+			[
+				"sessions",
+				"export",
+				"--session=" & arguments.id,
+				"--file=" & file,
+				"--md",
+				"--force"
+			]
+		);
+		if ( !result.ok )
+			return fail( "failed", result.error );
+		return say(
+			"ok",
+			{ file: file },
+			[ "Saved " & file ]
+		);
+	}
+
+	/**
+	 * Checks a profile name.
+	 *
+	 * @param name The id.
+	 *
+	 * @return The name. Stops with a usage error for anything but letters, digits, - and _.
+	 */
+	private string function profileName( required string name ) {
+		if ( !reFind( "^[A-Za-z][A-Za-z0-9_-]{0,39}$", arguments.name ) )
+			usageError(
+				"a profile name starts with a letter and holds letters, digits, - and _"
+			);
+		return arguments.name;
+	}
+
+	/**
+	 * Writes a new model profile.
+	 *
+	 * @param name The profile id.
+	 * @param extra provider (a BoxyModel provider id), model, url (needed for the custom provider).
+	 *
+	 * @return The recorded result.
+	 */
+	private function addProfile( required string name, required struct extra ) {
+		var id = profileName( arguments.name );
+		var models = new bxos.models.boxy.BoxyModel( variables.runner, variables.hub );
+		var provider = models.provider( arguments.extra.provider ?: "" );
+		var local = ( arguments.extra.provider ?: "" ) == "ollama";
+		if ( structIsEmpty( provider ) && !local )
+			usageError( "choose a provider" );
+		var model = len( arguments.extra.model ?: "" ) ? arguments.extra.model : ( local ? "" : provider.model );
+		var url = len( arguments.extra.url ?: "" ) ? arguments.extra.url : ( local ? "" : provider.url );
+		if ( !len( model ) )
+			usageError( "a profile needs a model" );
+		if ( !local && provider.id == "custom" && !len( url ) )
+			usageError( "your own server needs its address" );
+		var rows = [ [ "provider", local ? "ollama" : provider.bxai ], [ "model", jsonSerialize( model ) ] ];
+		if ( !local && len( provider.env ) )
+			rows.append( [ "apiKeyEnv", provider.env ] );
+		if ( len( url ) )
+			rows.append( [ "options.baseURL", jsonSerialize( url ) ] );
+		for ( var row in rows ) {
+			var result = variables.client.call(
+				[
+					"settings",
+					"set",
+					"profiles." & id & "." & row[ 1 ],
+					"--value=" & row[ 2 ]
+				]
+			);
+			if ( !result.ok )
+				return relay( result );
+		}
+		return say(
+			"ok",
+			{ profile: id },
+			[ "Added the profile " & id & "." ]
+		);
+	}
+
+	/**
+	 * What a feature uses when it is turned on and the settings do not say: taken from the Agent.yml BxOS ships for Boxy.
+	 *
+	 * @return { askTools, redactors }: arrays of names (empty when the shipped file cannot be read).
+	 */
+	struct function defaults() {
+		var text = "";
+		try {
+			text = new bxos.util.Res().text( "templates/agents/boxy/Agent.yml" );
+		} catch ( any e ) {
+			text = "";
+		}
+		return {
+			askTools: flowList(
+				text,
+				"humanInTheLoop",
+				"tools"
+			),
+			redactors: flowList(
+				text,
+				"outputGuard",
+				"redactors"
+			)
+		};
+	}
+
+	/**
+	 * Reads a `name: [ a, b ]` list that follows a word of a YAML text.
+	 *
+	 * @param text The YAML.
+	 * @param after The word the list belongs to.
+	 * @param name The list's key.
+	 *
+	 * @return The names, empty when not found.
+	 */
+	private array function flowList(
+		required string text,
+		required string after,
+		required string name
+	) {
+		var from = find( arguments.after, arguments.text );
+		if ( from == 0 )
+			return [];
+		var rest = mid(
+			arguments.text,
+			from,
+			len( arguments.text )
+		);
+		var start = find( arguments.name & ": [", rest );
+		if ( start == 0 )
+			return [];
+		rest = mid(
+			rest,
+			start + len( arguments.name ) + 3,
+			len( rest )
+		);
+		var stop = find( "]", rest );
+		if ( stop <= 1 )
+			return [];
+		var out = [];
+		for ( var item in listToArray(
+			left( rest, stop - 1 ),
+			"," & char( 10 ) & char( 13 )
+		) )
+			if ( len( trim( item ) ) )
+				out.append( trim( item ) );
+		return out;
+	}
+
+	/**
+	 * The Boxy object for the look and voice.
+	 *
+	 * @return A bxos.models.boxy.Boxy.
+	 */
+	private function boxy() {
+		if ( isSimpleValue( variables.boxyModel ) )
+			variables.boxyModel = new bxos.models.boxy.Boxy( variables.runner );
+		return variables.boxyModel;
+	}
+
+	/**
+	 * Whether Boxy is made and running, and which model it answers with.
+	 *
+	 * @return { made, running, port, url, name, mode, model }.
+	 */
+	private struct function header() {
+		var finder = variables.hub;
+		var have = finder.byName( finder.projects( finder.load() ), "Boxy" );
+		var made = !structIsEmpty( have );
+		var chosen = {
+			mode: "local",
+			model: ""
+		};
+		if ( made ) {
+			var listed = variables.client.call( [ "settings", "list" ] );
+			if ( listed.ok && isStruct( listed.data.values ?: "" ) ) {
+				var values = listed.data.values;
+				var profile = toString( values[ "profile" ] ?: "" );
+				chosen.mode = len( profile ) && profile != "bxos" ? "cloud" : "local";
+				chosen.model = toString(
+					values[ "profiles." & profile & ".model" ] ?: ""
+				);
+			}
+		}
+		return {
+			made: made,
+			running: made ? finder.running( have ) : false,
+			port: made ? have.port : 0,
+			url: made ? finder.pageUrl( have ) : "",
+			name: boxy().config().name,
+			mode: chosen.mode,
+			model: chosen.model
+		};
+	}
+
+	/**
+	 * Draws Boxy for the Look page: one picture for each outfit and each state, in the current colour.
+	 *
+	 * @return { outfits: { id: path }, states: { id: path } }.
+	 */
+	private struct function pictures() {
+		var look = new bxos.models.boxy.BoxyLook();
+		var now = boxy().lookNow();
+		var folder = boxy().imageDir() & "/panel";
+		var out = {
+			outfits: {},
+			states: {}
+		};
+		try {
+			directoryCreate(
+				folder,
+				true,
+				true
+			);
+			var wanted = [];
+			for ( var item in look.outfits() )
+				wanted.append(
+					{
+						set: "outfits",
+						id: item.id,
+						state: "idle",
+						outfit: item.id
+					}
+				);
+			for ( var state in [
+				"idle",
+				"listening",
+				"working",
+				"speaking"
+			] )
+				wanted.append(
+					{
+						set: "states",
+						id: state,
+						state: state,
+						outfit: now.outfit
+					}
+				);
+			for ( var item in [ [ "auto", now.outfit ], [ "none", "" ] ] )
+				wanted.append(
+					{
+						set: "outfits",
+						id: item[ 1 ],
+						state: "idle",
+						outfit: item[ 2 ]
+					}
+				);
+			for ( var item in wanted ) {
+				var path = folder & "/" & item.set & "-" & item.id & "-" & reReplace(
+					now.accent & "-" & item.outfit,
+					"[^A-Za-z0-9-]",
+					"",
+					"all"
+				) & ".svg";
+				if ( !fileExists( path ) )
+					fileWrite(
+						path,
+						look.svg(
+							item.state,
+							now.accent,
+							item.outfit,
+							0
+						)
+					);
+				out[ item.set ][ item.id ] = path;
+			}
+		} catch ( any e ) {
+			log(
+				"could not draw Boxy for the panel: " & e.message,
+				"warning"
+			);
+		}
+		return out;
+	}
+
+	/**
+	 * The Look page.
+	 *
+	 * @return The look values, with outfits, holidayChoices, pictures, iconShown, state and header.
+	 */
+	private struct function lookPage() {
+		var result = variables.settings.read( "look" );
+		result.pictures = pictures();
+		result.header = header();
+		result.state = boxy().readState();
+		result.accent = boxy().lookNow().accent;
+		var bar = new bxos.models.bar.BarSettings(
+			new bxos.util.Cli( new bxos.util.Version().current() ),
+			variables.runner
+		);
+		result.iconShown = bar.boxyShown();
+		return result;
+	}
+
+	/**
+	 * The Voice page.
+	 *
+	 * @return The voice values, with local voices by language, whether bx-audio and Voxtype are there.
+	 */
+	private struct function voicePage() {
+		var result = variables.settings.read( "voice" );
+		result.voices = boxy().config().voice.voices;
+		result.bxAudio = variables.proc.has( "bx-audio" );
+		result.voxtype = variables.proc.has( "voxtype" );
+		result.choices = {};
+		if ( result.bxAudio )
+			for ( var lang in [ [ "en", "en_US" ], [ "es", "es_ES" ] ] ) {
+				var run = variables.proc.exec(
+					[
+						"bx-audio",
+						"voices",
+						"--lang=" & lang[ 2 ]
+					],
+					60
+				);
+				var names = [];
+				if ( run.exitCode == 0 )
+					for ( var line in listToArray( run.output, char( 10 ) ) ) {
+						var word = listFirst( trim( line ), " " & char( 9 ) );
+						if ( reFind( "^[a-z][a-z0-9_-]{1,30}$", word ) )
+							names.append( word );
+					}
+				result.choices[ lang[ 1 ] ] = names;
+			}
+		return result;
+	}
+
+	/**
+	 * The Model page.
+	 *
+	 * @return The model values, with the providers a profile can use and, for each profile, keyStored.
+	 */
+	private struct function modelPage() {
+		var result = variables.settings.read( "model" );
+		var models = new bxos.models.boxy.BoxyModel( variables.runner, variables.hub );
+		result.providers = models.providers();
+		if ( !( result.available ?: false ) )
+			return result;
+		var secrets = new bxos.models.secrets.Secrets( variables.runner );
+		for ( var profile in result.profiles )
+			profile.keyStored = len( profile.apiKeyEnv ) > 0 && len( secrets.fetch( profile.apiKeyEnv ) ) > 0;
+		return result;
+	}
+
+	/**
+	 * The Tools and safety page.
+	 *
+	 * @return The tools values, with allTools (what Boxy can do) and mcpCount.
+	 */
+	private struct function toolsPage() {
+		var result = variables.settings.read( "tools" );
+		var inspected = variables.client.call( [ "inspect" ] );
+		var agent = inspected.ok && isStruct( inspected.data.agent ?: "" ) ? inspected.data.agent : {};
+		var names = [];
+		for ( var tool in agent.tools.own ?: [] )
+			names.append( tool.name ?: "" );
+		result.allTools = names;
+		result.mcpCount = isArray( agent.mcpServers ?: "" ) ? agent.mcpServers.len() : 0;
+		return result;
+	}
+
+	/**
+	 * The Memory and skills page.
+	 *
+	 * @return The memory values, with maxMessages, approveForget, countTokens, notes (their texts), skills to review and the data home.
+	 */
+	private struct function memoryPage() {
+		var result = variables.settings.read( "memory" );
+		if ( !( result.available ?: false ) )
+			return result;
+		var listed = variables.client.call( [ "settings", "list" ] );
+		var values = listed.ok && isStruct( listed.data.values ?: "" ) ? listed.data.values : {};
+		result.maxMessages = val( values[ "memory.maxMessages" ] ?: 500 );
+		result.approveForget = variables.panelMap.truthy( values[ "notes.approveForget" ] ?: true );
+		result.countTokens = variables.panelMap.truthy( values[ "usage" ] ?: false );
+		var notes = variables.client.call( [ "notes", "list" ] );
+		result.notes = [];
+		if ( notes.ok && isStruct( notes.data ) )
+			for ( var scope in [ "user", "agent" ] )
+				for ( var note in notes.data[ scope ].notes ?: [] )
+					result.notes.append( {
+						scope: scope,
+						text: note.text ?: ""
+					} );
+		var home = variables.client.call( [ "data" ] );
+		result.data = home.ok ? home.data : {};
+		var finder = variables.hub;
+		var state = finder.load();
+		var have = finder.byName( finder.projects( state ), "Boxy" );
+		result.skills = [];
+		if ( !structIsEmpty( have ) )
+			for ( var skill in finder.skills( have, state ) )
+				result.skills.append(
+					{
+						folder: skill.folder,
+						name: skill.name,
+						description: skill.description,
+						file: skill.file,
+						reviewed: skill.reviewed
+					}
+				);
+		return result;
+	}
+
+	/**
+	 * The Routines page.
+	 *
+	 * @return The routines with their limits, enabledSetting (the routines.enabled setting), and the latest report's text.
+	 */
+	private struct function routinesPage() {
+		var result = variables.settings.routines();
+		var listed = variables.client.call( [ "settings", "list" ] );
+		var values = listed.ok && isStruct( listed.data.values ?: "" ) ? listed.data.values : {};
+		result.enabledSetting = variables.panelMap.truthy( values[ "routines.enabled" ] ?: false );
+		result.settings = {};
+		for ( var key in values )
+			if ( left( key, 9 ) == "routines." )
+				result.settings[ listRest( key, "." ) ] = values[ key ];
+		if ( result.available )
+			result.report = latestReport( result.routines );
+		return result;
+	}
+
+	/**
+	 * Finds the newest saved report among the routines and reads it.
+	 *
+	 * @param routines The rows of `routines list`.
+	 *
+	 * @return { routine, file, savedAt, text }, or an empty struct when there is none.
+	 */
+	private struct function latestReport( required array routines ) {
+		var best = {};
+		for ( var routine in arguments.routines ) {
+			var name = toString( routine.name ?: "" );
+			var found = variables.client.call( [
+				"routines",
+				"reports",
+				name
+			] );
+			if ( !found.ok )
+				continue;
+			// plain text: FILE  N bytes  yyyy-MM-dd HH:mm, one row each
+			for ( var line in listToArray( toString( found.text ?: "" ), char( 10 ) ) ) {
+				var words = listToArray( trim( line ), " " );
+				if ( words.len() < 5 || words[ 3 ] != "bytes" )
+					continue;
+				var when = words[ words.len() - 1 ] & " " & words[ words.len() ];
+				if ( structIsEmpty( best ) || compare( when, best.savedAt ) > 0 )
+					best = {
+						routine: name,
+						file: words[ 1 ],
+						savedAt: when
+					};
+			}
+		}
+		if ( structIsEmpty( best ) )
+			return best;
+		var read = variables.client.call( [
+			"routines",
+			"report",
+			best.routine,
+			best.file
+		] );
+		best.text = read.ok ? left( toString( read.text ?: "" ), 1200 ) : "";
+		return best;
+	}
+
+	/**
+	 * The Connections page.
+	 *
+	 * @return The connections values, with the installed extensions.
+	 */
+	private struct function connectionsPage() {
+		var result = variables.settings.connections();
+		var found = variables.client.call( [
+			"extensions",
+			"list",
+			"--installed"
+		] );
+		result.extensions = found.ok && isStruct( found.data ) ? ( found.data.installed ?: [] ) : [];
+		var catalog = variables.client.call( [ "connectors", "list" ] );
+		result.knownConnectors = catalog.ok && isArray( catalog.data ) ? catalog.data.len() : 0;
+		return result;
+	}
+
+	/**
+	 * The Web app and data page.
+	 *
+	 * @return The web values (see BoxySettings.webApp()), with service (the header) and the access limits.
+	 */
+	private struct function webPage() {
+		var service = header();
+		var result = variables.settings.webApp();
+		result.service = service;
+		var listed = variables.client.call( [ "settings", "list" ] );
+		var values = listed.ok && isStruct( listed.data.values ?: "" ) ? listed.data.values : {};
+		result.limits = {
+			allowedIps: variables.map.asArray( values[ "agentApi.allowedIPs" ] ?: [] ),
+			requests: values[ "agentApi.rateLimit.requests" ] ?: "",
+			perSeconds: values[ "agentApi.rateLimit.perSeconds" ] ?: ""
+		};
+		return result;
+	}
+
+	/**
+	 * The Activity page.
+	 *
+	 * @param options source (a log area), level and tail.
+	 *
+	 * @return { available, usage, logs, countTokens, record }.
+	 */
+	private struct function activityPage( required struct options ) {
+		var listed = variables.client.call( [ "settings", "list" ] );
+		var values = listed.ok && isStruct( listed.data.values ?: "" ) ? listed.data.values : {};
+		return {
+			available: listed.ok,
+			error: listed.error,
+			hint: listed.hint,
+			countTokens: variables.panelMap.truthy( values[ "usage" ] ?: false ),
+			record: variables.map.toolsPanel( values ).flightRecorder,
+			usage: variables.settings.usage(),
+			logs: variables.settings.logs(
+				arguments.options.source ?: "all",
+				arguments.options.level ?: "warn",
+				val( arguments.options.tail ?: 100 )
+			)
+		};
+	}
+
+	/**
+	 * The Advanced page.
+	 *
+	 * @return The advanced values (see BoxySettings.advanced()), with text (the person's file, secrets hidden) and header.
+	 */
+	private struct function advancedPage() {
+		var result = variables.settings.advanced();
+		result.header = header();
+		result.text = "";
+		if ( ( result.available ?: false ) && len( result.file ) && fileExists( result.file ) )
+			result.text = left(
+				variables.panelMap.redact( fileRead( result.file ), variables.map ),
+				6000
+			);
+		return result;
+	}
+}

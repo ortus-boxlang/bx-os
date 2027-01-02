@@ -1,0 +1,367 @@
+// The Boxy settings panel's model: how page changes become bx-agents settings, the actions, and that a secret only ever travels on
+// standard input. bxAgents is a fake runner; the only files are a scratch secret file and its deletion.
+// Run from src/: (cd src && matchbox ../tests/boxy_panel_test.bxs)
+testkit = new lib.Check( "boxy panel" );
+panelMap = new bxos.models.boxy.BoxyPanelMap();
+secretMap = new bxos.models.boxy.BoxySettingsMap();
+
+current = {
+	"profile": "boxy-cloud",
+	"profiles.boxy-cloud.provider": "claude",
+	"profiles.boxy-cloud.model": "claude-sonnet-5-5",
+	"profiles.boxy-cloud.apiKeyEnv": "ANTHROPIC_API_KEY",
+	"middleware": [
+		{ maxToolCalls: { maxCalls: 10 } },
+		{ inputSanitizer: { action: "block" } },
+		{
+			humanInTheLoop: {
+				mode: "web",
+				tools: [ "theme_set" ]
+			}
+		}
+	]
+};
+defaults = {
+	askTools: [ "theme_set", "app_install" ],
+	redactors: [ "jwt" ]
+};
+
+/**
+ * The names of a middleware list, in order.
+ *
+ * @param composed A compose() result.
+ *
+ * @return The names joined with commas.
+ */
+function names( composed ) {
+	var out = [];
+	for ( var set in arguments.composed.sets )
+		if ( set.key == "middleware" )
+			for ( var entry in set.value )
+				out.append( structKeyList( entry ) );
+	return out.toList( "," );
+}
+
+// ---- the middleware list ----
+off = panelMap.compose(
+	"tools",
+	{
+		cleanInput: false,
+		checkAnswers: true
+	},
+	current,
+	defaults
+);
+testkit.check(
+	"an entry goes, another is added before approvals",
+	off.ok && names( off ) == "maxToolCalls,outputGuard,humanInTheLoop"
+);
+testkit.check(
+	"turning a thing off leaves the settings as read",
+	current.middleware.len() == 3
+);
+kept = panelMap.compose(
+	"tools",
+	{ cleanInput: true },
+	current,
+	defaults
+);
+testkit.check(
+	"an entry already there keeps its options",
+	kept.sets[ 1 ].value[ 2 ].inputSanitizer.action == "block"
+);
+judged = panelMap.compose(
+	"tools",
+	{ askJudge: true },
+	current,
+	defaults
+);
+testkit.check(
+	"the judge uses Boxy's profile and names the key variable, not a key",
+	judged.ok &&
+			judged.sets[ 1 ].value[ 3 ]
+					.llmGuard
+					.judge
+					.model ==
+				"claude-sonnet-5-5" &&
+		judged.sets[ 1 ].value[ 3 ]
+				.llmGuard
+				.judge
+				.apiKeyEnv ==
+			"ANTHROPIC_API_KEY"
+);
+quiet = panelMap.compose(
+	"tools",
+	{ asksFirst: false },
+	current,
+	defaults
+);
+testkit.check(
+	"asks first off",
+	names( quiet ) == "maxToolCalls,inputSanitizer"
+);
+testkit.check(
+	"how it asks needs asking on",
+	!panelMap.compose(
+		"tools",
+		{
+			asksFirst: false,
+			showArguments: true
+		},
+		current,
+		defaults
+	).ok
+);
+again = panelMap.compose(
+	"tools",
+	{ asksFirst: true },
+	{},
+	defaults
+);
+testkit.check(
+	"asking again uses the shipped list of tools",
+	again.sets[ 1 ].value[ 1 ]
+			.humanInTheLoop
+			.tools
+			.len() ==
+		2
+);
+testkit.check(
+	"limits",
+	!panelMap.compose(
+			"tools",
+			{ maxToolCalls: 0 },
+			current,
+			defaults
+		).ok &&
+		names(
+				panelMap.compose(
+					"tools",
+					{ blockedTools: "a, b" },
+					current,
+					defaults
+				)
+			) ==
+			"maxToolCalls,inputSanitizer,guardrail,humanInTheLoop"
+);
+
+// ---- the other pages ----
+memory = panelMap.compose(
+	"memory",
+	{
+		notesOn: false,
+		maxMessages: 200,
+		skillsSave: true
+	},
+	current
+);
+testkit.check(
+	"memory keys become settings",
+	memory.unsets.toList() == "notes" && memory.sets[ 1 ].key == "memory.maxMessages" &&
+		memory.sets[ 2 ].key == "skills.agentCanSave"
+);
+testkit.check(
+	"routines keys are prefixed",
+	panelMap.compose(
+			"routines",
+			{ enabled: true },
+			current
+		).sets[ 1 ].key ==
+		"routines.enabled"
+);
+testkit.check(
+	"a key of another page is refused",
+	!panelMap.compose(
+		"memory",
+		{ nope: 1 },
+		current
+	).ok
+);
+hidden = panelMap.redact(
+	"apiKey: abc123" & char( 10 ) & "token: sk-abcdefghijklmnop" & char( 10 ) & "model: gemma",
+	secretMap
+);
+testkit.check(
+	"the shown file hides secrets",
+	!find( "abc123", hidden ) && !find( "sk-abc", hidden ) && find( "model: gemma", hidden )
+);
+
+// ---- the fake bx-agents ----
+calls = [];
+inputs = [];
+fake = function(
+	argv,
+	timeout,
+	input = ""
+) {
+	words = replace(
+		argv.toList( " " ),
+		" --projectRoot=/h/Agents/Boxy",
+		""
+	);
+	calls.append( words );
+	inputs.append( input );
+	if ( find( "settings list", words ) )
+		return {
+			exitCode: 0,
+			output: jsonSerialize( { values: current } )
+		};
+	if ( find( "token create", words ) )
+		return {
+			exitCode: 0,
+			output: "Token made." & char( 10 ) & "  bxa_abc123" & char( 10 )
+		};
+	if ( find( "settings set profile ", words ) )
+		return {
+			exitCode: 2,
+			output: "{""error"":""no""}"
+		};
+	return {
+		exitCode: 0,
+		output: "{""ok"":true}"
+	};
+};
+restarts = [];
+hub = {
+	restartIfRunning: function( name ) {
+		restarts.append( name );
+		return true;
+	}
+};
+panel = new bxos.models.boxy.BoxyPanel(
+	new bxos.models.boxy.BxAgentsClient(
+		fake,
+		"bxAgents",
+		"/h/Agents/Boxy"
+	),
+	fake,
+	hub
+);
+
+planned = panel.change(
+	"tools",
+	{ cleanInput: false },
+	true
+);
+testkit.check(
+	"changes are a plan without --yes and nothing is written",
+	planned.code == "plan" && calls.len() == 1 && restarts.len() == 0
+);
+calls = [];
+done = panel.change(
+	"tools",
+	{ cleanInput: false },
+	true,
+	true
+);
+testkit.check(
+	"changes are written, then Boxy restarts",
+	done.code == "ok" && find( "settings set middleware", calls[ calls.len() ] ) && restarts.len() == 1
+);
+calls = [];
+secretValue = false;
+try {
+	panel.change(
+		"model",
+		{ "profiles.x.apiKey": "abc" },
+		false,
+		true
+	);
+} catch ( any e ) {
+	secretValue = e.type == "BxOS.Usage";
+}
+testkit.check(
+	"a secret setting is refused before any write",
+	secretValue && calls.len() == 1
+);
+
+// ---- actions ----
+calls = [];
+testkit.check(
+	"an action is a plan without --yes",
+	panel.act( "routine.pause", "brief" ).code == "plan" && calls.len() == 0
+);
+panel.act(
+	"routine.delete",
+	"brief",
+	{},
+	true
+);
+testkit.check(
+	"delete passes --yes on",
+	find( "routines delete brief --yes", calls[ 1 ] )
+);
+refused = 0;
+for ( bad in [
+	[ "routine.pause", "" ],
+	[ "routine.pause", "--all" ],
+	[ "nope.nope", "x" ]
+] ) {
+	try {
+		panel.act(
+			bad[ 1 ],
+			bad[ 2 ],
+			{},
+			true
+		);
+	} catch ( any e ) {
+		refused++;
+	}
+}
+testkit.check(
+	"unknown actions, missing names and names that look like flags are refused",
+	refused == 3
+);
+folder = testkit.tmp();
+secretFile = folder & "/secret";
+fileWrite( secretFile, "s3cr3t-value" );
+calls = [];
+inputs = [];
+stored = panel.act(
+	"vault.add",
+	"TOKEN",
+	{
+		secretFile: secretFile,
+		hosts: "example.com"
+	},
+	true
+);
+testkit.check(
+	"a secret goes on standard input, never on the command line",
+	stored.code == "ok" && inputs[ 1 ] == "s3cr3t-value" && !find( "s3cr3t", calls.toList( " " ) ) &&
+		find(
+			"vault add --name=TOKEN --hosts=example.com --stdin",
+			calls[ 1 ]
+		)
+);
+testkit.check(
+	"the secret file is deleted once read",
+	!fileExists( secretFile )
+);
+token = panel.act(
+	"token.create",
+	"laptop",
+	{},
+	true
+);
+testkit.check(
+	"a new token is handed back once",
+	token.data.token == "bxa_abc123" && find( "--expires=90d", calls[ calls.len() ] )
+);
+testkit.check(
+	"a refused profile change says why",
+	panel.act(
+			"model.use",
+			"fast",
+			{},
+			true
+		).code ==
+		"failed"
+);
+shipped = panel.defaults();
+testkit.check(
+	"the defaults come from the shipped Agent.yml",
+	shipped.askTools.len() > 5 && shipped.redactors.len() > 2
+);
+
+testkit.done();

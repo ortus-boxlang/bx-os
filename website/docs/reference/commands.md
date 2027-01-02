@@ -1970,6 +1970,7 @@ bxos boxy voice [on|off|set] [--url=URL] [--model=M] [--voice=V] [--key=SECRET_N
 bxos boxy voice local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] [--yes] | list [--lang=en|es] | test [--lang=en|es]
 bxos boxy model [status] | local | cloud PROVIDER [--model=ID] [--url=URL] [--yes] [--dry-run] [--json]
 bxos boxy settings AREA [get|set|reset|restore] [--key=K --value=V] [--file=NAME] [--source=A] [--level=L] [--tail=N] [--yes] [--dry-run] [--json]
+bxos boxy settings AREA page | set --changes=JSON [--restart] | do --key=ACTION [--value=V] [--extra=JSON] [--secret-file=F] [--yes]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.

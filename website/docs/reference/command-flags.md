@@ -293,6 +293,10 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `android` | `--vanilla` | bool |  | On setup: use the image without Google apps or Play |
 | `boxy` | `--accent` | value | `latam` | Local voice accent: latam or castilian Spanish |
 | `boxy` | `--birthday` | value |  | Boxy's birthday as MM-DD (empty clears it) |
+| `boxy` | `--changes` | value |  | On settings set: several settings at once, as a JSON object |
+| `boxy` | `--restart` | bool |  | On settings set --changes: restart Boxy afterwards when it is running |
+| `boxy` | `--extra` | value |  | On settings do: the other words the action needs, as a JSON object |
+| `boxy` | `--secret-file` | value |  | On settings do: a private file holding a secret (deleted once read) |
 | `boxy` | `--color` | value |  | Boxy's colour: theme or a hex colour like #00ff78 |
 | `boxy` | `--dir` | value |  | On export: folder to write the state images to |
 | `boxy` | `--file` | value |  | On settings restore: the backup file name |

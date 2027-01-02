@@ -93,13 +93,17 @@ class {
 	 * @param scope "" or "global" (see argv()).
 	 * @param timeout Seconds to wait. Default 60.
 	 *
-	 * @return A struct { ok, exitCode, data, error, hint }: data is the parsed JSON (an empty struct when there is none), error and hint
+	 * @param input Text sent to bx-agents' standard input, for `vault add --stdin`. A secret only ever travels this way. Default none.
+	 *
+	 * @return A struct { ok, exitCode, data, error, hint, text }: data is the parsed JSON (an empty struct when there is none), text is what
+	 *         it printed when ok (some verbs answer with plain text), error and hint
 	 *         come from the bx-agents error JSON or the first line of its output, and are "" when ok. Exit code 4 and no program run when Boxy's project is not found.
 	 */
 	struct function call(
 		required array words,
 		string scope = "",
-		numeric timeout = 60
+		numeric timeout = 60,
+		string input = ""
 	) {
 		// never run without Boxy's project: bx-agents would use the folder it is started in, which may be another agent's
 		if ( !len( projectRoot() ) )
@@ -112,9 +116,12 @@ class {
 			};
 		var ran = variables.proc.exec(
 			argv( arguments.words, arguments.scope ),
-			arguments.timeout
+			arguments.timeout,
+			arguments.input
 		);
-		return parse( ran.exitCode ?: 1, ran.output ?: "" );
+		var result = parse( ran.exitCode ?: 1, ran.output ?: "" );
+		result.text = result.ok ? trim( ran.output ?: "" ) : "";
+		return result;
 	}
 
 	/**

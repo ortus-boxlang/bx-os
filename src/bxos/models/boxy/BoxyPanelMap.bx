@@ -1,0 +1,554 @@
+/**
+ * The pure part of the Boxy panel's changes: how what a person picks on a page becomes bx-agents settings to set or take out.
+ *
+ * A panel sends plain keys such as `cleanInput` or `asksFirst`; bx-agents knows `middleware`, `memory.maxMessages` and the like.
+ * Nothing here runs a program or reads a file. Used by bxos.models.boxy.BoxyPanel.
+ */
+class {
+
+	/**
+	 * The panel keys of the Tools and safety page that live in the `middleware` list.
+	 *
+	 * @return An array of key names.
+	 */
+	array function middlewareKeys() {
+		return [
+			"asksFirst",
+			"askMode",
+			"showArguments",
+			"askTools",
+			"cleanInput",
+			"checkAnswers",
+			"askJudge",
+			"flightRecorder",
+			"maxToolCalls",
+			"retryOnErrors",
+			"blockedTools"
+		];
+	}
+
+	/**
+	 * Turns the changes of one page into the writes that make them.
+	 *
+	 * @param area The page: model, tools, memory, routines or activity.
+	 * @param changes A struct of panel key to new value.
+	 * @param values The flat values of `settings list --json`: the current settings.
+	 * @param defaults A struct { askTools, redactors } used when a feature is turned on and the settings do not say how.
+	 *
+	 * @return A struct { ok, error, sets, unsets }: sets is an array of { key, value } for `settings set`, unsets an array of keys for `settings unset`.
+	 */
+	struct function compose(
+		required string area,
+		required struct changes,
+		required struct values,
+		struct defaults = {}
+	) {
+		var out = {
+			ok: true,
+			error: "",
+			sets: [],
+			unsets: []
+		};
+		var list = copyList( arguments.values[ "middleware" ] ?: [] );
+		var listChanged = false;
+		var keys = [];
+		for ( var k in arguments.changes )
+			keys.append( k );
+		keys.sort( "text" );
+		// the switch comes before the parts that only make sense when it is on
+		if ( arrayFind( keys, "asksFirst" ) ) {
+			keys = keys.filter( function( item ) {
+				return item != "asksFirst";
+			} );
+			keys.prepend( "asksFirst" );
+		}
+		for ( var key in keys ) {
+			var value = arguments.changes[ key ];
+			if ( arguments.area == "tools" && arrayFind( middlewareKeys(), key ) ) {
+				var applied = applyMiddleware(
+					list,
+					key,
+					value,
+					arguments.values,
+					arguments.defaults
+				);
+				if ( len( applied ) )
+					return failure( applied );
+				listChanged = true;
+				continue;
+			}
+			switch ( arguments.area & "." & key ) {
+				case "tools.allowedPaths":
+					out.sets.append(
+						{
+							key: "toolOptions.bxai.allowedPaths",
+							value: value
+						}
+					);
+					break;
+				case "memory.maxMessages":
+					out.sets.append( {
+						key: "memory.maxMessages",
+						value: value
+					} );
+					break;
+				case "memory.notesOn":
+					if ( truthy( value ) )
+						out.sets.append( {
+							key: "notes.approveForget",
+							value: true
+						} );
+					else
+						out.unsets.append( "notes" );
+					break;
+				case "memory.approveForget":
+					out.sets.append(
+						{
+							key: "notes.approveForget",
+							value: truthy( value )
+						}
+					);
+					break;
+				case "memory.skillsSave":
+					out.sets.append(
+						{
+							key: "skills.agentCanSave",
+							value: truthy( value )
+						}
+					);
+					break;
+				case "memory.skillsAutoApprove":
+					out.sets.append(
+						{
+							key: "skills.autoApprove",
+							value: truthy( value )
+						}
+					);
+					break;
+				case "memory.countTokens":
+
+				case "activity.countTokens":
+					out.sets.append( {
+						key: "usage",
+						value: truthy( value )
+					} );
+					break;
+				case "activity.flightRecorder":
+					var recorded = applyMiddleware(
+						list,
+						"flightRecorder",
+						value,
+						arguments.values,
+						arguments.defaults
+					);
+					if ( len( recorded ) )
+						return failure( recorded );
+					listChanged = true;
+					break;
+				case "routines.enabled":
+
+				case "routines.maxPerUser":
+
+				case "routines.minInterval":
+
+				case "routines.maxParallel":
+
+				case "routines.approvalTimeout":
+
+				case "routines.timezone":
+					out.sets.append( {
+						key: "routines." & key,
+						value: value
+					} );
+					break;
+				default:
+					if ( arguments.area != "model" )
+						return failure(
+							key & " is not a setting of the " & arguments.area & " page"
+						);
+					out.sets.append( {
+						key: key,
+						value: value
+					} );
+			}
+		}
+		if ( listChanged )
+			out.sets.append( {
+				key: "middleware",
+				value: list
+			} );
+		return out;
+	}
+
+	/**
+	 * Says whether a value means yes.
+	 *
+	 * @param value A boolean or a text.
+	 *
+	 * @return False for false, "false", "no", "off", "0" and "", true otherwise.
+	 */
+	boolean function truthy( required any value ) {
+		var text = lCase( trim( toString( arguments.value ) ) );
+		return len( text ) &&
+			!arrayFind(
+				[
+					"false",
+					"no",
+					"off",
+					"0"
+				],
+				text
+			);
+	}
+
+	/**
+	 * Changes the `middleware` list in place for one panel key.
+	 *
+	 * @param list The list of middleware entries (names or one-key structs); changed in place.
+	 * @param key The panel key (see middlewareKeys()).
+	 * @param value The new value.
+	 * @param values The current flat settings (the judge uses Boxy's profile).
+	 * @param defaults { askTools, redactors }.
+	 *
+	 * @return "" when done, else why not.
+	 */
+	private string function applyMiddleware(
+		required array list,
+		required string key,
+		required any value,
+		required struct values,
+		required struct defaults
+	) {
+		var on = arguments.key == "maxToolCalls" || arguments.key == "askMode" || arguments.key == "askTools" ||
+				arguments.key == "blockedTools"
+			? true
+			: truthy( arguments.value );
+		switch ( arguments.key ) {
+			case "asksFirst":
+				if ( !on )
+					removeEntry( arguments.list, "humanInTheLoop" );
+				else if ( indexOf( arguments.list, "humanInTheLoop" ) == 0 )
+					setEntry(
+						arguments.list,
+						"humanInTheLoop",
+						{
+							mode: "web",
+							tools: arguments.defaults.askTools ?: []
+						}
+					);
+				return "";
+			case "askMode":
+
+			case "askTools":
+
+			case "showArguments":
+				if ( indexOf( arguments.list, "humanInTheLoop" ) == 0 )
+					return "Turn Asks first on before changing how it asks";
+				var ask = optionsOf( arguments.list, "humanInTheLoop" );
+				if ( arguments.key == "askMode" ) {
+					if ( !arrayFind( [ "web", "cli" ], toString( arguments.value ) ) )
+						return "askMode is web or cli";
+					ask.mode = toString( arguments.value );
+				} else if ( arguments.key == "askTools" )
+					ask.tools = asList( arguments.value );
+				else
+					ask.showArguments = truthy( arguments.value );
+				setEntry(
+					arguments.list,
+					"humanInTheLoop",
+					ask
+				);
+				return "";
+			case "cleanInput":
+				return switchEntry(
+					arguments.list,
+					"inputSanitizer",
+					on,
+					{ action: "flag" }
+				);
+			case "checkAnswers":
+				return switchEntry(
+					arguments.list,
+					"outputGuard",
+					on,
+					{
+						action: "redact",
+						redactors: arguments.defaults.redactors ?: []
+					}
+				);
+			case "askJudge":
+				if ( !on )
+					return switchEntry(
+						arguments.list,
+						"llmGuard",
+						false,
+						{}
+					);
+				var profile = toString( arguments.values[ "profile" ] ?: "" );
+				var base = "profiles." & profile & ".";
+				var judge = {
+					provider: toString( arguments.values[ base & "provider" ] ?: "" ),
+					model: toString( arguments.values[ base & "model" ] ?: "" )
+				};
+				if ( !len( judge.provider ) || !len( judge.model ) )
+					return "The judge uses Boxy's model profile, and that has no provider and model";
+				if ( len( arguments.values[ base & "apiKeyEnv" ] ?: "" ) )
+					judge.apiKeyEnv = toString( arguments.values[ base & "apiKeyEnv" ] );
+				return switchEntry(
+					arguments.list,
+					"llmGuard",
+					true,
+					{ judge: judge }
+				);
+			case "flightRecorder":
+				setEntry(
+					arguments.list,
+					"flightRecorder",
+					{ mode: on ? "record" : "passthrough" }
+				);
+				return "";
+			case "maxToolCalls":
+				var most = val( arguments.value );
+				if ( most < 1 || most > 100 )
+					return "maxToolCalls is a number from 1 to 100";
+				setEntry(
+					arguments.list,
+					"maxToolCalls",
+					{ maxCalls: int( most ) }
+				);
+				return "";
+			case "retryOnErrors":
+				return switchEntry(
+					arguments.list,
+					"retry",
+					on,
+					{}
+				);
+			case "blockedTools":
+				var blocked = asList( arguments.value );
+				return switchEntry(
+					arguments.list,
+					"guardrail",
+					blocked.len() > 0,
+					{ blockedTools: blocked }
+				);
+		}
+		return arguments.key & " is not a middleware setting";
+	}
+
+	/**
+	 * Makes a list of names of an array or a comma separated text.
+	 *
+	 * @param value An array or a text.
+	 *
+	 * @return An array of trimmed, non empty strings.
+	 */
+	array function asList( required any value ) {
+		var items = isArray( arguments.value ) ? arguments.value : listToArray( toString( arguments.value ), "," );
+		var out = [];
+		for ( var item in items )
+			if ( len( trim( toString( item ) ) ) )
+				out.append( trim( toString( item ) ) );
+		return out;
+	}
+
+	/**
+	 * Finds an entry of the middleware list.
+	 *
+	 * @param list The list.
+	 * @param name The middleware name.
+	 *
+	 * @return Its position (from 1), or 0.
+	 */
+	private numeric function indexOf( required array list, required string name ) {
+		for ( var i = 1; i <= arguments.list.len(); i++ ) {
+			var entry = arguments.list[ i ];
+			if ( isSimpleValue( entry ) && entry == arguments.name )
+				return i;
+			if ( isStruct( entry ) && structKeyExists( entry, arguments.name ) )
+				return i;
+		}
+		return 0;
+	}
+
+	/**
+	 * Gives the options of an entry.
+	 *
+	 * @param list The list.
+	 * @param name The middleware name.
+	 *
+	 * @return A copy of its options, empty when it has none.
+	 */
+	private struct function optionsOf( required array list, required string name ) {
+		var i = indexOf( arguments.list, arguments.name );
+		if (
+			i == 0 || !isStruct( arguments.list[ i ] ) || !isStruct( arguments.list[ i ][ arguments.name ] ?: "" )
+		)
+			return {};
+		return duplicate( arguments.list[ i ][ arguments.name ] );
+	}
+
+	/**
+	 * Puts an entry in the list, or changes it where it is.
+	 *
+	 * @param list The list; changed in place.
+	 * @param name The middleware name.
+	 * @param options The options (empty for none).
+	 *
+	 * @return Nothing.
+	 */
+	private void function setEntry(
+		required array list,
+		required string name,
+		required struct options
+	) {
+		var entry = {};
+		entry[ arguments.name ] = arguments.options;
+		var i = indexOf( arguments.list, arguments.name );
+		if ( i > 0 ) {
+			arguments.list[ i ] = entry;
+			return;
+		}
+		// approvals stay last: bx-agents orders them so anyway, and the file reads better
+		var ask = indexOf( arguments.list, "humanInTheLoop" );
+		if ( ask > 0 )
+			arguments.list.insertAt( ask, entry );
+		else
+			arguments.list.append( entry );
+	}
+
+	/**
+	 * Takes an entry out of the list.
+	 *
+	 * @param list The list; changed in place.
+	 * @param name The middleware name.
+	 *
+	 * @return Nothing.
+	 */
+	private void function removeEntry( required array list, required string name ) {
+		var i = indexOf( arguments.list, arguments.name );
+		if ( i > 0 )
+			arguments.list.deleteAt( i );
+	}
+
+	/**
+	 * Turns an entry on (keeping the options it has) or off.
+	 *
+	 * @param list The list; changed in place.
+	 * @param name The middleware name.
+	 * @param on True to have it.
+	 * @param options The options to use when it is new.
+	 *
+	 * @return "".
+	 */
+	private string function switchEntry(
+		required array list,
+		required string name,
+		required boolean on,
+		required struct options
+	) {
+		if ( !arguments.on )
+			removeEntry( arguments.list, arguments.name );
+		else if ( indexOf( arguments.list, arguments.name ) == 0 )
+			setEntry(
+				arguments.list,
+				arguments.name,
+				arguments.options
+			);
+		else if ( arguments.name == "llmGuard" || arguments.name == "guardrail" )
+			setEntry(
+				arguments.list,
+				arguments.name,
+				arguments.options
+			);
+		return "";
+	}
+
+	/**
+	 * Copies the middleware list so the settings read stays as it was.
+	 *
+	 * @param list The list.
+	 *
+	 * @return A deep copy.
+	 */
+	private array function copyList( required any list ) {
+		var out = [];
+		if ( isArray( arguments.list ) )
+			for ( var item in arguments.list )
+				out.append( isStruct( item ) ? duplicate( item ) : item );
+		return out;
+	}
+
+	/**
+	 * A failed compose.
+	 *
+	 * @param error Why.
+	 *
+	 * @return { ok: false, error, sets, unsets }.
+	 */
+	private struct function failure( required string error ) {
+		return {
+			ok: false,
+			error: arguments.error,
+			sets: [],
+			unsets: []
+		};
+	}
+
+	/**
+	 * Hides anything secret in a settings file before it is shown: the value of a key that names a secret, and values that look like one.
+	 *
+	 * @param text The file.
+	 * @param map A BoxySettingsMap, which knows what a secret looks like.
+	 *
+	 * @return The text with those values replaced by (hidden).
+	 */
+	string function redact( required string text, required any map ) {
+		var out = [];
+		for ( var line in listToArray(
+			arguments.text,
+			char( 10 ),
+			true
+		) ) {
+			var colon = find( ":", line );
+			if ( colon > 0 ) {
+				var name = trim( left( line, colon - 1 ) );
+				name = reReplace(
+					name,
+					"[^A-Za-z0-9_]",
+					"",
+					"all"
+				);
+				var rest = trim(
+					mid(
+						line,
+						colon + 1,
+						len( line )
+					)
+				);
+				var bare = reReplace(
+					rest,
+					"^[""']|[""']$",
+					"",
+					"all"
+				);
+				if (
+					len( rest ) && left( rest, 1 ) != "{" &&
+						( arguments.map.secretKeyName( name ) || arguments.map.looksLikeSecret( bare ) )
+				) {
+					out.append( left( line, colon ) & " (hidden)" );
+					continue;
+				}
+				// a flow mapping on one line can hold one too
+				if ( left( rest, 1 ) == "{" && len( arguments.map.secretIn( rest ) ) ) {
+					out.append( left( line, colon ) & " (hidden)" );
+					continue;
+				}
+			}
+			out.append(
+				arguments.map.looksLikeSecret( trim( line ) ) ? "(hidden)" : line
+			);
+		}
+		return out.toList( char( 10 ) );
+	}
+}
