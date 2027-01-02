@@ -231,7 +231,7 @@ class Installer {
 	/**
 	 * Builds the steps for the selected apps, in catalog order within each kind: repository additions, the package manager, flatpak, aur, pkgbuild, script, web.
 	 *
-	 * An AUR app whose packages a configured pacman repository has (such as [bxos]) joins the package manager step instead.
+	 * An AUR app whose packages a configured pacman repository has (such as [bxos]), or an app whose repo_targets it has, joins the package manager step instead.
 	 *
 	 * The package manager step installs all its packages in one transaction; `pkgs` maps each app to its packages so a failed transaction can be retried one app at a time (see run).
 	 *
@@ -270,17 +270,23 @@ class Installer {
 				if ( structKeyExists( app, "aur_targets" ) )
 					targets = app.aur_targets;
 			}
-			// an AUR app that a configured repository already builds ([bxos], or the offline repository of the ISO): pacman,
-			// signed and without a build; on a machine without that repository it stays an AUR build
-			if ( src == "aur" && native == "pacman" && targets.len() ) {
+			// an app that a configured repository already builds ([bxos], or the offline repository of the ISO): pacman, signed
+			// and without a build. An AUR app looks for its own targets, any other app for its repo_targets. On a machine
+			// without that repository it keeps its source.
+			var fromRepositories = isArray( app.repo_targets ?: "" )
+				? app.repo_targets
+				: ( src == "aur" ? targets : [] );
+			if ( native == "pacman" && fromRepositories.len() && src != "pacman" ) {
 				if ( !isStruct( inRepositories ) )
 					inRepositories = variables.pacman.syncSet();
 				var allThere = true;
-				for ( var wanted in targets )
+				for ( var wanted in fromRepositories )
 					if ( !structKeyExists( inRepositories, wanted ) )
 						allThere = false;
-				if ( allThere )
+				if ( allThere ) {
 					src = "pacman";
+					targets = fromRepositories;
+				}
 			}
 			if ( src == "pacman" || src == "zypper" || src == "apt" ) {
 				pacmanIds.append( app.id );

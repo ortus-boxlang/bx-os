@@ -333,6 +333,10 @@ add_bxos_repo() {
 	install -m 644 /tmp/pacman.conf.bxos "$mnt/etc/pacman.conf"
 	pac_retry chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
 	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
+	# jenv at a pinned commit, so `bxos java setup` copies /usr/share/bxos/jenv and needs no network (older repositories lack it)
+	if chroot_run pacman -Si bxos-jenv >/dev/null 2>&1; then
+		pac_retry chroot_run pacman -S --noconfirm --needed bxos-jenv >/dev/null || { echo "install: bxos-jenv did not install" >&2; return 1; }
+	fi
 }
 
 # boot_snapshots: snapper's root config, and limine-snapper-sync (from [bxos]) so every snapshot, such as the one `bxos update all` takes

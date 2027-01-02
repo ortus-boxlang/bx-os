@@ -24,6 +24,8 @@ esac
 JENV
 chmod +x "$tmp/jenv-src/bin/jenv"
 git -C "$tmp/jenv-src" init -q; git -C "$tmp/jenv-src" -c user.email=t@t -c user.name=t add -A; git -C "$tmp/jenv-src" -c user.email=t@t -c user.name=t commit -qm init
+# the pinned tag the clone asks for (Jenv.ref); no packaged copy here, so setup clones
+git -C "$tmp/jenv-src" tag 0.6.0; export BXOS_JENV_SEED="$tmp/no-such-seed"
 
 mkjdk "$tmp/jvm/java-17-openjdk" 17.0.13 Arch
 mkjdk "$tmp/sdkman/candidates/java/21.0.5-tem" 21.0.5 "Eclipse Adoptium"
@@ -53,6 +55,7 @@ mkdir -p "$tmp/api/v3/info"; echo '{"available_releases":[8,11,17,21],"available
 mkdir -p "$tmp/cfg/bxos"; echo old > "$tmp/cfg/bxos/java.sh"; echo old > "$tmp/cfg/bxos/java.fish"
 "$binary" java setup --yes --json > "$tmp/setup.json" || fail 'setup'
 [[ -x "$tmp/jenv/bin/jenv" ]] || fail 'jenv installed'
+[[ "$(git -C "$tmp/jenv" describe --tags)" == 0.6.0 ]] || fail 'jenv cloned at the pinned tag'
 for p in export maven gradle; do grep -qx "$p" "$tmp/jenv/plugins.log" || fail "plugin $p enabled"; done
 grep -q 'JENV_ROOT="'"$tmp"'/jenv"' "$tmp/cfg/bxos/jenv.sh" || fail 'jenv.sh'
 grep -q 'jenv init -' "$tmp/cfg/bxos/jenv.sh" || fail 'jenv.sh init'
@@ -79,4 +82,9 @@ grep -q 'set -gx JENV_ROOT' "$tmp/cfg/bxos/jenv.fish" || fail 'jenv.fish'
 [[ ! -d "$tmp/data/java/temurin-21.0.13_9" ]] || fail 'removed'
 [[ ! -e "$tmp/jenv/versions/21.0.13" ]] || fail 'forgotten in jenv'
 [[ "$(code "$binary" java frobnicate)" == 2 ]] || fail 'bad usage exits 2'
+# with the packaged copy (the bxos-jenv package), setup copies it and needs no network
+cp -a "$tmp/jenv-src" "$tmp/seed"; : > "$tmp/seed/SEEDED"
+BXOS_JENV_DIR="$tmp/jenv-seeded" BXOS_JENV_SEED="$tmp/seed" BXOS_JENV_REPO="$tmp/no-such-repo" "$binary" java setup --yes > "$tmp/seeded.out" 2>&1 \
+	|| fail "setup with the packaged jenv: $(tail -5 "$tmp/seeded.out")"
+[[ -f "$tmp/jenv-seeded/SEEDED" && -x "$tmp/jenv-seeded/bin/jenv" ]] || fail 'jenv copied from the packaged one'
 echo "java tests passed"
