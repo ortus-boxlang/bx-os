@@ -202,21 +202,22 @@ pm_install() {  # PACKAGE...: installs them (pacman also upgrades the system, as
 		*) pm_retry sudo pacman -Syu "${pm_flags[@]}" --needed "$@" ;;
 	esac
 }
-# pm_retry COMMAND...: runs an unattended pacman command up to 3 times when a download fails (a slow or unreachable mirror: "Operation
-# too slow", "failed retrieving file"), waiting 10 s, then 20 s (BXOS_PM_RETRY_WAIT seconds, times the try). pacman keeps what it
-# already downloaded, so a retry fetches only the rest. Any other failure, and every run at a terminal (the person sees pacman's own
-# answer, and may have said no), runs once.
+# pm_retry COMMAND...: runs an unattended pacman command up to 5 times when a download fails (a slow or unreachable mirror: "Operation
+# too slow", "failed retrieving file", a connection that times out), waiting 15 s, then twice as long each time: 30, 60 and 120 s,
+# about 4 minutes in all, so a mirror that refuses connections for a minute or two (the dated archive under load) has time to come back
+# (BXOS_PM_RETRY_WAIT is the first wait in seconds). pacman keeps what it already downloaded, so a retry fetches only the rest. Any
+# other failure, and every run at a terminal (the person sees pacman's own answer, and may have said no), runs once.
 pm_retry() {
 	is_interactive && { "$@"; return; }
-	local try rc=0 log wait=${BXOS_PM_RETRY_WAIT:-10}
+	local try rc=0 log wait=${BXOS_PM_RETRY_WAIT:-15} tries=5
 	log=$(mktemp)
-	for try in 1 2 3; do
+	for (( try = 1; try <= tries; try++ )); do
 		set +e; "$@" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}; set -e
 		(( rc == 0 )) && break
 		grep -qiE 'failed retrieving file|failed to retrieve some files|failed to synchroni[sz]e|operation too slow|could not resolve host|timed out' "$log" || break
-		(( try < 3 )) || break
-		echo "pacman: a download failed (try $try of 3); trying again in $(( wait * try )) s" >&2
-		sleep $(( wait * try ))
+		(( try < tries )) || break
+		echo "pacman: a download failed (try $try of $tries); trying again in $(( wait << (try - 1) )) s" >&2
+		sleep $(( wait << (try - 1) ))
 	done
 	rm -f "$log"
 	return "$rc"
