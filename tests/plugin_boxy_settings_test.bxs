@@ -1,0 +1,145 @@
+// The BxOS Noctalia plugin bxos/boxy-settings: manifest, shared files, the pages, the commands they run, that a secret only goes through a
+// private file, and where the window is installed and opened from.
+// Run from src/: (cd src && matchbox ../tests/plugin_boxy_settings_test.bxs)
+testkit = new lib.Check( "boxy settings plugin" );
+root = expandPath( "../src/resources/templates/noctalia-plugins" );
+
+/**
+ * Reads a plugin file with all runs of white space made one space, so a check does not depend on how the lines are wrapped.
+ *
+ * @param path The path under the plugins folder.
+ *
+ * @return The text.
+ */
+function flat( path ) {
+	return reReplace(
+		fileRead( root & "/" & arguments.path ),
+		"\s+",
+		" ",
+		"all"
+	);
+}
+
+manifest = flat( "boxy-settings/plugin.toml" );
+testkit.check(
+	"manifest: bxos/boxy-settings, needs bxos, one floating window of 1040 by 900 that stays open",
+	find( "id = ""bxos/boxy-settings""", manifest ) && find( "dependencies = [""bxos""]", manifest ) &&
+				find( "width = 1040 height = 900", manifest ) &&
+			find( "placement = ""floating""", manifest ) &&
+		find( "dismiss_on_outside_click = false", manifest )
+);
+testkit.check(
+	"bxos.luau, kit.luau and framework.luau are the shared copies, byte for byte",
+	fileRead( root & "/boxy-settings/bxos.luau" ) == fileRead( root & "/agents/bxos.luau" ) &&
+			fileRead( root & "/boxy-settings/kit.luau" ) == fileRead( root & "/agents/kit.luau" ) &&
+		fileRead( root & "/boxy-settings/framework.luau" ) == fileRead( root & "/agents/framework.luau" )
+);
+panel = flat( "boxy-settings/panel.luau" );
+pages = [
+	"look",
+	"voice",
+	"model",
+	"tools",
+	"memory",
+	"routines",
+	"connections",
+	"secrets",
+	"web",
+	"activity",
+	"advanced"
+];
+missing = [];
+for ( page in pages )
+	if (
+		!fileExists( root & "/boxy-settings/" & page & ".luau" ) ||
+			!find(
+				page & " = require(""./" & page & ".luau"")",
+				panel
+			)
+	)
+		missing.append( page );
+testkit.check(
+	"every page has its file and is loaded by the shell (" & missing.toList() & ")",
+	missing.len() == 0
+);
+testkit.check(
+	"there is no Knowledge page",
+	!fileExists( root & "/boxy-settings/knowledge.luau" )
+);
+testkit.check(
+	"it talks to bxos only, never to bxAgents",
+	find(
+		"{ ""boxy"", ""settings"", page, ""page"" }",
+		panel
+	)
+);
+dashes = [];
+unsafe = [];
+for ( file in directoryList(
+	root & "/boxy-settings",
+	false,
+	"name"
+) ) {
+	if ( directoryExists( root & "/boxy-settings/" & file ) )
+		continue;
+	text = fileRead( root & "/boxy-settings/" & file );
+	if ( find( char( 8212 ), text ) )
+		dashes.append( file );
+	if (
+		right( file, 5 ) == ".luau" &&
+				reFind(
+					"ui\.toggle\(|runAsync\(\s*\{\s*""bxAgents",
+					text
+				) &&
+			file != "kit.luau"
+	)
+		unsafe.append( file );
+}
+testkit.check(
+	"no em dash in any file",
+	dashes.len() == 0 &&
+		!find(
+			char( 8212 ),
+			fileRead( root & "/boxy-settings/translations/en.json" )
+		)
+);
+testkit.check(
+	"switches go through kit.toggle and bxAgents is never run from Luau",
+	unsafe.len() == 0
+);
+testkit.check(
+	"a secret is written to a private file and only its path is passed",
+	find(
+				"noctalia.writeFile(file, text .. ""\n"")",
+				panel
+			) &&
+			find( "--secret-file="" .. file", panel ) &&
+		!find( "--value="" .. opts.secret", panel )
+);
+testkit.check(
+	"changes are applied with a restart, and deleting asks twice",
+	find( """--restart""", panel ) && find( "Confirm: ", panel )
+);
+for ( entry in [
+	[ "agents/boxy.luau", "the AI Center's Boxy tab" ],
+	[ "launcher/panel.luau", "the Ask Boxy chat" ],
+	[ "launcher/boxymenu.luau", "the Boxy menu" ],
+	[ "setup/panel.luau", "the setup wizard" ]
+] )
+	testkit.check(
+		entry[ 2 ] & " opens the window",
+		find(
+			"togglePanel(""bxos/boxy-settings:panel"")",
+			flat( entry[ 1 ] )
+		)
+	);
+testkit.check(
+	"the installed desktop enables the plugin",
+	find(
+		"""""bxos/boxy-settings""""",
+		fileRead(
+			expandPath( "../src/bxos/models/noctalia/NoctaliaConfig.bx" )
+		)
+	)
+);
+testkit.done();
