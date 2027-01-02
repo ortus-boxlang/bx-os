@@ -67,7 +67,9 @@ class extends="bxos.core.BaseModel" {
 			"noctalia-greeter",
 			"polkit",
 			"accountsservice",
-			"openbsd-netcat"
+			"openbsd-netcat",
+			// the sandbox of plugins
+			"bubblewrap"
 		];
 	}
 
@@ -270,6 +272,28 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The plan step that lets BxOS limit the memory and processor time of plugins (see bxos.models.plugins.PluginLimits). Only openSUSE needs it.
+	 *
+	 * @param facts The machine facts; workDir is used.
+	 *
+	 * @return The step struct { id: "plugin-limits", title, kind: "sudo", writeFirst, commands }.
+	 */
+	function pluginLimitsStep( facts ) {
+		var limits = new bxos.models.plugins.PluginLimits();
+		var source = arguments.facts.workDir & "/plugin-limits";
+		return {
+			id: "plugin-limits",
+			title: "let BxOS limit the memory and processor time of plugins (" & limits.path() & ")",
+			kind: "sudo",
+			writeFirst: {
+				path: source,
+				content: limits.text()
+			},
+			commands: limits.installCommands( source )
+		};
+	}
+
+	/**
 	 * The plan step that turns the Bluetooth service on, now and at boot (the Systemd helper builds the argv).
 	 *
 	 * @return The step struct { id: "bluetooth", title, kind: "systemd", commands }.
@@ -333,7 +357,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The steps for `setup hyprland`: the missing packages in one sudo pacman call, the Bluetooth service and resume hook when missing, the BxOS assets, the starter configs, the login session and the shared shortcut files.
+	 * The steps for `setup hyprland`: the missing packages in one sudo pacman call, the Bluetooth service and resume hook when missing, the plugin limits where the system does not allow them, the BxOS assets, the starter configs, the login session and the shared shortcut files.
 	 *
 	 * @param facts The machine facts (see the header).
 	 * @param opts The options: terminal and layout, read by StarterOptions.
@@ -362,7 +386,8 @@ class extends="bxos.core.BaseModel" {
 		var needBluetooth = !( structKeyExists( facts, "bluetoothEnabled" ) && facts.bluetoothEnabled );
 		// the resume hook: a missing fact counts as already there (older callers and tests); Setup always says
 		var needResume = structKeyExists( facts, "bluetoothResume" ) && !facts.bluetoothResume;
-		if ( ( missing.len() || needBluetooth || needResume ) && !facts.hasSudo )
+		var needLimits = !( facts.pluginLimits ?: true );
+		if ( ( missing.len() || needBluetooth || needResume || needLimits ) && !facts.hasSudo )
 			out.errors.append(
 				"sudo is required to install packages but was not found"
 			);
@@ -393,6 +418,8 @@ class extends="bxos.core.BaseModel" {
 			out.steps.append( bluetoothResumeStep( facts ) );
 			out.resumeAdded = true;
 		}
+		if ( needLimits )
+			out.steps.append( pluginLimitsStep( facts ) );
 		out.steps.append(
 			{
 				id: "images",
@@ -833,7 +860,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The steps for `setup undo hyprland`: removes only the packages a previous `setup hyprland` installed (never ones that were already there), and the Bluetooth resume hook when setup added it and the file is still the one BxOS wrote.
 	 *
-	 * @param facts The machine facts; isRoot, hasSudo, installed, hyprlandAdded, hyprlandResumeAdded and bluetoothResumeOurs are used.
+	 * @param facts The machine facts; isRoot, hasSudo, installed, hyprlandAdded, hyprlandResumeAdded and bluetoothResumeOurs are used, and pluginLimitsWritten.
 	 *
 	 * @return The plan struct { target, errors, warnings, notes, steps }.
 	 */
@@ -874,6 +901,15 @@ class extends="bxos.core.BaseModel" {
 					title: "remove the Bluetooth resume hook that setup added (" & new bxos.models.bluetooth.BluetoothResume().hookPath() & ")",
 					kind: "sudo",
 					commands: [ new bxos.models.bluetooth.BluetoothResume().removeArgv() ]
+				}
+			);
+		if ( facts.pluginLimitsWritten ?: false )
+			out.steps.append(
+				{
+					id: "plugin-limits",
+					title: "remove the file that lets BxOS limit plugins (" & new bxos.models.plugins.PluginLimits().path() & ")",
+					kind: "sudo",
+					commands: [ new bxos.models.plugins.PluginLimits().removeCommand() ]
 				}
 			);
 		if ( !still.len() )

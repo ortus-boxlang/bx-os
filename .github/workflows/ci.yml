@@ -252,6 +252,15 @@ jobs:
         run: bash bootstrap/gen-assets.sh
       - name: Install restic (the machine backup tests save and restore with the real one)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq restic >/dev/null
+      # without it the plugin tests are skipped, so the last line makes sure that a sandbox really starts here
+      - name: Install bubblewrap (the plugin tests run plugins in their real sandbox)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq bubblewrap >/dev/null
+          # Ubuntu only lets programs it knows make a sandbox
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          bwrap --unshare-all --ro-bind / / true
       - name: Run this shard of tests/native-tests.txt
         shell: bash
         env:
@@ -362,6 +371,7 @@ jobs:
           (cd src && matchbox ../tests/plugin_boxy_settings_test.bxs)
           (cd src && matchbox ../tests/boxy_bxagents_test.bxs)
           (cd src && matchbox ../tests/run_tests_test.bxs)
+          (cd src && matchbox ../tests/plugin_annotations_test.bxs)
           (cd src && matchbox ../tests/plugin_code_test.bxs)
       - name: Publish verified aarch64 artifact
         uses: actions/upload-artifact@v7

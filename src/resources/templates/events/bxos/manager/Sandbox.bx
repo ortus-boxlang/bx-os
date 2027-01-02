@@ -1,0 +1,129 @@
+/**
+ * The commands that run something without access to the user's computer: bubblewrap for what it sees, systemd for how much it may use.
+ *
+ * It sees the system's programs, its own code (read only), its own folder and its line to BxOS. It has no internet, no home folder, no other
+ * processes and no environment of the user. Works with: Compiler, PluginProcess.
+ */
+class {
+
+	/**
+	 * Creates it.
+	 *
+	 * @param program The Program that runs commands.
+	 * @param options limits (false to run without systemd, for tests) and own (the folder with BxOS's own MatchBox).
+	 *
+	 * @return The sandbox.
+	 */
+	function init( program, options = {} ) {
+		variables.program = arguments.program;
+		variables.hasLimits = arguments.options.limits ?: true;
+		variables.own = arguments.options.own ?: "";
+		return this;
+	}
+
+	/**
+	 * Finds the MatchBox that compiles and runs plugins: the one of BxOS, else the one on the PATH.
+	 *
+	 * @return Its real path. Throws when there is none.
+	 */
+	function matchbox() {
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		var found = len( variables.own ) && fileExists( variables.own & "/matchbox" ) ? variables.own & "/matchbox" : variables.program.pathOf( "matchbox" );
+		// where mvm keeps it: a service does not get the PATH of the user's terminal
+		var managed = createObject( "java", "java.lang.System" ).getProperty( "user.home" ) & "/.mvm/bin/matchbox";
+		if ( !len( found ) && fileExists( managed ) ) found = managed;
+		if ( !len( found ) ) throw( type = "bxos.failed", message = "plugins need MatchBox, which is not installed. Run: bxos doctor" );
+		return Paths.get( found, [] ).toRealPath( [] ).toString();
+	}
+
+	/**
+	 * The beginning every sandbox shares.
+	 *
+	 * @return The command, up to what is different for each.
+	 */
+	private function base() {
+		if ( !variables.program.isInstalled( "bwrap" ) ) throw( type = "bxos.failed", message = "plugins need bubblewrap, which is not installed. Run: bxos setup hyprland --yes" );
+		return [
+			"bwrap", "--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--clearenv",
+			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/lib", "/lib", "--symlink", "usr/bin", "/bin",
+			"--ro-bind-try", "/etc/localtime", "/etc/localtime", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+			"--setenv", "PATH", "/usr/bin", "--setenv", "MATCHBOX_HOME", "/tmp/matchbox", "--setenv", "LC_ALL", "C.UTF-8", "--ro-bind", matchbox(), "/app/matchbox"
+		];
+	}
+
+	/**
+	 * The command that compiles a plugin.
+	 *
+	 * @param runtime The folder with BxOS's classes for plugins.
+	 * @param code The plugin's folder.
+	 * @param start The file that starts the plugin.
+	 * @param target The folder for program.bxb.
+	 *
+	 * @return The command.
+	 */
+	function compile( runtime, code, start, target ) {
+		return limited( "", base().append( [
+			"--ro-bind", arguments.runtime, "/build/bxos/plugins", "--ro-bind", arguments.code, "/build/plugin", "--ro-bind", arguments.start, "/build/main.bxs", "--bind", arguments.target, "/out", "--chdir", "/build", "--setenv", "HOME", "/tmp",
+			"/app/matchbox", "--build", "--output", "/out/program.bxb", "main.bxs"
+		], true ) );
+	}
+
+	/**
+	 * The command that runs a plugin.
+	 *
+	 * @param unit The name systemd knows it by.
+	 * @param options program (the compiled file), code, data and line (folders), home (the user's home folder), language and folders: an array of { path, isWritable }.
+	 *
+	 * @return The command.
+	 */
+	function run( unit, options ) {
+		var out = base().append( [
+			"--ro-bind", arguments.options.program, "/app/plugin.bxb", "--ro-bind", arguments.options.code, "/app/code", "--bind", arguments.options.data, "/data", "--bind", arguments.options.line, "/line",
+			// the same path as outside, so a folder the user allowed has the name people know. Empty otherwise
+			"--dir", arguments.options.home, "--setenv", "HOME", arguments.options.home,
+			"--setenv", "BXOS_PLUGIN_LINE", "/line/line.sock", "--setenv", "BXOS_PLUGIN_CODE", "/app/code", "--setenv", "BXOS_PLUGIN_DATA", "/data", "--setenv", "BXOS_LANGUAGE", arguments.options.language,
+			// gives memory back to the system at once
+			"--setenv", "MIMALLOC_ALLOW_THP", "0", "--setenv", "MIMALLOC_PURGE_DELAY", "0"
+		], true );
+		for ( var one in arguments.options.folders ) out.append( [ one.isWritable ? "--bind" : "--ro-bind", one.path, one.path ], true );
+		return limited( arguments.unit, out.append( [ "--chdir", "/data", "/app/matchbox", "/app/plugin.bxb" ], true ) );
+	}
+
+	/**
+	 * Puts the limits of one plugin around a command: 128 megabytes, 32 programs and threads, one processor. Compiling may use more memory.
+	 *
+	 * @param unit The name systemd knows it by, or empty for a compilation.
+	 * @param command The command.
+	 *
+	 * @return The command with its limits.
+	 */
+	private function limited( unit, command ) {
+		if ( !variables.hasLimits ) return arguments.command;
+		var isPlugin = len( arguments.unit ) > 0;
+		var out = [ "systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=" & ( isPlugin ? "128M" : "512M" ), "-p", "MemorySwapMax=0", "-p", "TasksMax=32", "-p", "CPUQuota=100%" ];
+		if ( isPlugin ) out.append( [ "--slice=bxos-plugins.slice", "--unit=" & arguments.unit ], true );
+		return out.append( [ "--" ], true ).append( arguments.command, true );
+	}
+
+	/**
+	 * Sets what all plugins together may use: 512 megabytes (256 on a computer with 8 gigabytes or less), 512 programs and threads, and a quarter of
+	 * the processors, at least one.
+	 */
+	function limitAll() {
+		if ( !variables.hasLimits ) return;
+		var bean = createObject( "java", "java.lang.management.ManagementFactory" ).getOperatingSystemMXBean();
+		var isSmall = bean.getTotalMemorySize() / 1073741824 <= 8;
+		var processors = max( 1, createObject( "java", "java.lang.Runtime" ).getRuntime().availableProcessors() / 4 );
+		variables.program.run( [ "systemctl", "--user", "set-property", "--runtime", "bxos-plugins.slice", "MemoryMax=" & ( isSmall ? "256M" : "512M" ), "MemorySwapMax=0", "TasksMax=512", "CPUQuota=" & int( processors * 100 ) & "%" ], 10 );
+	}
+
+	/**
+	 * Ends everything a plugin started.
+	 *
+	 * @param unit The name systemd knows it by.
+	 */
+	function end( unit ) {
+		if ( variables.hasLimits ) variables.program.start( [ "systemctl", "--user", "kill", "--signal=KILL", arguments.unit & ".scope" ] );
+	}
+
+}

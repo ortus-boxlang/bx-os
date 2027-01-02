@@ -1,0 +1,68 @@
+/**
+ * Remembers for one plugin when it last used each permission, and which blocked ones the user was told about. Folders are not seen here: the sandbox
+ * shows them without asking.
+ */
+class {
+
+	/**
+	 * Creates it.
+	 *
+	 * @param file The file to keep it in. Its folder is made when it is needed.
+	 *
+	 * @return The object.
+	 */
+	function init( file ) {
+		variables.file = arguments.file;
+		variables.written = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		return this;
+	}
+
+	/**
+	 * Notes that a permission was used. Written at most once a minute for each.
+	 *
+	 * @param permission The permission.
+	 */
+	function used( permission ) {
+		var now = createObject( "java", "java.time.Instant" ).now().getEpochSecond();
+		if ( now - variables.written.getOrDefault( arguments.permission, 0 ) < 60 ) return;
+		variables.written.put( arguments.permission, now );
+		change( arguments.permission, "last", now );
+	}
+
+	/**
+	 * Notes that the user is asked about a blocked permission.
+	 *
+	 * @param permission The permission.
+	 *
+	 * @return True the first time only.
+	 */
+	function isFirstQuestion( permission ) {
+		return change( arguments.permission, "asked", true );
+	}
+
+	/**
+	 * Writes one fact about a permission.
+	 *
+	 * @param permission The permission.
+	 * @param fact last or asked.
+	 * @param value Its value.
+	 *
+	 * @return True when the fact was not known before.
+	 */
+	private function change( permission, fact, value ) {
+		lock name="bxos-permission-uses-#variables.file#" timeout="5" {
+			var known = {};
+			try { if ( fileExists( variables.file ) ) known = jsonDeserialize( fileRead( variables.file ) ); } catch ( any e ) {}
+			if ( !isStruct( known ) ) known = {};
+			var one = known[ arguments.permission ] ?: {};
+			var isNew = !structKeyExists( one, arguments.fact );
+			one[ arguments.fact ] = arguments.value;
+			known[ arguments.permission ] = one;
+			directoryCreate( getDirectoryFromPath( variables.file ), true, true );
+			fileWrite( variables.file & ".new", jsonSerialize( known ) );
+			fileMove( variables.file & ".new", variables.file );
+			return isNew;
+		}
+	}
+
+}

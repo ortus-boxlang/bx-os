@@ -1,0 +1,60 @@
+/**
+ * Says which functions of a plugin hear a message. ManagedPlugin uses it for real, and the tests of an author use it too.
+ */
+class {
+
+	/**
+	 * Creates it.
+	 *
+	 * @param name The plugin's name.
+	 * @param listeners What the plugin wants to hear: an array of { className, view, name, channel, event }, see bxos.plugins.Plugin.
+	 *
+	 * @return The object.
+	 */
+	function init( name, listeners ) {
+		variables.own = "plugin:" & arguments.name;
+		variables.listeners = arguments.listeners;
+		return this;
+	}
+
+	/**
+	 * The channels to listen on.
+	 *
+	 * @return An array: the system, the plugin's own channel, and the ones named with @Listen. Empty when the plugin hears nothing.
+	 */
+	function channels() {
+		if ( !variables.listeners.len() ) return [];
+		var out = [ "system", variables.own ];
+		for ( var one in variables.listeners ) if ( left( one.channel, 7 ) == "plugin:" && !out.contains( one.channel ) ) out.append( one.channel );
+		return out;
+	}
+
+	/**
+	 * The functions that hear one message. usb.added is heard by onUsbAdded( message ) when it comes from the system or the plugin itself, and by a
+	 * function whose @Listen names its channel and its type.
+	 *
+	 * @param channel The message's channel.
+	 * @param type Its type.
+	 *
+	 * @return The ones of the array that fit.
+	 */
+	function of( channel, type ) {
+		var kind = lCase( arguments.type );
+		var from = arguments.channel;
+		var method = "on" & reReplace( kind, "[^a-z0-9]", "", "all" );
+		var isOwn = from == "system" || from == variables.own;
+		return variables.listeners.filter( ( one ) => len( one.channel ) ? one.channel == from && one.event == kind : isOwn && lCase( one.name ) == method );
+	}
+
+	/**
+	 * Writes a message as the plugin gets it.
+	 *
+	 * @param message The Message.
+	 *
+	 * @return { type, channel, source, time, data }.
+	 */
+	function asData( message ) {
+		return { "type": arguments.message.getType(), "channel": arguments.message.getChannel(), "source": arguments.message.getSource(), "time": arguments.message.getTime(), "data": arguments.message.getData() };
+	}
+
+}

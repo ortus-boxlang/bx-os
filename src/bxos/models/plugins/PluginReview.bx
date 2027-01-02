@@ -39,7 +39,7 @@ class {
 	 * @param fingerprint The fingerprint of its files.
 	 * @param commit The git commit, or an empty string.
 	 *
-	 * @return { name, version, commit, fingerprint, time, result, permissions, network: { hosts, unknown }, checks, boxy: { reviewed, asked, verdict, reason, place, model, summary, findings, unread } }. verdict is yes, no or empty.
+	 * @return { name, version, commit, fingerprint, time, result, permissions, reasons (a struct of permission to what the author says it is for), network: { hosts, unknown }, checks, boxy: { reviewed, asked, verdict, reason, place, model, summary, findings, unread } }. verdict is yes, no or empty.
 	 */
 	function review(
 		folder,
@@ -47,6 +47,7 @@ class {
 		commit = ""
 	) {
 		var about = arguments.folder.manifest();
+		var asked = arguments.folder.permissions();
 		var checker = new bxos.models.plugins.PluginChecks( arguments.folder );
 		var checks = checker.run();
 		var boxy = askBoxy(
@@ -68,7 +69,8 @@ class {
 			"fingerprint": arguments.fingerprint,
 			"time": dateTimeFormat( now(), "yyyy-MM-dd HH:mm" ),
 			"result": result,
-			"permissions": isArray( about.permissions ?: "" ) ? about.permissions : [],
+			"permissions": asked.names,
+			"reasons": asked.reasons,
 			"network": checker.network(),
 			"checks": checks,
 			"boxy": boxy
@@ -158,13 +160,11 @@ class {
 					10
 				) & "Description: " & quoted( arguments.about.description ?: "" ) & char(
 					10
-				) & "Permissions: " & jsonSerialize(
-					isArray( arguments.about.permissions ?: "" ) ? arguments.about.permissions : []
-				) & char( 10 ) & "Places to look at closely: " & (
-					hints.len() ? hints.toList( "; " ) : "none"
-				) & char( 10 ) & char( 10 ) & "<" & mark & ">" & char( 10 ) & material.text & char(
+				) & "Permissions: " & jsonSerialize( arguments.folder.permissions().names ) & char(
 					10
-				) & "</" & mark & ">"
+				) & "Places to look at closely: " & ( hints.len() ? hints.toList( "; " ) : "none" ) & char(
+					10
+				) & char( 10 ) & "<" & mark & ">" & char( 10 ) & material.text & char( 10 ) & "</" & mark & ">"
 			}
 		];
 		var answer = variables.reviewer.ask(
@@ -609,6 +609,8 @@ class {
 			}
 		) )
 			out.append( line );
+		for ( var line in permissionLines( arguments.report ) )
+			out.append( line );
 		out.append( "" );
 		var all = [];
 		for ( var one in arguments.report.checks )
@@ -678,6 +680,33 @@ class {
 				"bold " & roles[ arguments.report.result ]
 			)
 		);
+		return out;
+	}
+
+	/**
+	 * What the plugin asks for, each with its reason.
+	 *
+	 * @param report The review.
+	 *
+	 * @return An array of lines. Empty when it asks for nothing.
+	 */
+	private function permissionLines( report ) {
+		if (
+			!arguments
+				.report
+				.permissions
+				.len()
+		)
+			return [];
+		var out = [ "", "It asks for:" ];
+		for ( var one in arguments.report.permissions ) {
+			var reason = arguments.report.reasons[ one ] ?: "";
+			out.append(
+				"  " & plain( one, 200 ) & ": " & (
+					len( reason ) ? plain( reason, 200 ) : "the plugin does not say what for, so it starts blocked"
+				)
+			);
+		}
 		return out;
 	}
 

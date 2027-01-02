@@ -540,7 +540,8 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The plugins: one row when they are fine, else one for each plugin that does not run, and one when the service is missing. Advice, never the exit code.
+	 * The plugins: one row when they are fine, else one for each plugin that does not run, and one for each thing that plugins need and this
+	 * computer lacks. A plugin that the user stopped, or a permission the user did not give, is fine. Advice, never the exit code.
 	 *
 	 * @return An array of advice rows in group "plugins"; empty when no plugin is installed.
 	 */
@@ -564,7 +565,7 @@ class extends="bxos.core.BaseModel" {
 				)
 				? 1
 				: 0;
-			if ( one.state == "failed" || one.state == "stopped" )
+			if ( one.state == "failed" || ( one.state == "stopped" && len( one.error ) ) )
 				rows.append(
 					row(
 						one.name,
@@ -584,6 +585,8 @@ class extends="bxos.core.BaseModel" {
 					)
 				);
 		}
+		if ( wanted )
+			rows = sandboxRows().append( rows, true );
 		if ( !found.running && wanted )
 			rows.prepend(
 				row(
@@ -610,6 +613,61 @@ class extends="bxos.core.BaseModel" {
 			);
 		for ( var r in rows )
 			r.advice = true;
+		return rows;
+	}
+
+	/**
+	 * What the sandbox of the plugins needs and this computer lacks.
+	 *
+	 * @return An array of rows in group "plugins"; empty when nothing is missing.
+	 */
+	private function sandboxRows() {
+		var rows = [];
+		var fix = "bxos setup hyprland --yes";
+		if ( !variables.proc.has( "bwrap" ) )
+			rows.append(
+				row(
+					"sandbox",
+					"plugins",
+					false,
+					"",
+					"plugins need bubblewrap, and it is not installed",
+					fix
+				)
+			);
+		var env = new bxos.util.Env();
+		if (
+			!variables.proc.has( "matchbox" ) && !fileExists( env.data( "matchbox/bin/matchbox" ) ) &&
+				!fileExists( env.home() & "/.mvm/bin/matchbox" )
+		)
+			rows.append(
+				row(
+					"matchbox for plugins",
+					"plugins",
+					false,
+					"",
+					"plugins need MatchBox, and it is not installed",
+					"install.sh toolchains --yes"
+				)
+			);
+		var limits = new bxos.models.plugins.PluginLimits();
+		if (
+			!limits.isAllowed(
+				trim( variables.proc.exec( [ "id", "-u" ], 5 ).output )
+			)
+		)
+			rows.append(
+				row(
+					"plugin limits",
+					"plugins",
+					false,
+					"",
+					limits.isWritten()
+						? "the limits on memory and processor time start after the next login"
+						: "BxOS cannot limit the memory and processor time of plugins yet",
+					limits.isWritten() ? "log out and in again" : fix
+				)
+			);
 		return rows;
 	}
 

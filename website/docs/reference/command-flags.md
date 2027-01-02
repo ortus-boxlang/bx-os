@@ -395,6 +395,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
 | `plugins` | `--force` | bool |  | On enable, update, back: accept a dangerous result, with --yes |
+| `plugins` | `--without` | value |  | On enable: permissions to keep blocked (comma separated), or none |
 | `plugins` | `--settings` | bool |  | On remove: delete its settings and what it kept too |
 | `plugins` | `--value` | value |  | settings: the new value, for text that starts with a dash or is empty |
 | `plugins` | `--reset` | bool |  | On settings: go back to the default |

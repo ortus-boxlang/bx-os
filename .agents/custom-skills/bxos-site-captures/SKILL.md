@@ -77,6 +77,10 @@ docker exec -u abc -e DISPLAY=:1 -e XAUTHORITY=/config/.XDG/Xauthority -e CAPTUR
 
 `capture-terminal-clips.sh` opens the BxOS terminal, records its window with `ffmpeg` x11grab (VP9, plus a GIF at 8 fps and 800 px wide when the list says `gif`), types each command and then presses keys (one every 1.5 s). Use only Up and Down for a `bxos tui PAGE --demo` clip: Tab changes page and the clip ends on another page. Add a clip with a line `NAME|COLSxROWS|COMMANDS (separated by " ;; ")|KEYS|gif`. Do not make a clip for a command that needs data the capture desktop does not have (agents, models, scheduler, VPN, calendars). The list is read on its own file descriptor because `ffmpeg` and the terminal read stdin.
 
+## 3d. Panels that need clicks
+
+Clicks work with the Wayland protocol `zwlr_virtual_pointer_manager_v1`: a small client (motion, button, frame) reaches Noctalia panels in headless Sway; `wlrctl` and `swaymsg` do not. Put a pretend `bxos` first on `PATH` that answers the panel's commands with example data and keeps what was clicked, so every state can be shown. Without `wf-recorder`, `grim -c -t jpeg -g REGION` in a loop gives about 20 pictures a second; name each file by its time and join them with `ffmpeg -f concat` and a `duration` per picture. The plugin pictures and the clips `plugins-turn-on` and `plugins-allow` were made this way.
+
 ## 4. What is not captured yet
 
 - Needs clicks: wizard pages beyond the first, security pages, quick-edit, launcher script view.

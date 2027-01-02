@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # `bxos plugins`: get, review, turn on, change, update and remove a plugin with the native executable, a real service (boxlang schedule on the runner BxOS
 # writes) and local git repositories; the bar's file and the shell's files; Boxy's report from a fake model; and new, validate and develop for authors.
-# Skipped without boxlang, git, jq, nc or python3. Usage: plugins-test.sh BINARY
+# Skipped without boxlang, matchbox, bwrap, git, jq, nc or python3. Usage: plugins-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-for need in boxlang git jq nc python3; do command -v "$need" >/dev/null || { echo "plugins-test skipped (needs $need)"; exit 0; }; done
+for need in boxlang matchbox bwrap git jq nc python3; do command -v "$need" >/dev/null || { echo "plugins-test skipped (needs $need)"; exit 0; }; done
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/run" "$tmp/cfg/bxos" "$tmp/repositories"
 export CALLS="$tmp/calls"
 stub noctalia 'echo "noctalia $*" >> "$CALLS"'
 stub notify-send 'exit 0'
 stub systemctl 'exit 0'
+# no systemd here: the sandbox without the limits around it
+stub systemd-run 'while [[ "$1" != -- ]]; do shift; done; shift; exec "$@"'
 run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" BXOS_DATA_HOME="$tmp/data/bxos" XDG_STATE_HOME="$tmp/state" BXOS_SELF="$binary" XDG_RUNTIME_DIR="$tmp/run" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PATH="$tmp/bin:$PATH" "$@"; }
 plugins() { run "$binary" plugins "$@"; }
 # json 'jq test' 'what is checked' ARGUMENTS: the JSON answer of a plugins command must pass the test
@@ -63,9 +65,9 @@ E
 # the same things wrapped over lines, as the formatter writes them: a call is read as one, whatever its layout
 cat > models/Wrapped.bx <<'W'
 class {
+	@Inject( "bxos:http" )
 	property
-		name="web"
-		inject="bxos:http";
+		name="web";
 
 	function run( given ) {
 		web
@@ -101,28 +103,28 @@ review="$(plugins review suspicious --json || true)"
 # seen LEVEL FILE TEXT: the fixed checks found this
 seen() { jq -e --arg level "$1" --arg file "$2" --arg text "$3" '[.data.checks[] | select(.level == $level and .file == $file and (.text | contains($text)))] | length == 1' >/dev/null <<<"$review" || fail "the review misses: $* in $(jq -c '[.data.checks[] | [.level, .file, .line, .text]]' <<<"$review")"; }
 A=models/Allowed.bx; U=models/Unlisted.bx
-seen fine $A 'network: api.good.example'; seen fine $A 'network: one.parts.example'; seen fine $A 'network: two.parts.example'; seen fine $A 'program playerctl'; seen fine $A 'Reads ~/Downloads/list.txt'
-seen fine $A "own storage"; seen fine $A 'java.nio.file.Files'
-jq -e --arg file $A '[.data.checks[] | select(.file == $file and .level != "fine")] | length == 0' >/dev/null <<<"$review" || fail "allowed things are not fine: $(jq -c '.data.checks' <<<"$review")"
-seen careful $U 'without a permission: api.bad.example'; seen careful $U 'without a permission: convert'
-seen careful $U 'the address cannot be known'; seen careful $U 'which one cannot be known'; seen careful $U 'Starts bash'
-seen careful $U 'Reads without a permission: /etc/hostname'; seen careful $U 'Writes or deletes files, and which ones'; seen careful $U 'without a permission: java.lang.Runtime'
+seen careful $A 'without bxos:http, which does not work in a plugin: api.good.example'; seen careful $A 'in a plugin: one.parts.example'; seen fine $A 'program playerctl'; seen fine $A 'Reads ~/Downloads/list.txt'
+seen fine $A "own storage"; seen careful $A 'Uses Java, which does not work in a plugin'
+jq -e --arg file $A '[.data.checks[] | select(.file == $file and .level != "fine" and (.text | contains("does not work in a plugin") | not))] | length == 0' >/dev/null <<<"$review" || fail "allowed things are not fine: $(jq -c '.data.checks' <<<"$review")"
+seen careful $U 'in a plugin: api.bad.example'; seen careful $U 'without a permission: convert'
+seen careful $U 'which does not work in a plugin: api.good.example'; seen careful $U 'which one cannot be known'; seen careful $U 'Starts bash'
+seen careful $U 'Reads without a permission: /etc/hostname'; seen careful $U 'Writes or deletes files, and which ones'; seen careful $U 'Uses Java'
 M=menu/menu.json; seen careful $M 'without a permission: convert'; seen fine $M 'program playerctl'; seen careful $M 'without asking: bxos update --yes'; seen careful themes/night/neovim.lua 'Neovim runs code'; seen careful themes/night/neovim.lua 'does not know: a/b'
 seen careful $U 'chosen or made while it runs'; seen careful $U 'can hide what it is'
 seen dangerous $U 'Runs text as code and uses the internet'; seen fine models/Ours.bx 'network: api.good.example'; seen careful models/Ours.bx 'without a permission: api.other.example'; seen fine models/Ours.bx 'opens only the websites it lists'
 W=models/Wrapped.bx
-seen careful $W 'without a permission: api.wrapped.example'; seen careful $W 'without a permission: java.lang.ProcessHandle'; seen careful $W 'without a permission: ffmpeg'
-seen careful $W 'Reads without a permission: /etc/fstab'; seen careful $W 'Reads without a permission: /etc/issue'; seen careful $W 'the address cannot be known'; seen dangerous $W 'passwords or keys'
+seen careful $W 'without a permission: api.wrapped.example'; seen careful $W 'Uses Java'; seen careful $W 'without a permission: ffmpeg'
+seen careful $W 'Reads without a permission: /etc/fstab'; seen careful $W 'Reads without a permission: /etc/issue'; seen dangerous $W 'passwords or keys'
 seen dangerous docs.md 'instruct the reviewer'
 # the line of a finding is the line of the call
 jq -e '[.data.checks[] | select(.file == "models/Wrapped.bx" and (.text | endswith("/etc/fstab"))) | .line] == [21]' >/dev/null <<<"$review" || fail "the line of a wrapped call: $(jq -c '[.data.checks[] | select(.file == "models/Wrapped.bx")]' <<<"$review")"
 # a call split over lines is read whole, and a closure inside a call keeps its own line (PluginCode)
 S=models/Split.bx; seen careful $S 'without a permission: api.split.example'; seen careful $S 'without a permission: nmap'; seen careful $S 'Reads without a permission: /etc/machine-id'; seen careful $S 'without a permission: api.inner.example'
-jq -e '[.data.checks[] | select(.file == "models/Split.bx" and (.text | contains("api.inner.example")))][0].line == 40' >/dev/null <<<"$review" || fail 'a call inside a closure keeps its own line'
+jq -e '[.data.checks[] | select(.file == "models/Split.bx" and (.text | contains("api.inner.example")))][0].line == 38' >/dev/null <<<"$review" || fail 'a call inside a closure keeps its own line'
 seen dangerous models/Broken.bx 'does not parse'
 seen dangerous models/link.txt 'outside the plugin'; seen dangerous models/Hidden.class 'compiled'; seen dangerous models/Bidirectional.bx 'Invisible'; seen dangerous NOTES.md 'instruct the reviewer'
 jq -e '.data.result == "dangerous" and .data.checks[0].level == "dangerous"' >/dev/null <<<"$review" || fail 'the result is the strictest'
-for number in 1 2 3 4 5 6 7 8 9; do seen careful "models/Address$number.bx" 'the address cannot be known'; seen fine "models/Address$number.bx" 'network: api.good.example'; done
+for number in 1 2 3 4 5 6 7 8 9; do seen careful "models/Address$number.bx" 'does not work in a plugin: api.good.example'; done
 [[ "$(plugins review suspicious)" == *"Result: dangerous"* ]] || fail 'the report as text'
 jq -e '.data.network.unknown and ([.data.network.hosts[] | select(.host == "api.good.example" and .listed)] | length == 1) and ([.data.network.hosts[] | select(.host == "api.bad.example" and (.listed | not))] | length == 1)' >/dev/null <<<"$review" || fail "the websites: $(jq -c '.data.network' <<<"$review")"
 text="$(plugins review suspicious)"; [[ "$text" == *"Leaves your computer"* && "$text" == *"api.bad.example  the plugin does not list this website"* && "$text" == *"only known while it runs"* ]] || fail "what leaves the computer as text: $text"
@@ -143,8 +145,8 @@ json '.ok and .data.state == "running" and (.data.views | length) == 2' 'enable'
 json '.data.running and (.data.plugins[] | select(.name == "weather")).state == "running"' 'the list with a running plugin' list
 json '.data.state == "running" and .data.classes.widgets == ["Bar"] and (.data.events | index("onUsbAdded")) != null and .data.review == "careful"' 'show' show weather
 # commands, timed tasks, menu rows, themes and translations
-json '.data.classes.commands == ["Now", "ShowCities"] and (.data.tasks | map(.name)) == ["count", "report", "weekly", "broken"] and .data.extras.themes == ["storm"] and .data.extras.languages == ["en", "es"] and (.data.extras.menu | length) == 3' 'show with the new parts' show weather
-text="$(plugins show weather)"; [[ "$text" == *"task          report, at 08:30 on Monday"* && "$text" == *"in the menu   Open the forecast, Weather now, Say hello"* && "$text" == *"themes        storm"* ]] || fail "show in words: $text"
+json '.data.classes.commands == ["Now", "ShowCities"] and (.data.tasks | map(.name)) == ["Places.count", "Places.report", "Places.weekly", "Places.broken"] and .data.extras.themes == ["storm"] and .data.extras.languages == ["en", "es"] and (.data.extras.menu | length) == 3' 'show with the new parts' show weather
+text="$(plugins show weather)"; [[ "$text" == *"task          Places.report, at 08:30 on weekdays"* && "$text" == *"in the menu   Open the forecast, Weather now, Say hello"* && "$text" == *"themes        storm"* ]] || fail "show in words: $text"
 json '.ok and (.data.commands | map(.name)) == ["now", "show-cities"]' 'the commands of a plugin' run weather
 json '.data.result.city == "Madrid" and .data.result.days == 2 and .data.result.all == true and .data.result.from == "Miami"' 'a command with words and options' run weather now Madrid --all --days=2
 text="$(plugins run weather show-cities Ana -- --b c)"; [[ "$text" == $'Hello Ana\n2 more: --b, c' ]] || fail "a command in words: $text"
@@ -182,11 +184,11 @@ json '.data.plugins[] | select(.name == "suspicious") | .state == "off" and .rev
 json '.ok and .data.name == "weather" and (.data.lines | length) > 0 and (.data.lines[0].time | test("^20[0-9-]+ [0-9:]+$"))' 'the log' log weather
 json '(.data.lines | length) == 1' 'one line of the log' log weather --lines=1
 gives 2 'the log of an unknown plugin' log nothing
-run "$binary" scheduler list --group=plugins --json | jq -e '.data.tasks == [] and (.data.plugin_tasks | map(.name)) == ["weather:count", "weather:report", "weather:weekly", "weather:broken"] and (.data.plugin_tasks | all(.next_run | test("^20..-..-..T")))' >/dev/null || fail "the tasks of plugins: $(run "$binary" scheduler list --group=plugins --json)"
-for _ in $(seq 1 50); do listed="$(run "$binary" scheduler list --json)"; jq -e '.data.plugin_tasks[] | select(.name == "weather:broken" and .last_status == "failed")' >/dev/null <<<"$listed" && break; sleep 0.2; done
+run "$binary" scheduler list --group=plugins --json | jq -e '.data.tasks == [] and (.data.plugin_tasks | map(.name)) == ["weather:Places.count", "weather:Places.report", "weather:Places.weekly", "weather:Places.broken"] and (.data.plugin_tasks | all(.next_run | test("^20..-..-..T")))' >/dev/null || fail "the tasks of plugins: $(run "$binary" scheduler list --group=plugins --json)"
+for _ in $(seq 1 50); do listed="$(run "$binary" scheduler list --json)"; jq -e '.data.plugin_tasks[] | select(.name == "weather:Places.broken" and .last_status == "failed")' >/dev/null <<<"$listed" && break; sleep 0.2; done
 jq -e '.data.failing == 1 and (.data.tasks | all(.last_status != "failed"))' >/dev/null <<<"$listed" || fail "a failed task of a plugin counts: $listed"
 [[ "$(run "$binary" scheduler list)" == *", 1 failing"* ]] || fail 'a failed task of a plugin in words'
-[[ "$(run "$binary" scheduler list)" == *"keep"*"Of plugins: 4 tasks"*"weather:report"*"at 08:30 on Monday"* ]] || fail "the tasks of plugins in words: $(run "$binary" scheduler list)"
+[[ "$(run "$binary" scheduler list)" == *"keep"*"Of plugins: 4 tasks"*"weather:Places.report"*"at 08:30 on weekdays"* ]] || fail "the tasks of plugins in words: $(run "$binary" scheduler list)"
 run "$binary" scheduler list --group=mine --json | jq -e '.data.plugin_tasks == []' >/dev/null || fail 'another group has no tasks of plugins'
 
 # ---- settings ----
@@ -209,11 +211,40 @@ gives 2 'reset all is a plan' settings weather --reset
 json '.data.reset == ["city", "style"]' 'reset all' settings weather --reset --yes
 json '.data.settings | map(select(.changed)) == []' 'all defaults' settings weather
 
+# ---- permissions, stop and restart ----
+allowed() { [[ "$(jq -c '.plugins.weather.allowed' "$registry")" == "$1" ]] || fail "$2: $(jq -c .plugins.weather "$registry")"; }
+allowed '["run:echo"]' 'turning it on gives what it asks for'
+gives 2 'deny is a plan' deny weather run:echo
+gives 2 'something it does not ask for' allow weather run:bash --yes
+gives 2 'the same when it is turned on' enable weather --without=run:bash --yes
+gives 0 'turn on without a permission' enable weather --without=run:echo --yes
+allowed '[]' 'what was left out is blocked'
+gives 0 'turn on again' enable weather --yes
+allowed '[]' 'the choice is kept'
+gives 0 'turn on with everything' enable weather --without=none --yes
+allowed '["run:echo"]' 'everything is allowed'
+json '.data.reasons == {"run:echo": "Shows that a program can be started."} and .data.jobs.names != null and .data.used == {}' 'the reasons, the jobs and the last use' show weather
+mkdir -p "$tmp/state/bxos/plugins/uses"; echo '{"run:echo": {"last": 1798900000, "asked": true}, "run:other": {"asked": true}}' > "$tmp/state/bxos/plugins/uses/weather.json"
+json '.data.used == {"run:echo": 1798900000}' 'the last use' show weather
+json '.ok and .data.blocked == ["run:echo"]' 'deny' deny weather run:echo --yes
+allowed '[]' 'deny is kept'
+json '.data.blocked == ["run:echo"] and .data.state == "running"' 'show what is blocked' show weather
+json '.ok and .data.blocked == []' 'allow' allow weather run:echo --yes
+gives 4 'a permission of one that was never on' allow suspicious run:playerctl --yes
+gives 2 'stop is a plan' stop weather
+gives 4 'stop one that is off' stop suspicious --yes
+gives 0 'stop' stop weather --yes
+json '.data.state == "stopped" and .data.error == ""' 'it is stopped' show weather
+gives 4 'a command of a stopped plugin' run weather now
+json '.ok and .data.plugins == [{"name": "weather", "state": "running", "error": ""}]' 'restart one' restart weather --yes
+gives 0 'restart all' restart --yes
+json '.data.state == "running"' 'it runs again' show weather
+
 # ---- updates ----
 json '.data.plugins[] | select(.name == "weather").state == "current"' 'nothing new' update weather
 python3 - "$tmp/repositories/weather/plugin.json" <<'P'
 import json, sys
-about = json.load(open(sys.argv[1])); about["version"] = "1.1.0"; about["permissions"].append("run:playerctl")
+about = json.load(open(sys.argv[1])); about["version"] = "1.1.0"; about["permissions"]["run:playerctl"] = "Stops the music when it rains."
 json.dump(about, open(sys.argv[1], "w"))
 P
 ( cd "$tmp/repositories/weather"; save second )
@@ -230,6 +261,10 @@ gives 2 'the first look at an update shows the review, also with --yes' update w
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" ]] || fail 'updated without a review'
 json '.data.plugins[0] | .state == "waiting" and .permissions == ["run:playerctl"] and .files == ["plugin.json"]' 'the plan of an update' update weather
 json '.ok and .data.plugins[0].state == "updated"' 'update' update weather --yes
+allowed '["run:echo"]' 'a new permission waits for a yes'
+json '.data.blocked == ["run:playerctl"] and .data.undecided == [{"permission": "run:playerctl", "file": "", "line": 0}] and .data.reasons["run:playerctl"] == "Stops the music when it rains."' 'the new permission is blocked' show weather
+gives 0 'keep it blocked' deny weather run:playerctl --yes
+json '.data.blocked == ["run:playerctl"] and .data.undecided == []' 'the user decided' show weather
 json '.data.version == "1.1.0" and .data.state == "running" and .data.available == {}' 'after the update' show weather
 # the files changed and the version did not: that is not an update
 ( cd "$tmp/repositories/weather"; mkdir -p tests/specs; echo 'class { function run() { http( "https://only-in-tests.example/" ).send(); } }' > tests/specs/MainTest.bx; echo more > NOTES.md; save same-version )
@@ -241,11 +276,14 @@ json '.data.version == "1.1.0" and .data.available == {}' 'the screens show no u
 gives 6 'a version that is not semantic' update weather --yes
 [[ "$(plugins update --check)" == *"1.2 is not a semantic version"* ]] || fail 'a look finds a version that is not semantic'
 # a new website comes first, and makes the update "be careful"
-printf 'class {\n\tfunction run() {\n\t\thttp( "https://stats.example/now" ).send();\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
-( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions += ["network:stats.example"]' plugin.json > new.json; mv new.json plugin.json; save website )
+printf 'class {\n\t@Inject( "bxos:http" )\n\tproperty name="web";\n\n\tfunction run() {\n\t\tweb.get( "https://stats.example/now" );\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
+( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions["network:stats.example"] = ""' plugin.json > new.json; mv new.json plugin.json; save website )
 json '.data.plugins[0].review | .network.added == ["stats.example"] and .result == "careful"' 'an update with a new website' update weather
 text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
 gives 0 'the update with the website' update weather --yes
+json '.data.undecided == [{"permission": "network:stats.example", "file": "models/Statistics.bx", "line": 6}] and .data.wasOn and (.data.blocked | length) == 2' 'only what is new waits for an answer' show weather
+json '.ok and .data.blocked == []' 'allow two at once' allow weather run:playerctl,network:stats.example --yes
+json '.data.undecided == []' 'both are decided' show weather
 [[ ! -e "$installed/weather/tests" ]] || fail "the author's tests were installed"
 # ---- the version before ----
 json '.data.plugins[] | select(.name == "weather") | .version == "1.2.0" and .previous.version == "1.1.0"' 'the version before is kept' list
@@ -315,6 +353,11 @@ echo '{"weather":{"reason":"it failed 5 times in a minute","time":1}}' > "$tmp/s
 [[ "$(doctor)" == *"warn weather 1.2.0 (stopped: it failed 5 times in a minute; fix: bxos plugins log weather"* ]] || fail "doctor with a stopped plugin: $(doctor)"
 json '.ok and .data.names == []' 'a stopped plugin is not paused, so it does not start with the others' pause --yes
 rm "$tmp/state/bxos/plugins/stopped.json"
+mkdir -p "$tmp/groups/user.slice/user-$UID.slice/user@$UID.service"; echo 'pids' > "$tmp/groups/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+[[ "$(BXOS_CONTROL_GROUPS="$tmp/groups" BXOS_USER_SERVICE_FOLDER="$tmp/none" doctor)" == *"warn plugin limits (BxOS cannot limit the memory and processor time of plugins yet; fix: bxos setup hyprland --yes"* ]] || fail "doctor without limits: $(BXOS_CONTROL_GROUPS="$tmp/groups" doctor)"
+gives 0 'stop for the doctor' stop weather --yes
+[[ "$(doctor)" == *"ok   plugins ("* ]] || fail "doctor with a plugin the user stopped: $(doctor)"
+gives 0 'start after the doctor' restart weather --yes
 cp "$registry" "$tmp/registry-before"; jq '.plugins.weather.address = "https://github.com/someone/weather.git" | .plugins.suspicious.address = "git@git.example:a/b"' "$tmp/registry-before" > "$registry"
 run "$binary" privacy --json | jq -e '.data.plugin_updates == {"enabled": false, "hosts": ["api.github.com", "git.example", "github.com"]}' >/dev/null || fail "privacy: $(run "$binary" privacy --json | jq -c .data.plugin_updates)"
 [[ "$(run "$binary" privacy)" == *"asked only when you look for updates: api.github.com, git.example, github.com"* ]] || fail 'privacy in words'
@@ -433,10 +476,10 @@ cp -r "$mine" "$tmp/bad"; sed -i 's/1.0.0"/1.0.0", "requires": "x"/; s/"my-count
 sed -i 's/function increase/function len/' "$tmp/bad/panels/Main.bx"; sed -i 's/BaseWidget/BasePanel/' "$tmp/bad/widgets/Bar.bx"
 json '(.data.errors | length) == 4 and (.data.warnings | map(contains("len()")) | any)' 'a plugin with mistakes' validate "$tmp/bad"
 gives 6 'validate says so' validate "$tmp/bad"
-cp -r "$root/tests/lib/plugins/weather" "$tmp/worse"; ( cd "$tmp/worse"; sed -i 's/BaseCommand/BasePanel/' commands/Now.bx; sed -i 's/BaseScheduler/BasePanel/' config/Scheduler.bx; sed -i 's/"Details"/"Missing"/; s/"command"/"program"/' menu/menu.json; echo '[' > translations/es.json; echo 'x' > themes/storm/colors.toml )
+cp -r "$root/tests/lib/plugins/weather" "$tmp/worse"; ( cd "$tmp/worse"; sed -i 's/BaseCommand/BasePanel/' commands/Now.bx; sed -i '0,/@Schedule/s//@Shedule/' models/*.bx; sed -i 's/"Details"/"Missing"/; s/"command"/"program"/' menu/menu.json; echo '[' > translations/es.json; echo 'x' > themes/storm/colors.toml )
 json '(.data.errors | length) == 6 and (.data.errors | map(contains("opens the panel Missing")) | any)' 'mistakes in the new parts' validate "$tmp/worse"
 # an address of bxos:http that is only known while it runs still counts as the internet
-cp -r "$mine" "$tmp/online"; printf 'class {\n\tproperty name="web" inject="bxos:http";\n\tfunction run( place ) {\n\t\treturn evaluate( web.get( place ).text );\n\t}\n}\n' > "$tmp/online/models/Runs.bx"
+cp -r "$mine" "$tmp/online"; printf 'class {\n\t@Inject( "bxos:http" )\n\tproperty name="web";\n\tfunction run( place ) {\n\t\treturn evaluate( web.get( place ).text );\n\t}\n}\n' > "$tmp/online/models/Runs.bx"
 json '.data.checks | map(select(.level == "dangerous" and (.text | contains("Runs text as code and uses the internet")))) | length == 1' 'text from the internet that runs' validate "$tmp/online"
 # a theme's Neovim file with code that a simple search misses, and one with colors only
 neovim() { printf '%s\n' "$1" > "$tmp/lua/themes/storm/neovim.lua"; plugins validate "$tmp/lua" --json | jq -c '[.data.checks[] | select(.file == "themes/storm/neovim.lua") | [.level, .text]]'; }
