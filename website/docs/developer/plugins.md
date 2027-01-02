@@ -263,6 +263,8 @@ Your plugin runs in a sandbox of its own. It sees its own code, its own folder a
 }
 ```
 
+![What people see before your plugin runs: each permission with your reason and a switch](../../assets/screenshots/plugins-review.webp)
+
 - People read the reason next to the switch, before they turn your plugin on. Say what it does for them and what it sends. Without a reason the switch starts off.
 - The user decides about each one, and can take it back at any time. What is not allowed does not work: a website or program throws `bxos.blocked`, a folder is not there. Write your plugin so that the rest still works.
 - The first time BxOS blocks a website or program that the user turned off, it asks the user by itself. Do not ask in your plugin.

@@ -17,14 +17,17 @@ Click the System icon in the bar and open the **Plugins** tab. Everything is the
 ![The Plugins tab: a card for each plugin with its switch, and a field to add one](../../assets/screenshots/plugins-tab.webp)
 
 - **Add** gets a plugin from `owner/repository` or a git address, or one version of it with `owner/repository@1.2.0`, checks its code and shows you the result. Nothing runs before you say so.
-- The **switch** turns a plugin on or off. A plugin whose review you have not seen shows it first.
+- The **switch** turns a plugin on or off. The first time you see its review and choose what it may use.
+- Each card says whether the plugin runs and how much memory it uses.
+- **Look** appears when a new version wants something more than before. That one thing stays blocked until you allow it.
 - **Review** appears when a new version is ready. You see what changed for you, such as a new website, before it is updated.
-- **Log** and **Try again** appear when BxOS stopped a plugin, with the reason. **Why** appears when the review blocked it.
-- The **gear** has its settings, its versions, its log, the way back to the version before, and Remove. An access key goes into your keyring.
+- **Start** appears on a plugin you stopped. **Open log** and **Try again** appear when BxOS turned one off, with the reason. **Why** appears when the review blocked it.
+- The **gear** has a switch for everything it may use, Stop and Restart, its settings, its versions, its log, the way back to the version before, and Remove. An access key goes into your keyring.
+- **Restart all** starts every plugin again. It first says which ones are still working.
 - **Turn all off** stops every plugin, also after a restart. It becomes **Turn back on**, which starts only the ones that were on.
 - **Plugin checks** at the bottom decides whether Boxy reads the code and with which model, and whether BxOS looks for new versions once a day.
 
-![A review: Boxy says no, what would leave the computer, and why](../../assets/screenshots/plugins-review.webp)
+<video src="/assets/clips/plugins-turn-on.webm" poster="/assets/screenshots/plugins-review.webp" autoplay loop muted playsinline width="100%"></video>
 
 A plugin that the review calls dangerous cannot be turned on here.
 
@@ -57,7 +60,7 @@ The review lowers the risk. It does not prove that a plugin is safe. That is why
 
 ### What leaves your computer
 
-The review has its own box for this, before you turn a plugin on. It lists every website found in the code, and warns when the plugin does not list one itself, or when an address is only known while it runs.
+The review lists every website the plugin asks for, with the reason, before you turn it on. It warns about a website in the code that the plugin does not ask for, and about an address that is only known while it runs. Both stay blocked.
 
 An update that contacts a new website shows it first, marked as new, and the result is "be careful".
 
@@ -86,11 +89,17 @@ Plugins work like apps on a phone. Each one runs in its own sandbox. It sees its
 
 **When you turn it on** you see each website, program and folder with the reason the author gives and a switch. Without a reason the switch starts off.
 
+![Turning on a plugin: Boxy says yes, and a switch for a website, a program and a folder](../../assets/screenshots/plugins-review.webp)
+
 **Later** you change it on the page of the plugin: the System panel, Plugins, the gear. The page also shows when each permission was last used.
+
+![The page of a plugin: it runs, with Stop and Restart, and a switch for each website, program and folder](../../assets/screenshots/plugins-permissions.webp)
 
 **When it needs something you turned off**, BxOS asks once: *Weather wants to use the website api.open-meteo.com*, with **Allow** and **Keep blocked**. The question always comes from BxOS, never from the plugin. Folders do not ask, because a closed folder looks empty to the plugin. Turn them on in its page.
 
 **When an update wants something new**, that one thing stays blocked. The list shows **Wants something new** with **Look**, which shows the reason and the line of code.
+
+<video src="/assets/clips/plugins-allow.webm" poster="/assets/screenshots/plugins-new-permission.webp" autoplay loop muted playsinline width="100%"></video>
 
 **What is not on its list** stays blocked, and cannot be allowed. The author has to add it in an update.
 
@@ -111,7 +120,11 @@ bxos plugins enable NAME --without=run:playerctl --yes     # turn it on without 
 
 A plugin that fails is started again by itself. The others do not notice. After five failures in a minute BxOS turns it off and says why.
 
-**Stop** and **Restart** are on the page of the plugin, and **Restart all** is under the list. When a plugin is still working, BxOS first shows what would be interrupted. A stopped plugin keeps its place on the bar, grey, and starts again when you log in the next time. To keep one off, use its switch.
+**Stop** and **Restart** are on the page of the plugin, and **Restart all** is under the list. When a plugin is still working, BxOS first shows what would be interrupted:
+
+![Restart all plugins: Weather is still working on two jobs](../../assets/screenshots/plugins-restart.webp)
+
+A stopped plugin keeps its place on the bar, grey, and starts again when you log in the next time. To keep one off, use its switch.
 
 ## Every day
 
@@ -144,7 +157,7 @@ Once a day BxOS looks for new versions and shows one notice for each. It asks on
 
 The review of an update also shows what is new, in the author's words:
 
-![The review of an update: what is new, and what leaves the computer](../../assets/screenshots/plugins-update.webp)
+![The review of an update: what is new, and a website that stays blocked until you allow it](../../assets/screenshots/plugins-update.webp)
 
 ### Choose a version
 
