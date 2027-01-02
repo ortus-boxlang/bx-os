@@ -1,0 +1,480 @@
+/**
+ * The pure part of Boxy's settings: how the flat `bxAgents settings list` values become the values a panel shows, which writes are allowed,
+ * and how settings backups are named and pruned. Nothing here runs a program or reads a file, so tests call it directly.
+ *
+ * The flat values are a struct of dotted keys, for example `profiles.boxy-cloud.model` or `params.temperature`, as `settings list --json`
+ * gives them (see the Boxy settings contract). Used by bxos.models.boxy.BoxySettings.
+ */
+class {
+
+	/**
+	 * The settings areas of the Boxy panel, in the order of its sidebar.
+	 *
+	 * @return An array of area ids: look, voice, model, tools, knowledge, memory, routines, connections, secrets, web, activity, advanced.
+	 */
+	array function areas() {
+		return [ "look", "voice", "model", "tools", "knowledge", "memory", "routines", "connections", "secrets", "web", "activity", "advanced" ];
+	}
+
+	/**
+	 * The first words of the keys BxOS may write to Boxy's Agent.yml. Anything else is refused, so a typo cannot add a new section.
+	 *
+	 * @return An array of top-level key names.
+	 */
+	array function writableRoots() {
+		return [ "model", "params", "options", "providers", "profile", "defaultProfile", "profiles", "tools", "middleware", "toolOptions", "memory", "notes", "skills", "routines", "agentApi", "usage", "speech", "knowledge" ];
+	}
+
+	/**
+	 * Says whether a setting may be written from BxOS, and why not when it may not.
+	 *
+	 * A key that holds a secret itself (ends in apiKey, token, secret or password, but not the name of an environment variable such as apiKeyEnv) is refused,
+	 * and so is a value that looks like a key (sk-..., ghp_..., xox..., AKIA..., a private key header). Secrets go in with the vault's stdin form, never here.
+	 *
+	 * @param key The dotted key, for example "params.temperature".
+	 * @param value The new value (a string, number or boolean; an array or struct is written as JSON).
+	 *
+	 * @return A struct { ok, error }: error is "" when ok.
+	 */
+	struct function checkWrite( required string key, required any value ) {
+		var key = arguments.key;
+		if ( !reFind( "^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$", key ) )
+			return { ok: false, error: "not a setting key: " & key };
+		if ( !arrayFind( writableRoots(), listFirst( key, "." ) ) )
+			return { ok: false, error: listFirst( key, "." ) & " is not a Boxy setting BxOS writes" };
+		var last = lCase( listLast( key, "." ) );
+		if ( secretKeyName( last ) )
+			return { ok: false, error: key & " would hold a secret: store it in the vault and write only the name of its variable" };
+		var inside = secretIn( arguments.value );
+		if ( len( inside ) )
+			return { ok: false, error: inside };
+		var text = valueText( arguments.value );
+		if ( find( char( 10 ), text ) || find( char( 13 ), text ) || find( char( 0 ), text ) )
+			return { ok: false, error: "a setting is one line" };
+		return { ok: true, error: "" };
+	}
+
+	/**
+	 * Says whether the last word of a key names a place that holds a secret (apiKey, token, secret, password), not the name of a variable such as apiKeyEnv.
+	 *
+	 * @param name A key word, in any case.
+	 *
+	 * @return True when it ends in apikey, token, secret or password.
+	 */
+	boolean function secretKeyName( required string name ) {
+		var word = lCase( arguments.name );
+		for ( var ending in [ "apikey", "token", "secret", "password" ] )
+			if ( right( word, len( ending ) ) == ending )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Looks inside a value for a secret: a scalar that looks like a key, or a nested key that would hold one. A string that holds JSON is read as JSON.
+	 *
+	 * @param value A string, number, boolean, array or struct.
+	 *
+	 * @return "" when nothing is found, else the reason.
+	 */
+	string function secretIn( required any value ) {
+		var item = arguments.value;
+		if ( isSimpleValue( item ) ) {
+			var text = trim( toString( item ) );
+			if ( looksLikeSecret( text ) )
+				return "that value looks like a key or token: store it in the vault, not in the settings";
+			var first = left( text, 1 );
+			if ( first == "{" || first == "[" )
+				try {
+					return secretIn( jsonDeserialize( text ) );
+				} catch ( any e ) {
+					return "";
+				}
+			return "";
+		}
+		if ( isArray( item ) ) {
+			for ( var element in item ) {
+				var found = secretIn( element );
+				if ( len( found ) )
+					return found;
+			}
+			return "";
+		}
+		if ( isStruct( item ) )
+			for ( var k in item ) {
+				if ( secretKeyName( k ) && ( !isSimpleValue( item[ k ] ) || len( toString( item[ k ] ) ) ) )
+					return k & " would hold a secret: store it in the vault and write only the name of its variable";
+				var inner = secretIn( item[ k ] );
+				if ( len( inner ) )
+					return inner;
+			}
+		return "";
+	}
+
+	/**
+	 * Gives the text of a value as it goes on the command line.
+	 *
+	 * @param value A string, number, boolean, array or struct.
+	 *
+	 * @return The text: true/false for booleans, JSON for an array or struct.
+	 */
+	string function valueText( required any value ) {
+		if ( isBoolean( arguments.value ) && !isNumeric( arguments.value ) )
+			return arguments.value ? "true" : "false";
+		if ( isSimpleValue( arguments.value ) )
+			return toString( arguments.value );
+		return jsonSerialize( arguments.value );
+	}
+
+	/**
+	 * Says whether a text looks like a secret key or token.
+	 *
+	 * @param text The text to look at.
+	 *
+	 * @return True for the well known key shapes.
+	 */
+	boolean function looksLikeSecret( required string text ) {
+		var t = trim( arguments.text );
+		if ( find( "BEGIN ", t ) && find( "PRIVATE KEY", t ) )
+			return true;
+		for ( var start in [ "sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza", "glpat-" ] )
+			if ( left( t, len( start ) ) == start && len( t ) >= len( start ) + 8 )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Reads one value of the flat values, or a default.
+	 *
+	 * @param values The flat values struct.
+	 * @param key The dotted key.
+	 * @param fallback What to give when the key is missing. Default "".
+	 *
+	 * @return The value or the fallback.
+	 */
+	function valueOf( required struct values, required string key, fallback = "" ) {
+		return structKeyExists( arguments.values, arguments.key ) ? arguments.values[ arguments.key ] : arguments.fallback;
+	}
+
+	/**
+	 * Says whether a feature is on: its key is true, or it is set to something (a list or a section), or any key below it exists.
+	 * bx-agents turns a middleware on by listing it, so a present section counts as on; a false, "false", "off" or an empty list is off.
+	 *
+	 * @param values The flat values struct.
+	 * @param key The dotted key of the feature, for example "middleware.inputSanitizer".
+	 *
+	 * @return True when on.
+	 */
+	boolean function isOn( required struct values, required string key ) {
+		if ( structKeyExists( arguments.values, arguments.key ) ) {
+			var v = arguments.values[ arguments.key ];
+			if ( isArray( v ) )
+				return v.len() > 0;
+			if ( isSimpleValue( v ) ) {
+				var t = lCase( trim( toString( v ) ) );
+				return len( t ) && !arrayFind( [ "false", "no", "off", "0", "none" ], t );
+			}
+			return true;
+		}
+		// an explicit switch below the feature wins: gateways.telegram.enabled = false is off
+		if ( structKeyExists( arguments.values, arguments.key & ".enabled" ) )
+			return isOn( arguments.values, arguments.key & ".enabled" );
+		for ( var k in arguments.values )
+			if ( left( k, len( arguments.key ) + 1 ) == arguments.key & "." )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Lists the model profiles of the flat values.
+	 *
+	 * @param values The flat values struct (`profiles.ID.provider`, `.model`, `.apiKeyEnv`, `.baseURL`, `.description`, `.params.temperature`,
+	 *        `.params.max_tokens`, `.options.timeout`, `.vision`, plus `profile` for the one Boxy uses and `defaultProfile`).
+	 *
+	 * @return An array of { id, description, provider, model, baseURL, apiKeyEnv, temperature, maxTokens, timeoutSeconds, vision, usedByBoxy, isDefault }, by id.
+	 *         The API key itself is never here: only the name of the variable.
+	 */
+	array function profiles( required struct values ) {
+		var ids = [];
+		for ( var k in arguments.values )
+			if ( left( k, 9 ) == "profiles." ) {
+				var id = listGetAt( k, 2, "." );
+				if ( !arrayFind( ids, id ) )
+					ids.append( id );
+			}
+		ids.sort( "textnocase" );
+		var boxy = toString( valueOf( arguments.values, "profile", "" ) );
+		var fallbackProfile = toString( valueOf( arguments.values, "defaultProfile", "" ) );
+		var out = [];
+		for ( var id in ids ) {
+			var p = "profiles." & id & ".";
+			out.append( { id: id, description: toString( valueOf( arguments.values, p & "description", "" ) ), provider: toString( valueOf( arguments.values, p & "provider", "" ) ), model: toString( valueOf( arguments.values, p & "model", "" ) ), baseURL: toString( valueOf( arguments.values, p & "baseURL", valueOf( arguments.values, p & "options.baseURL", "" ) ) ), apiKeyEnv: toString( valueOf( arguments.values, p & "apiKeyEnv", "" ) ), temperature: valueOf( arguments.values, p & "params.temperature", "" ), maxTokens: valueOf( arguments.values, p & "params.max_tokens", "" ), timeoutSeconds: valueOf( arguments.values, p & "options.timeout", "" ), vision: isOn( arguments.values, p & "vision" ), usedByBoxy: id == boxy, isDefault: id == fallbackProfile } );
+		}
+		return out;
+	}
+
+	/**
+	 * The values of the Model page.
+	 *
+	 * @param values The flat values struct.
+	 *
+	 * @return { profile, defaultProfile, profiles } where profile is the one Boxy uses and profiles is from profiles().
+	 */
+	struct function modelPanel( required struct values ) {
+		return { profile: toString( valueOf( arguments.values, "profile", "" ) ), defaultProfile: toString( valueOf( arguments.values, "defaultProfile", "" ) ), profiles: profiles( arguments.values ) };
+	}
+
+	/**
+	 * Finds one entry of the `middleware` list. bx-agents writes it as a list whose entries are a name or a one-key mapping `{ name: options }`
+	 * (`- humanInTheLoop: { tools: [ shell_run ] }`), and `settings list` gives the whole list as one value.
+	 *
+	 * @param values The flat values struct.
+	 * @param name The middleware name, for example "humanInTheLoop".
+	 *
+	 * @return { present, options }: options is the mapping written after the name (an empty struct when none).
+	 */
+	struct function middlewareEntry( required struct values, required string name ) {
+		var list = asArray( valueOf( arguments.values, "middleware", [] ) );
+		for ( var entry in list ) {
+			if ( isSimpleValue( entry ) && entry == arguments.name )
+				return { present: true, options: {} };
+			if ( isStruct( entry ) && structKeyExists( entry, arguments.name ) )
+				return { present: true, options: isStruct( entry[ arguments.name ] ) ? entry[ arguments.name ] : {} };
+		}
+		return { present: false, options: {} };
+	}
+
+	/**
+	 * The values of the Tools and safety page.
+	 *
+	 * @param values The flat values struct: the `middleware` list (humanInTheLoop, inputSanitizer, outputGuard, llmGuard, flightRecorder, maxToolCalls, guardrail,
+	 *        retry; runControl is accepted by bx-agents but attaches nothing, so it is not shown) and `toolOptions.bxai.allowedPaths`.
+	 *
+	 * @return A struct: asksFirst { on, tools, mode (cli or web, default web), showArguments (default true) }, cleanInput, checkAnswers, askJudge, flightRecorder
+	 *         (booleans), judge { provider, model, apiKeyEnv } of the llmGuard, maxToolCalls (from the maxToolCalls middleware, "" when it is not there),
+	 *         retryOnErrors, blockedTools (array, from the guardrail middleware), allowedPaths (array).
+	 */
+	struct function toolsPanel( required struct values ) {
+		var v = arguments.values;
+		var ask = middlewareEntry( v, "humanInTheLoop" );
+		var limit = middlewareEntry( v, "maxToolCalls" );
+		var guard = middlewareEntry( v, "guardrail" );
+		var judge = middlewareEntry( v, "llmGuard" ).options.judge ?: {};
+		return { asksFirst: { on: ask.present, tools: asArray( ask.options.tools ?: [] ), mode: toString( ask.options.mode ?: "web" ), showArguments: ask.options.showArguments ?: true }, cleanInput: middlewareEntry( v, "inputSanitizer" ).present, checkAnswers: middlewareEntry( v, "outputGuard" ).present, askJudge: middlewareEntry( v, "llmGuard" ).present, judge: { provider: toString( judge.provider ?: "" ), model: toString( judge.model ?: "" ), apiKeyEnv: toString( judge.apiKeyEnv ?: "" ) }, flightRecorder: middlewareEntry( v, "flightRecorder" ).present, maxToolCalls: limit.present ? ( limit.options.maxCalls ?: 10 ) : "", retryOnErrors: middlewareEntry( v, "retry" ).present, blockedTools: asArray( guard.options.blockedTools ?: [] ), allowedPaths: asArray( valueOf( v, "toolOptions.bxai.allowedPaths", [] ) ) };
+	}
+
+	/**
+	 * The values of the Memory and skills page.
+	 *
+	 * @param values The flat values struct (`memory`, `notes`, `skills.agentCanSave`, `skills.autoApprove`).
+	 *
+	 * @return { memory, notesOn, skillsAgentCanSave (default true), skillsAutoApprove (default false) }: memory is the type ("" for the chat database default).
+	 */
+	struct function memoryPanel( required struct values ) {
+		var v = arguments.values;
+		var kind = structKeyExists( v, "memory" ) ? v.memory : valueOf( v, "memory.type", "" );
+		return { memory: isSimpleValue( kind ) ? toString( kind ) : "", notesOn: structKeyExists( v, "notes" ) || isOn( v, "notes" ), skillsAgentCanSave: structKeyExists( v, "skills.agentCanSave" ) ? isOn( v, "skills.agentCanSave" ) : true, skillsAutoApprove: isOn( v, "skills.autoApprove" ) };
+	}
+
+	/**
+	 * The gateways of the Connections page: which of the known chat platforms and the web app the project has.
+	 *
+	 * @param gateways The `gateways` array of `bxAgents inspect --json`: { name, file, kind, summary, path } for each entry of the project's gateways folder.
+	 * @param known The gateways the page lists. Default: the eight of the mockup.
+	 *
+	 * @return An array of { id, on } in the order of known: on when a gateway has that id as its name or kind ("webui" counts for "web").
+	 */
+	array function gatewaysPanel( required array gateways, array known = [ "web", "telegram", "slack", "discord", "email", "whatsapp", "teams", "signal" ] ) {
+		var out = [];
+		for ( var id in arguments.known ) {
+			var on = false;
+			for ( var gateway in arguments.gateways ) {
+				var names = [ lCase( toString( gateway.name ?: "" ) ), lCase( toString( gateway.kind ?: "" ) ) ];
+				if ( arrayFind( names, id ) || ( id == "web" && arrayFind( names, "webui" ) ) )
+					on = true;
+			}
+			out.append( { id: id, on: on } );
+		}
+		return out;
+	}
+
+	/**
+	 * Turns a `settings list --changed` answer into rows: what the person set, and in which file.
+	 *
+	 * @param data The parsed answer { values, sources }.
+	 *
+	 * @return An array of { key, value, source } by key, where source is project, global, agent or flag. Values bx-agents hid show as "(hidden)".
+	 */
+	array function changedRows( required any data ) {
+		if ( !isStruct( arguments.data ) || !isStruct( arguments.data.values ?: "" ) )
+			return [];
+		var sources = isStruct( arguments.data.sources ?: "" ) ? arguments.data.sources : {};
+		var keys = [];
+		for ( var k in arguments.data.values )
+			keys.append( k );
+		keys.sort( "textnocase" );
+		var out = [];
+		for ( var k in keys )
+			out.append( { key: k, value: arguments.data.values[ k ], source: toString( sources[ k ] ?: "" ) } );
+		return out;
+	}
+
+	/**
+	 * Makes an array of a value that may be one string, a JSON array text or a list.
+	 *
+	 * @param value An array, or a string such as "a,b" or "[""a"",""b""]".
+	 *
+	 * @return An array of strings.
+	 */
+	array function asArray( required any value ) {
+		if ( isArray( arguments.value ) )
+			return arguments.value;
+		if ( !isSimpleValue( arguments.value ) || !len( trim( arguments.value ) ) )
+			return [];
+		var text = trim( arguments.value );
+		if ( left( text, 1 ) == "[" )
+			try {
+				var parsed = jsonDeserialize( text );
+				return isArray( parsed ) ? parsed : [];
+			} catch ( any e ) {
+				return [];
+			}
+		var out = [];
+		for ( var part in listToArray( text, "," ) )
+			out.append( trim( part ) );
+		return out;
+	}
+
+	/**
+	 * Gives the file name of a backup from what bx-agents answers: a path, or null when the file did not exist yet.
+	 *
+	 * @param path The `backup` value of a `settings set` or `restore` answer.
+	 *
+	 * @return The bare file name, or "".
+	 */
+	string function backupFileName( any path = "" ) {
+		if ( !isSimpleValue( arguments.path ) || !len( trim( arguments.path ) ) )
+			return "";
+		return listLast( trim( arguments.path ), "/" );
+	}
+
+	/**
+	 * The file name of a settings backup made at a moment.
+	 *
+	 * @param when A date and time.
+	 * @param base The file that is backed up. Default "Agent.yml".
+	 *
+	 * @return For example "Agent.yml.20270101-093015".
+	 */
+	string function backupName( required any when, string base = "Agent.yml" ) {
+		return arguments.base & "." & dateTimeFormat( arguments.when, "yyyyMMdd-HHmmss" );
+	}
+
+	/**
+	 * Says whether a text is the name of a settings backup (and so safe to hand to `settings restore`): no folder, only the file name.
+	 *
+	 * @param name The text.
+	 * @param base The backed up file. Default "Agent.yml".
+	 *
+	 * @return True for BASE.yyyyMMdd-HHmmss with a real month, day and time.
+	 */
+	boolean function isBackupName( required string name, string base = "Agent.yml" ) {
+		var prefix = arguments.base & ".";
+		if ( left( arguments.name, len( prefix ) ) != prefix )
+			return false;
+		var stamp = mid( arguments.name, len( prefix ) + 1, len( arguments.name ) );
+		if ( !reFind( "^[0-9]{8}-[0-9]{6}$", stamp ) )
+			return false;
+		var month = val( mid( stamp, 5, 2 ) );
+		var day = val( mid( stamp, 7, 2 ) );
+		var hour = val( mid( stamp, 10, 2 ) );
+		var minute = val( mid( stamp, 12, 2 ) );
+		var second = val( mid( stamp, 14, 2 ) );
+		return month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour <= 23 && minute <= 59 && second <= 59;
+	}
+
+	/**
+	 * Picks the backups to delete so that only the newest ones stay.
+	 *
+	 * @param names Backup file names (other names are ignored, never deleted).
+	 * @param keep How many of the newest to keep. Default 20.
+	 *
+	 * @return The names to delete, oldest first.
+	 */
+	array function backupsToPrune( required array names, numeric keep = 20 ) {
+		var valid = [];
+		for ( var name in arguments.names )
+			if ( isBackupName( name ) )
+				valid.append( name );
+		valid.sort( "text" );
+		var out = [];
+		var extra = valid.len() - arguments.keep;
+		for ( var i = 1; i <= extra; i++ )
+			out.append( valid[ i ] );
+		return out;
+	}
+
+	/**
+	 * Turns the answer of `settings backups --json` ({ file, backups[{ name, path, bytes, madeAt }] }, newest first) into rows. A plain array of names is read too.
+	 *
+	 * @param raw The parsed JSON.
+	 *
+	 * @return An array of { file, size, created } (name, bytes, madeAt) where file is the bare file name; names that are not backup names are dropped.
+	 */
+	array function backupRows( required any raw ) {
+		var list = arguments.raw;
+		if ( isStruct( list ) )
+			list = list.backups ?: [];
+		if ( !isArray( list ) )
+			return [];
+		var rows = [];
+		for ( var item in list ) {
+			var file = isStruct( item ) ? toString( item.name ?: item.file ?: "" ) : toString( item );
+			file = listLast( file, "/" );
+			if ( isBackupName( file ) )
+				rows.append( { file: file, size: isStruct( item ) ? ( item.bytes ?: 0 ) : 0, created: isStruct( item ) ? toString( item.madeAt ?: "" ) : "" } );
+		}
+		rows.sort( function( a, b ) {
+			return compare( b.file, a.file );
+		} );
+		return rows;
+	}
+
+	/**
+	 * Removes the keys that could hold a secret or a hash from rows about the vault, accounts and tokens, whatever bx-agents sent.
+	 *
+	 * @param rows An array of structs.
+	 *
+	 * @return The same rows without the keys value, secret, ciphertext, password, hash, passwordHash, token, key and plaintext.
+	 */
+	array function withoutSecrets( required array rows ) {
+		var hidden = [ "value", "secret", "ciphertext", "password", "hash", "passwordhash", "token", "key", "plaintext" ];
+		var out = [];
+		for ( var row in arguments.rows ) {
+			if ( !isStruct( row ) ) {
+				continue;
+			}
+			var copy = {};
+			for ( var k in row )
+				if ( !arrayFind( hidden, lCase( k ) ) )
+					copy[ k ] = row[ k ];
+			out.append( copy );
+		}
+		return out;
+	}
+
+	/**
+	 * Takes the list out of an answer that is an array or a struct holding one.
+	 *
+	 * @param raw The parsed JSON.
+	 * @param name The key of the list when the answer is a struct, for example "secrets".
+	 *
+	 * @return The array, or an empty array.
+	 */
+	array function listOf( required any raw, required string name ) {
+		if ( isArray( arguments.raw ) )
+			return arguments.raw;
+		if ( isStruct( arguments.raw ) && isArray( arguments.raw[ arguments.name ] ?: "" ) )
+			return arguments.raw[ arguments.name ];
+		return [];
+	}
+}

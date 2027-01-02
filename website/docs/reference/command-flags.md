@@ -288,16 +288,21 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `boxy` | `--birthday` | value |  | Boxy's birthday as MM-DD (empty clears it) |
 | `boxy` | `--color` | value |  | Boxy's colour: theme or a hex colour like #00ff78 |
 | `boxy` | `--dir` | value |  | On export: folder to write the state images to |
+| `boxy` | `--file` | value |  | On settings restore: the backup file name |
 | `boxy` | `--format` | value |  | Audio format the speech server returns: wav, mp3, opus or flac |
 | `boxy` | `--hear` | value | `auto` | Language Voxtype listens for when you talk: auto, en or es |
 | `boxy` | `--holidays` | value | `christmas` | Holiday outfits to wear, comma separated, or none |
-| `boxy` | `--key` | value |  | Name of the stored secret or env variable holding the API key |
+| `boxy` | `--key` | value | `params.temperature` | API key secret name; on settings set, the setting to change |
 | `boxy` | `--lang` | value | `auto` | Voice language: auto, en or es (on list and test: en or es) |
+| `boxy` | `--level` | value |  | On settings activity: lowest log level (debug, info, warn, error) |
 | `boxy` | `--model` | value | `tts-1` | Speech model name sent to the voice server |
 | `boxy` | `--name` | value |  | Boxy's display name (1 to 24 characters) |
 | `boxy` | `--outfit` | value | `auto` | Outfit to wear: auto, none or an outfit ID |
 | `boxy` | `--speed` | value |  | Local speech speed, 0.25 to 4 (1 is the voice's own pace) |
+| `boxy` | `--source` | value |  | On settings activity: log area (all, agent, gateways, routines, api) |
+| `boxy` | `--tail` | value |  | On settings activity: newest log lines to show, 1 to 1000 |
 | `boxy` | `--url` | value | `https` | Address of an OpenAI-compatible speech server |
+| `boxy` | `--value` | value | `0.3` | On settings set: the new value (never a key or token) |
 | `boxy` | `--voice` | value | `alloy` | Voice name (for local, needs --lang=en or es to pick the language) |
 | `ai` | `--agent` | value |  | Which agent project to talk to (default: the default agent) |
 | `ai` | `--all` | bool |  | List every model that fits; or approve all skills at once |

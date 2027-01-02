@@ -1,0 +1,535 @@
+/**
+ * Boxy's settings as the Boxy panel and `bxos boxy settings AREA [get|set] --json` see them.
+ *
+ * Boxy is a bx-agents project: its choices live in `~/.bxagents/Boxy/Agent.yml`, and BxOS never edits that file by hand. Every read and
+ * write goes through bx-agents (`bxAgents settings list|get|set|backups|restore`, `vault`, `data`, `users`, `token`, `routines`, `stats`,
+ * `logs`, `inspect`) by way of bxos.models.boxy.BxAgentsClient, which a test replaces with a fake. The look and the local voice are BxOS's own
+ * (bxos.models.boxy.Boxy). The mapping from flat values to panel values is pure (bxos.models.boxy.BoxySettingsMap, BoxyWebSecurity).
+ * A part that bx-agents cannot answer yet comes back as { available: false, error, hint } so a panel can show "Needs bx-agents ..." and not fail.
+ * Secrets are never read or written here: the vault calls list names and use, and adding one is done with stdin by bxAgents itself.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the settings model.
+	 *
+	 * @param client A bxos.models.boxy.BxAgentsClient, or "" to make the real one.
+	 * @param boxy A bxos.models.boxy.Boxy (look and local voice), or "" to make the real one.
+	 *
+	 * @return This object.
+	 */
+	function init( client = "", boxy = "" ) {
+		variables.client = isSimpleValue( arguments.client ) ? new bxos.models.boxy.BxAgentsClient() : arguments.client;
+		variables.boxy = arguments.boxy;
+		variables.map = new bxos.models.boxy.BoxySettingsMap();
+		variables.security = new bxos.models.boxy.BoxyWebSecurity();
+		return this;
+	}
+
+	/**
+	 * The areas of the panel.
+	 *
+	 * @return An array of area ids (see BoxySettingsMap.areas()).
+	 */
+	array function areas() {
+		return variables.map.areas();
+	}
+
+	/**
+	 * Says whether a word is an area.
+	 *
+	 * @param area The word.
+	 *
+	 * @return True for one of areas().
+	 */
+	boolean function isArea( required string area ) {
+		return arrayFind( areas(), arguments.area ) > 0;
+	}
+
+	/**
+	 * Runs `bxos boxy settings AREA [get|set|restore]` and records the result for the command to print.
+	 *
+	 * @param area One of areas().
+	 * @param action get, set or restore (restore only for the advanced area).
+	 * @param options The command options: key, value, file, source, level, tail (only the ones given).
+	 * @param yes True when the change was approved (--yes).
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result (see bxos.core.BaseModel): exit 2 for a usage problem or a plan without --yes, 6 when bx-agents refused.
+	 */
+	function run( required string area, required string action, struct options = {}, boolean yes = false, boolean dry = false ) {
+		if ( !isArea( arguments.area ) )
+			usageError( arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")" );
+		var o = arguments.options;
+		if ( arguments.action == "get" ) {
+			var data = {};
+			if ( arguments.area == "activity" && ( structKeyExists( o, "source" ) || structKeyExists( o, "level" ) || structKeyExists( o, "tail" ) ) )
+				data = { area: "activity", usage: usage(), logs: logs( o.source ?: "all", o.level ?: "warn", val( o.tail ?: 100 ) ) };
+			else
+				data = read( arguments.area );
+			var lines = [ "Boxy settings: " & arguments.area ];
+			if ( structKeyExists( data, "available" ) && !data.available )
+				lines.append( len( data.hint ?: "" ) ? data.hint : ( data.error ?: "not available" ) );
+			else
+				lines.append( "Add --json for the values." );
+			return say( "ok", data, lines );
+		}
+		if ( arguments.action == "restore" ) {
+			if ( arguments.area != "advanced" )
+				usageError( "restore belongs to the advanced area: bxos boxy settings advanced restore --file=NAME" );
+			var file = o.file ?: "";
+			if ( !variables.map.isBackupName( file ) )
+				usageError( "restore needs --file=Agent.yml.YYYYMMDD-HHMMSS (bxos boxy settings advanced get --json lists them)" );
+			if ( !arguments.yes || arguments.dry )
+				return plan( "Restore Boxy's settings from " & file, { area: "advanced", file: file }, arguments.dry, [ "The current file is backed up first." ] );
+			var restored = restore( file );
+			if ( !restored.ok )
+				return fail( "failed", restored.error & ( len( restored.hint ) ? " (" & restored.hint & ")" : "" ) );
+			return say( "ok", { area: "advanced", file: file, backup: restored.backup }, [ "Restored " & file & "." ] );
+		}
+		if ( arguments.area == "secrets" )
+			usageError( "Secrets are never set here: use bxos secrets set NAME, or the Secrets page, which sends the value on standard input." );
+		if ( !len( o.key ?: "" ) || !structKeyExists( o, "value" ) )
+			usageError( "set needs --key=NAME and --value=VALUE" );
+		var own = arguments.area == "look" || arguments.area == "voice";
+		if ( !own ) {
+			var checked = variables.map.checkWrite( o.key, o.value );
+			if ( !checked.ok )
+				usageError( checked.error );
+		}
+		var where = own ? "BxOS's own Boxy settings" : "Boxy's Agent.yml (a backup is saved first)";
+		if ( !arguments.yes || arguments.dry )
+			return plan( "Boxy setting " & o.key, { area: arguments.area, key: o.key }, arguments.dry, [ "Set " & o.key & " in " & where ] );
+		var written = write( o.key, o.value, own ? arguments.area : "" );
+		if ( !written.ok )
+			return fail( "failed", written.error & ( len( written.hint ) ? " (" & written.hint & ")" : "" ) );
+		var done = [ "Set " & o.key & "." ];
+		if ( len( written.backup ) )
+			done.append( "Backup: " & written.backup );
+		return say( "ok", { area: arguments.area, key: o.key, backup: written.backup }, done );
+	}
+
+	/**
+	 * Reads the values of one area, ready for a panel.
+	 *
+	 * @param area One of areas().
+	 *
+	 * @return A struct with the values of the area (see each area function), plus `area`. Throws BxOS.Usage for an unknown area.
+	 */
+	function read( required string area ) {
+		if ( !isArea( arguments.area ) )
+			usageError( arguments.area & " is not a Boxy settings area (" & areas().toList( ", " ) & ")" );
+		var result = { area: arguments.area };
+		switch ( arguments.area ) {
+			case "look":
+				structAppend( result, lookValues() );
+				break;
+			case "voice":
+				structAppend( result, voiceValues() );
+				break;
+			case "model":
+				structAppend( result, fromSettings( "model" ) );
+				break;
+			case "tools":
+				structAppend( result, fromSettings( "tools" ) );
+				break;
+			case "knowledge":
+				structAppend( result, { available: false, error: "", hint: "Needs bx-agents knowledge: the design note is not built yet." } );
+				break;
+			case "memory":
+				structAppend( result, fromSettings( "memory" ) );
+				break;
+			case "routines":
+				structAppend( result, routines() );
+				break;
+			case "connections":
+				structAppend( result, connections() );
+				break;
+			case "secrets":
+				structAppend( result, secrets() );
+				break;
+			case "web":
+				structAppend( result, webApp() );
+				break;
+			case "activity":
+				structAppend( result, { usage: usage(), logs: logs( "all", "warn", 50 ) } );
+				break;
+			case "advanced":
+				structAppend( result, advanced() );
+				break;
+		}
+		return result;
+	}
+
+	/**
+	 * Writes one setting.
+	 *
+	 * The look and the local voice go to BxOS's own files. Everything else goes to `bxAgents settings set KEY VALUE`, which backs the
+	 * file up first and keeps comments and order. A key that would hold a secret, or a value that looks like one, is refused.
+	 *
+	 * @param key The setting: a dotted key such as "params.temperature", or for the look one of name, color, outfit, holidays, birthday.
+	 * @param value The new value (a string, number or boolean; an array or struct is written as JSON).
+	 * @param area The area the key belongs to. Default "": a bx-agents key. "look" and "voice" use BxOS's own settings.
+	 *
+	 * @return A struct { ok, key, backup, error, hint }: backup is the name of the file bx-agents saved first ("" when none was made).
+	 */
+	struct function write( required string key, required any value, string area = "" ) {
+		if ( arguments.area == "look" || arguments.area == "voice" )
+			return writeOwn( arguments.area, arguments.key, arguments.value );
+		var checked = variables.map.checkWrite( arguments.key, arguments.value );
+		if ( !checked.ok )
+			return { ok: false, key: arguments.key, backup: "", error: checked.error, hint: "" };
+		var result = variables.client.call( [ "settings", "set", arguments.key, "--value=" & variables.map.valueText( arguments.value ) ] );
+		var data = isStruct( result.data ) ? result.data : {};
+		return { ok: result.ok, key: arguments.key, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+	}
+
+	/**
+	 * Lists the settings backups, newest first.
+	 *
+	 * @return { available, backups } where backups is an array of { file, size, created }.
+	 */
+	struct function backups() {
+		var result = variables.client.call( [ "settings", "backups" ] );
+		if ( !result.ok )
+			return unavailable( result );
+		return { available: true, backups: variables.map.backupRows( result.data ) };
+	}
+
+	/**
+	 * Puts a backup back. bx-agents takes a backup of the current file first, so a restore can be undone.
+	 *
+	 * @param file The backup's file name, for example "Agent.yml.20270101-093015" (no folder).
+	 *
+	 * @return { ok, file, backup, error, hint } as write().
+	 */
+	struct function restore( required string file ) {
+		if ( !variables.map.isBackupName( arguments.file ) )
+			return { ok: false, file: arguments.file, backup: "", error: "not a settings backup name: " & arguments.file, hint: "bxos boxy settings advanced get --json lists them" };
+		var result = variables.client.call( [ "settings", "restore", arguments.file ] );
+		var data = isStruct( result.data ) ? result.data : {};
+		return { ok: result.ok, file: arguments.file, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+	}
+
+	/**
+	 * Lists what the person changed: the settings their own files set, with the file each comes from. `bxAgents settings list --changed --json`.
+	 *
+	 * @return { available, changes } where changes is an array of { key, value, source } (see BoxySettingsMap.changedRows()); a secret shows "(hidden)".
+	 */
+	struct function diffAgainstDefaults() {
+		var changed = variables.client.call( [ "settings", "list", "--changed" ] );
+		if ( !changed.ok )
+			return unavailable( changed );
+		return { available: true, changes: variables.map.changedRows( changed.data ) };
+	}
+
+	/**
+	 * Reads the vault as a list of names and use, never values. `bxAgents vault list|status|audit --json`.
+	 *
+	 * Adding or replacing a secret is not done here: bxAgents reads the value from its standard input (`vault add NAME --stdin`), never from the command line.
+	 *
+	 * @return { available, secrets, status, audit } where secrets is an array of { name, ... } rows without any value, hash or key field.
+	 */
+	struct function secrets() {
+		var listed = variables.client.call( [ "vault", "list" ] );
+		if ( !listed.ok )
+			return unavailable( listed );
+		var status = variables.client.call( [ "vault", "status" ] );
+		var audit = variables.client.call( [ "vault", "audit" ] );
+		return { available: true, secrets: variables.map.withoutSecrets( variables.map.listOf( listed.data, "secrets" ) ), status: status.ok && isStruct( status.data ) ? statusWithoutKey( status.data ) : {}, audit: audit.ok ? variables.map.withoutSecrets( variables.map.listOf( audit.data, "events" ) ) : [] };
+	}
+
+	/**
+	 * Reads the web app and its data, and checks how safe it is set up.
+	 *
+	 * The facts come from what bx-agents documents: `agentApi` (access, tokens, tokenEnvVar, allowedIPs, rateLimit { requests, perSeconds }) in the settings, the
+	 * accounts of `users list`, the access tokens of `token list`, the vault state, the `middleware` list and the gateways of `inspect`. The address the server
+	 * listens on is not an Agent.yml setting (`bxAgents serve --host`): BxOS's own service always binds 127.0.0.1, so that is the default here.
+	 *
+	 * @param listenHost The address the web app listens on. Default "127.0.0.1", what the BxOS service uses.
+	 *
+	 * @return { available, data, users, tokens, exposure, exposures, security, worst, vault } where vault is { available:false, error, hint } when the vault status could not be read (the check then says so and claims nothing about it), and security is from BoxyWebSecurity.check().
+	 *         Accounts and tokens come without hashes or token values.
+	 */
+	struct function webApp( string listenHost = "127.0.0.1" ) {
+		var settings = variables.client.call( [ "settings", "list" ] );
+		if ( !settings.ok )
+			return unavailable( settings );
+		var values = flatValues( settings.data );
+		var data = variables.client.call( [ "data" ] );
+		var users = variables.client.call( [ "users", "list" ] );
+		var tokens = variables.client.call( [ "token", "list" ] );
+		var vault = variables.client.call( [ "vault", "status" ] );
+		var inspected = variables.client.call( [ "inspect" ] );
+		var userRows = users.ok ? variables.map.withoutSecrets( variables.map.listOf( users.data, "users" ) ) : [];
+		var tokenRows = tokens.ok ? variables.map.withoutSecrets( variables.map.listOf( tokens.data, "tokens" ) ) : [];
+		var adminCount = 0;
+		for ( var row in userRows )
+			if ( lCase( toString( row.role ?: "" ) ) == "admin" )
+				adminCount++;
+		var gateways = [];
+		var inspectedGateways = inspected.ok && isStruct( inspected.data ) ? ( inspected.data.gateways ?: [] ) : [];
+		for ( var gateway in variables.map.gatewaysPanel( inspectedGateways ) )
+			if ( gateway.on && gateway.id != "web" )
+				gateways.append( gateway.id );
+		// agentApi.access is open or token; a tokenEnvVar or tokens: true means token when access is left out
+		var access = lCase( toString( variables.map.valueOf( values, "agentApi.access", "" ) ) );
+		var gated = access == "token" || ( !len( access ) && ( len( toString( variables.map.valueOf( values, "agentApi.tokenEnvVar", "" ) ) ) || variables.map.isOn( values, "agentApi.tokens" ) ) );
+		var perSeconds = val( variables.map.valueOf( values, "agentApi.rateLimit.perSeconds", 0 ) );
+		var facts = {
+			listenHost            : arguments.listenHost,
+			signInRequired        : userRows.len() > 0,
+			apiGated              : gated,
+			userCount             : userRows.len(),
+			adminCount            : adminCount,
+			// only tokens that still work count; a token with no expires date never stops working
+			tokens                : tokenRows.filter( function( row ) {
+				return lCase( toString( row.status ?: "active" ) ) == "active";
+			} ).map( function( row ) {
+				return { name: row.name ?: "", expiresDays: len( toString( row.expires ?: "" ) ) ? 1 : 0 };
+			} ),
+			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIPs", [] ) ),
+			requestsPerMinute     : perSeconds > 0 ? val( variables.map.valueOf( values, "agentApi.rateLimit.requests", 0 ) ) * 60 / perSeconds : 0,
+			vaultVerified         : vault.ok && isStruct( vault.data ) && structKeyExists( vault.data, "sealed" ),
+			vaultKeyBesideDatabase: vault.ok && isStruct( vault.data ) ? ( vault.data.keyBesideDatabase ?: false ) : false,
+			secretsSealed         : vault.ok && isStruct( vault.data ) ? ( vault.data.sealed ?: true ) : true,
+			approvalsOn           : variables.map.middlewareEntry( values, "humanInTheLoop" ).present,
+			inputGuardOn          : variables.map.middlewareEntry( values, "inputSanitizer" ).present,
+			gatewaysOn            : gateways
+		};
+		var findings = variables.security.check( facts );
+		return { available: true, data: data.ok ? data.data : {}, users: userRows, tokens: tokenRows, exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ), vault: vault.ok ? {} : unavailable( vault ) };
+	}
+
+	/**
+	 * Reads the routines and their latest report. `bxAgents routines list --json` and `routines report --json`.
+	 *
+	 * @return { available, routines, report, limits } where limits is the `routines.*` settings.
+	 */
+	struct function routines() {
+		var listed = variables.client.call( [ "routines", "list" ] );
+		if ( !listed.ok )
+			return unavailable( listed );
+		var report = variables.client.call( [ "routines", "report" ] );
+		var settings = variables.client.call( [ "settings", "list" ] );
+		var limits = {};
+		if ( settings.ok ) {
+			var values = flatValues( settings.data );
+			for ( var k in values )
+				if ( left( k, 9 ) == "routines." )
+					limits[ mid( k, 10, len( k ) ) ] = values[ k ];
+		}
+		return { available: true, routines: variables.map.listOf( listed.data, "routines" ), report: report.ok ? report.data : {}, limits: limits };
+	}
+
+	/**
+	 * Reads token use by model and the recent conversations. `bxAgents stats --by=model --json` and `sessions list --json`.
+	 *
+	 * @return { available, stats, sessions }.
+	 */
+	struct function usage() {
+		var stats = variables.client.call( [ "stats", "--by=model" ] );
+		if ( !stats.ok )
+			return unavailable( stats );
+		var sessions = variables.client.call( [ "sessions", "list" ] );
+		return { available: true, stats: stats.data, sessions: sessions.ok ? variables.map.listOf( sessions.data, "sessions" ) : [] };
+	}
+
+	/**
+	 * Reads the logs. `bxAgents logs [AREA] --level=LEVEL --tail=N --json`.
+	 *
+	 * @param area agent, gateways, routines, api or all. Default "all".
+	 * @param level debug, info, warn or error: the lowest level to show. Default "warn".
+	 * @param tail How many of the newest lines, 1 to 1000. Default 100.
+	 *
+	 * @return { available, lines }. Throws BxOS.Usage for a word that is not in the lists.
+	 */
+	struct function logs( string area = "all", string level = "warn", numeric tail = 100 ) {
+		if ( !arrayFind( [ "all", "agent", "gateways", "routines", "api" ], arguments.area ) )
+			usageError( arguments.area & " is not a log area (all, agent, gateways, routines, api)" );
+		if ( !arrayFind( [ "debug", "info", "warn", "error" ], arguments.level ) )
+			usageError( arguments.level & " is not a log level (debug, info, warn, error)" );
+		if ( arguments.tail < 1 || arguments.tail > 1000 || arguments.tail != int( arguments.tail ) )
+			usageError( "--tail is a whole number from 1 to 1000" );
+		// the area is a word after the verb, as in `bxAgents logs gateways --tail=50`
+		var words = [ "logs" ];
+		if ( arguments.area != "all" )
+			words.append( arguments.area );
+		words.append( "--level=" & arguments.level );
+		words.append( "--tail=" & arguments.tail );
+		var result = variables.client.call( words );
+		if ( !result.ok )
+			return unavailable( result );
+		return { available: true, lines: variables.map.listOf( result.data, "lines" ) };
+	}
+
+	/**
+	 * The Connections page: the outside tools and the gateways that are on.
+	 *
+	 * @return { available, gateways, mcp, connectors, error, hint }: all from `bxAgents inspect --json` (`gateways`, the root agent\'s `mcpServers`, `connectors`); available is false when inspect failed.
+	 */
+	struct function connections() {
+		var settings = variables.client.call( [ "settings", "list" ] );
+		if ( !settings.ok )
+			return unavailable( settings );
+		var inspected = variables.client.call( [ "inspect" ] );
+		var info = inspected.ok && isStruct( inspected.data ) ? inspected.data : {};
+		var agent = isStruct( info.agent ?: "" ) ? info.agent : {};
+		return { available: inspected.ok, gateways: variables.map.gatewaysPanel( info.gateways ?: [] ), mcp: agent.mcpServers ?: [], connectors: info.connectors ?: {}, error: inspected.error, hint: inspected.hint };
+	}
+
+	/**
+	 * The Advanced page: the settings file, its layers, what differs from the defaults and the backups.
+	 *
+	 * @return { available, file, layers, changes, backups }.
+	 */
+	struct function advanced() {
+		var settings = variables.client.call( [ "settings", "list" ] );
+		if ( !settings.ok )
+			return unavailable( settings );
+		var diff = diffAgainstDefaults();
+		var saved = backups();
+		return { available: true, file: toString( settings.data.file ?: "" ), layers: settings.data.layers ?: [], changes: diff.available ? diff.changes : [], backups: saved.available ? saved.backups : [] };
+	}
+
+	/**
+	 * Runs a mapping over the flat settings, or says why they are not available.
+	 *
+	 * @param panel model, tools or memory: which BoxySettingsMap panel function to use.
+	 *
+	 * @return The struct the mapping gave plus available: true, or { available: false, error, hint }.
+	 */
+	private struct function fromSettings( required string panel ) {
+		var result = variables.client.call( [ "settings", "list" ] );
+		if ( !result.ok )
+			return unavailable( result );
+		var values = flatValues( result.data );
+		var mapped = {};
+		if ( arguments.panel == "model" )
+			mapped = variables.map.modelPanel( values );
+		else if ( arguments.panel == "tools" )
+			mapped = variables.map.toolsPanel( values );
+		else
+			mapped = variables.map.memoryPanel( values );
+		mapped.available = true;
+		return mapped;
+	}
+
+	/**
+	 * Takes the flat values out of a `settings list --json` answer.
+	 *
+	 * @param data The parsed answer { file, layers, values }.
+	 *
+	 * @return The values struct, empty when there is none.
+	 */
+	private struct function flatValues( required any data ) {
+		if ( isStruct( arguments.data ) && isStruct( arguments.data.values ?: "" ) )
+			return arguments.data.values;
+		return {};
+	}
+
+	/**
+	 * Keeps the state of the vault without any key material.
+	 *
+	 * @param status The parsed `vault status` answer.
+	 *
+	 * @return The answer without the keys key, secret, password, path of a key file's content and the like.
+	 */
+	private struct function statusWithoutKey( required struct status ) {
+		var rows = variables.map.withoutSecrets( [ arguments.status ] );
+		return rows.len() ? rows[ 1 ] : {};
+	}
+
+	/**
+	 * The answer for a part bx-agents could not give.
+	 *
+	 * @param result A failed call() result.
+	 *
+	 * @return { available: false, error, hint } with the hint "Needs bx-agents ..." when the verb is not there yet.
+	 */
+	private struct function unavailable( required struct result ) {
+		var hint = arguments.result.hint;
+		if ( !len( hint ) && ( arguments.result.exitCode == 1 || arguments.result.exitCode == 127 ) )
+			hint = "Needs a newer bx-agents: bxos ai agents update";
+		return { available: false, error: arguments.result.error, hint: hint };
+	}
+
+	/**
+	 * The Boxy object for the look and local voice.
+	 *
+	 * @return A bxos.models.boxy.Boxy.
+	 */
+	private function ownBoxy() {
+		if ( isSimpleValue( variables.boxy ) )
+			variables.boxy = new bxos.models.boxy.Boxy();
+		return variables.boxy;
+	}
+
+	/**
+	 * The look values: what `bxos boxy look` keeps, and the choices a panel offers.
+	 *
+	 * @return { name, color, outfit, holidays, birthday, outfits, holidayChoices }.
+	 */
+	private struct function lookValues() {
+		var config = ownBoxy().config();
+		var look = new bxos.models.boxy.BoxyLook();
+		return { name: config.name, color: config.color, outfit: config.outfit, holidays: config.holidays, birthday: config.birthday, outfits: look.outfits(), holidayChoices: look.holidays() };
+	}
+
+	/**
+	 * The voice values: what `bxos boxy voice` keeps. The name of the key variable is shown, never a key.
+	 *
+	 * @return { enabled, engine, url, model, voice, key, format, lang, accent, speed }.
+	 */
+	private struct function voiceValues() {
+		var voice = ownBoxy().config().voice;
+		return { enabled: voice.enabled, engine: voice.engine, url: voice.url, model: voice.model, voice: voice.voice, key: voice.key, format: voice.format, lang: voice.lang, accent: voice.accent, speed: voice.speed };
+	}
+
+	/**
+	 * Writes a BxOS-owned setting of the look or the voice through the existing Boxy model.
+	 *
+	 * @param area look or voice.
+	 * @param key The setting: name, color, outfit, holidays or birthday for the look; for a speech server url, model, voice, key or format; for local speech lang, accent, speed or voice.
+	 * @param value The new value. A list of holidays may be an array: it is written as the comma list or "none" that the look takes.
+	 *
+	 * @return { ok, key, backup, error, hint }; backup is always "" here (BxOS's own file is written by the config service, which keeps its own backup).
+	 */
+	private struct function writeOwn( required string area, required string key, required any value ) {
+		var allowed = arguments.area == "look" ? [ "name", "color", "outfit", "holidays", "birthday" ] : [ "url", "model", "voice", "key", "format", "lang", "accent", "speed" ];
+		if ( !arrayFind( allowed, arguments.key ) )
+			return { ok: false, key: arguments.key, backup: "", error: arguments.key & " is not a " & arguments.area & " setting (" & allowed.toList( ", " ) & ")", hint: "" };
+		var text = variables.map.valueText( arguments.value );
+		if ( variables.map.looksLikeSecret( text ) )
+			return { ok: false, key: arguments.key, backup: "", error: "store the key with bxos secrets set NAME and give only the name here", hint: "" };
+		var given = {};
+		var outcome = {};
+		if ( arguments.area == "look" ) {
+			if ( arguments.key == "holidays" ) {
+				var list = variables.map.asArray( arguments.value );
+				text = list.len() ? list.toList( "," ) : "none";
+			}
+			given[ arguments.key ] = text;
+			outcome = ownBoxy().changeLook( given );
+		} else {
+			var current = ownBoxy().config().voice;
+			var local = arrayFind( [ "lang", "accent", "speed", "voice" ], arguments.key ) && current.engine == "bx-audio";
+			if ( arrayFind( [ "lang", "accent", "speed" ], arguments.key ) && current.engine != "bx-audio" )
+				return { ok: false, key: arguments.key, backup: "", error: "speech is not local: bxos boxy voice local --yes turns local speech on first", hint: "" };
+			if ( current.engine == "bx-audio" && !local )
+				return { ok: false, key: arguments.key, backup: "", error: "speech is local: a server setting would switch it off. Switch on purpose with bxos boxy voice set", hint: "" };
+			given[ arguments.key ] = text;
+			if ( local ) {
+				// the local handler keeps the engine; a voice name belongs to the language being set
+				given.yes = true;
+				if ( arguments.key == "voice" && !structKeyExists( given, "lang" ) )
+					given.lang = current.lang;
+				outcome = ownBoxy().voice( [ "local" ], given );
+			} else
+				outcome = ownBoxy().voice( [ "set" ], given );
+		}
+		if ( outcome.call == "fail" )
+			return { ok: false, key: arguments.key, backup: "", error: outcome.message, hint: "" };
+		return { ok: true, key: arguments.key, backup: "", error: "", hint: "" };
+	}
+}

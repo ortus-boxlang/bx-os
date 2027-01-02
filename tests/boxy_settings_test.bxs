@@ -1,0 +1,339 @@
+// Boxy's settings model: the bx-agents client (with a fake runner), the pure mapping from flat values to panel values, the write checks,
+// the web app security check and the backup naming. No real program runs and no file is read or written.
+// Run from src/: (cd src && matchbox ../tests/boxy_settings_test.bxs)
+testkit = new lib.Check( "boxy settings" );
+map = new bxos.models.boxy.BoxySettingsMap();
+security = new bxos.models.boxy.BoxyWebSecurity();
+
+// ---- the client: argv and parsing ----
+client = new bxos.models.boxy.BxAgentsClient( "", "bxAgents", "/h/Agents/Boxy" );
+testkit.check( "argv: verb, project, rest, --json", client.argv( [ "settings", "get", "params.temperature" ] ).toList( "|" ) == "bxAgents|settings|--projectRoot=/h/Agents/Boxy|get|params.temperature|--agent=Boxy|--json" );
+testkit.check( "argv: only settings gets --agent, or --global for the global scope", client.argv( [ "vault", "list" ] ).toList( "|" ) == "bxAgents|vault|--projectRoot=/h/Agents/Boxy|list|--json" && client.argv( [ "settings", "list" ], "global" ).toList( "|" ) == "bxAgents|settings|--projectRoot=/h/Agents/Boxy|list|--global|--json" );
+ok = client.parse( 0, "{""key"":""a"",""value"":1}" );
+testkit.check( "parse: ok json", ok.ok && ok.data.key == "a" && ok.error == "" );
+noisy = client.parse( 0, "Using Boxy" & char( 10 ) & "[1,2]" );
+testkit.check( "parse: a line before the json is skipped", noisy.ok && isArray( noisy.data ) && noisy.data.len() == 2 );
+refused = client.parse( 2, "{""error"":""flow-style block"",""hint"":""edit the file by hand""}" );
+testkit.check( "parse: refused gives error and hint", !refused.ok && refused.exitCode == 2 && refused.error == "flow-style block" && refused.hint == "edit the file by hand" );
+testkit.check( "parse: plain text failure gives the first line", client.parse( 1, "unknown verb settings" & char( 10 ) & "usage: ..." ).error == "unknown verb settings" );
+testkit.check( "parse: not installed", find( "not installed", client.parse( 127, "" ).error ) );
+testkit.check( "parse: bad json with exit 0 is ok with no data", client.parse( 0, "not json" ).ok && structIsEmpty( client.parse( 0, "not json" ).data ) );
+
+// ---- the fake bx-agents ----
+calls = [];
+flat = { "profile": "boxy-cloud", "defaultProfile": "bxos", "profiles.bxos.provider": "openai-compatible", "profiles.bxos.model": "gemma-4-e4b", "profiles.bxos.baseURL": "http://127.0.0.1:8089/v1", "profiles.boxy-cloud.provider": "claude", "profiles.boxy-cloud.model": "claude-sonnet-5-5", "profiles.boxy-cloud.apiKeyEnv": "ANTHROPIC_API_KEY", "profiles.boxy-cloud.params.temperature": 0.3, "profiles.boxy-cloud.params.max_tokens": 4096, "profiles.boxy-cloud.options.timeout": 60, "middleware": [ { humanInTheLoop: { tools: [ "theme_set", "power_set" ], mode: "cli", showArguments: false } }, { maxToolCalls: { maxCalls: 10 } }, { inputSanitizer: { action: "block" } }, { guardrail: { blockedTools: [ "delete_data" ] } }, "flightRecorder", "runControl" ], "toolOptions.bxai.allowedPaths": [ "~/Documents", "~/Projects" ], "skills.agentCanSave": true, "skills.autoApprove": false, "notes": "x", "memory": "file", "agentApi.access": "token", "agentApi.allowedIPs": [ "10.0.0.0/8" ], "agentApi.rateLimit.requests": 30, "agentApi.rateLimit.perSeconds": 30, "routines.maxRoutines": 20 };
+fake = function( argv, timeout ) {
+	words = replace( argv.toList( " " ), " --projectRoot=/h/Agents/Boxy", "" );
+	calls.append( words );
+	if ( find( "settings list --changed", words ) )
+		return { exitCode: 0, output: jsonSerialize( { file: "/h/.bxagents/Boxy/Agent.yml", scope: "agent", layers: [], values: { "profile": "boxy-cloud", "profiles.boxy-cloud.apiKeyEnv": "OpenAI_API_KEY", "skills.agentCanSave": true }, sources: { "profile": "agent", "profiles.boxy-cloud.apiKeyEnv": "agent", "skills.agentCanSave": "global" }, hidden: [] } ) };
+	if ( find( "settings list", words ) )
+		return { exitCode: 0, output: jsonSerialize( { file: "/h/.bxagents/Boxy/Agent.yml", scope: "agent", layers: [ { layer: "project", path: "/h/Agents/Boxy/Agent.yml", exists: true }, { layer: "global", path: "/h/.bxagents/Agent.yml", exists: false }, { layer: "agent", path: "/h/.bxagents/Boxy/Agent.yml", exists: true } ], values: flat, sources: {}, hidden: [] } ) };
+	if ( find( "settings set params.bad", words ) )
+		return { exitCode: 2, output: jsonSerialize( { error: "flow-style block", hint: "edit by hand" } ) };
+	if ( find( "settings set", words ) )
+		return { exitCode: 0, output: jsonSerialize( { ok: true, key: "params.temperature", value: "0.5", file: "/h/.bxagents/Boxy/Agent.yml", scope: "agent", action: "changed", backup: "/h/.bxagents/Boxy/backups/Agent.yml.20270101-093015", applies: "the next time the agent starts" } ) };
+	if ( find( "settings backups", words ) )
+		return { exitCode: 0, output: jsonSerialize( { file: "/h/.bxagents/Boxy/Agent.yml", backups: [ { name: "Agent.yml.20270101-093015", path: "/h/.bxagents/Boxy/backups/Agent.yml.20270101-093015", bytes: 812, madeAt: "2027-01-01T09:30:15" }, { name: "Agent.yml.20261231-120000", path: "/h/.bxagents/Boxy/backups/Agent.yml.20261231-120000", bytes: 700, madeAt: "2026-12-31T12:00:00" }, { name: "notes.txt", path: "/x/notes.txt", bytes: 1, madeAt: "" } ] } ) };
+	if ( find( "settings restore", words ) )
+		return { exitCode: 0, output: jsonSerialize( { ok: true, file: "/h/.bxagents/Boxy/Agent.yml", scope: "agent", restored: "Agent.yml.20261231-120000", backup: "/h/.bxagents/Boxy/backups/Agent.yml.20270102-000000" } ) };
+	if ( find( "vault list", words ) )
+		return { exitCode: 0, output: jsonSerialize( { secrets: [ { name: "GITHUB_TOKEN", hosts: [ "api.github.com" ], uses: 14, value: "ghp_SHOULDNEVERSHOW1234", ciphertext: "zz" } ] } ) };
+	if ( find( "vault status", words ) )
+		return { exitCode: 0, output: jsonSerialize( { cipher: "AES-256-GCM", sealed: true, keyBesideDatabase: true, key: "rawkey" } ) };
+	if ( find( "vault audit", words ) )
+		return { exitCode: 0, output: jsonSerialize( { events: [ { action: "used", name: "GITHUB_TOKEN", by: "search_issues" } ] } ) };
+	if ( find( "users list", words ) )
+		return { exitCode: 0, output: jsonSerialize( { users: [ { username: "ada", role: "admin", active: true, displayName: "Ada", passwordHash: "pbkdf2$x" }, { username: "luis", role: "member", active: true, displayName: "Luis", passwordHash: "pbkdf2$y" } ] } ) };
+	if ( find( "token list", words ) )
+		return { exitCode: 0, output: jsonSerialize( { tokens: [ { name: "laptop", scope: "chat", status: "active", expires: "2027-03-01", token: "tok_SHOULDNEVERSHOW" } ] } ) };
+	if ( find( "data ", words ) )
+		return { exitCode: 0, output: jsonSerialize( { chatDb: "/h/.bxagents/Boxy/chat.db", chatDbBytes: 412000000 } ) };
+	if ( find( "logs ", words ) )
+		return { exitCode: 0, output: jsonSerialize( { lines: [ { level: "warn", text: "slow" } ] } ) };
+	if ( find( "inspect", words ) )
+		return { exitCode: 0, output: jsonSerialize( { gateways: [ { name: "telegram", file: "gateways/telegram.bx", kind: "telegram", summary: "", path: "" }, { name: "web", file: "gateways/web.bx", kind: "webui", summary: "", path: "/chat" } ], connectors: { mode: "on", available: [] }, agent: { mcpServers: [ { name: "github", url: "https://x.example/mcp", env: "GITHUB_TOKEN" } ] } } ) };
+	// routines, stats, sessions: not in this bx-agents yet
+	return { exitCode: 1, output: "unknown verb" };
+};
+fakeClient = new bxos.models.boxy.BxAgentsClient( fake, "bxAgents", "/h/Agents/Boxy" );
+settings = new bxos.models.boxy.BoxySettings( fakeClient );
+
+// ---- model, tools, memory ----
+m = settings.read( "model" );
+testkit.check( "model: two profiles by id, Boxy and the default marked", m.available && m.profiles.len() == 2 && m.profiles[ 1 ].id == "boxy-cloud" && m.profiles[ 1 ].usedByBoxy && m.profiles[ 2 ].isDefault && m.profile == "boxy-cloud" );
+cloud = m.profiles[ 1 ];
+testkit.check( "model: provider, model, key variable name, behaviour", cloud.provider == "claude" && cloud.model == "claude-sonnet-5-5" && cloud.apiKeyEnv == "ANTHROPIC_API_KEY" && cloud.temperature == 0.3 && cloud.maxTokens == 4096 && cloud.timeoutSeconds == 60 );
+testkit.check( "model: a base URL is kept", m.profiles[ 2 ].baseURL == "http://127.0.0.1:8089/v1" );
+t = settings.read( "tools" );
+testkit.check( "tools: asks first with its list, mode (cli or web) and showArguments, no allowForChat", t.asksFirst.on && t.asksFirst.tools.len() == 2 && t.asksFirst.mode == "cli" && !t.asksFirst.showArguments && !structKeyExists( t.asksFirst, "allowForChat" ) );
+testkit.check( "tools: clean input on, answer check off, no judge, recorder on, runControl not shown", t.cleanInput && !t.checkAnswers && !t.askJudge && t.flightRecorder && !structKeyExists( t, "runControl" ) );
+testkit.check( "tools: maxToolCalls from its own middleware, blocked tools from guardrail, folders", t.maxToolCalls == 10 && t.allowedPaths.len() == 2 && t.blockedTools.len() == 1 && t.blockedTools[ 1 ] == "delete_data" );
+asks = map.toolsPanel( { "middleware": [ { humanInTheLoop: { tools: [ "a" ] } } ] } );
+testkit.check( "tools: humanInTheLoop defaults are web and arguments shown; no maxToolCalls middleware gives none", asks.asksFirst.mode == "web" && asks.asksFirst.showArguments && asks.maxToolCalls == "" && !asks.flightRecorder && !map.toolsPanel( { "middleware": [ "runControl" ] } ).asksFirst.on );
+judgePanel = map.toolsPanel( { "middleware": [ { llmGuard: { judge: { provider: "openai", model: "gpt-x", apiKeyEnv: "OPENAI_API_KEY" } } } ] } );
+testkit.check( "tools: the llmGuard judge shows the variable name, never a key", judgePanel.askJudge && judgePanel.judge.apiKeyEnv == "OPENAI_API_KEY" && judgePanel.judge.provider == "openai" );
+mem = settings.read( "memory" );
+testkit.check( "memory: type, notes, skills (agentCanSave defaults on)", mem.skillsAgentCanSave && !mem.skillsAutoApprove && mem.memory == "file" && mem.notesOn && map.memoryPanel( {} ).skillsAgentCanSave );
+testkit.check( "knowledge: says it needs bx-agents", !settings.read( "knowledge" ).available && find( "Needs bx-agents", settings.read( "knowledge" ).hint ) );
+
+// ---- a section present counts as on, a false does not ----
+testkit.check( "isOn: a section counts", map.isOn( { "middleware.llmGuard.model": "x" }, "middleware.llmGuard" ) );
+testkit.check( "isOn: false, off, empty list are off", !map.isOn( { "a": "false" }, "a" ) && !map.isOn( { "a": "off" }, "a" ) && !map.isOn( { "a": [] }, "a" ) && !map.isOn( {}, "a" ) );
+testkit.check( "asArray: list and json text", map.asArray( "a, b" ).len() == 2 && map.asArray( "[""x"",""y"",""z""]" ).len() == 3 && map.asArray( "" ).len() == 0 );
+
+// ---- writes ----
+w = settings.write( "params.temperature", 0.5 );
+testkit.check( "write: the value goes as --value=, with --agent, and the backup comes back as a name", w.ok && w.backup == "Agent.yml.20270101-093015" && calls[ calls.len() ] == "bxAgents settings set params.temperature --value=0.5 --agent=Boxy --json" );
+testkit.check( "write: a value that starts with a dash is not taken for a flag", settings.write( "params.temperature", -1 ).ok && calls[ calls.len() ] == "bxAgents settings set params.temperature --value=-1 --agent=Boxy --json" );
+testkit.check( "write: a null backup (no file yet) is an empty name", map.backupFileName( "" ) == "" && map.backupFileName( "/a/b/Agent.yml.20270101-093015" ) == "Agent.yml.20270101-093015" );
+bad = settings.write( "params.bad", 1 );
+testkit.check( "write: a refused write gives the error and hint and no backup", !bad.ok && bad.error == "flow-style block" && bad.hint == "edit by hand" && bad.backup == "" );
+before = calls.len();
+testkit.check( "write: a secret key name is refused before any call", !settings.write( "profiles.x.apiKey", "abc" ).ok && calls.len() == before );
+testkit.check( "write: the variable name of a key is fine", map.checkWrite( "profiles.x.apiKeyEnv", "OPENAI_API_KEY" ).ok );
+testkit.check( "write: a value that looks like a key is refused", !settings.write( "profiles.x.apiKeyEnv", "sk-abcdefghijklmnop" ).ok && !map.checkWrite( "profile", "ghp_abcdefghijklmnop" ).ok && !map.checkWrite( "profile", "-----BEGIN RSA PRIVATE KEY-----" ).ok );
+testkit.check( "write: an unknown root and a bad key are refused", !map.checkWrite( "evil.thing", 1 ).ok && !map.checkWrite( "params..x", 1 ).ok && !map.checkWrite( "params.x y", 1 ).ok && !map.checkWrite( "", 1 ).ok );
+testkit.check( "write: a value of two lines is refused", !map.checkWrite( "profile", "a" & char( 10 ) & "b" ).ok );
+testkit.check( "write: booleans and arrays are written as text", map.valueText( true ) == "true" && map.valueText( false ) == "false" && map.valueText( 3 ) == "3" && map.valueText( [ "a", "b" ] ) == "[""a"",""b""]" );
+testkit.check( "write: the argument never holds a secret (no key in the calls)", !arrayFind( calls, "ghp_abcdefghijklmnop" ) && !find( "sk-abcdefghijklmnop", calls.toList( " " ) ) );
+
+// ---- backups ----
+b = settings.backups();
+testkit.check( "backups: names only, newest first, others dropped", b.available && b.backups.len() == 2 && b.backups[ 1 ].file == "Agent.yml.20270101-093015" && b.backups[ 2 ].file == "Agent.yml.20261231-120000" );
+r = settings.restore( "Agent.yml.20261231-120000" );
+testkit.check( "restore: calls settings restore and reports the backup it took first", r.ok && r.backup == "Agent.yml.20270102-000000" );
+before = calls.len();
+testkit.check( "restore: a path or other name is refused without a call", !settings.restore( "../../etc/passwd" ).ok && !settings.restore( "Agent.yml" ).ok && !settings.restore( "/tmp/Agent.yml.20270101-093015" ).ok && calls.len() == before );
+testkit.check( "backup name: format of the date", map.backupName( createDateTime( 2027, 1, 1, 9, 30, 15 ) ) == "Agent.yml.20270101-093015" );
+testkit.check( "backup name: what is valid", map.isBackupName( "Agent.yml.20270101-093015" ) && !map.isBackupName( "Agent.yml.20271301-093015" ) && !map.isBackupName( "Agent.yml.20270101-996015" ) && !map.isBackupName( "Agent.yml.2027" ) && !map.isBackupName( "Other.20270101-093015" ) );
+names = [];
+for ( i = 1; i <= 23; i++ )
+	names.append( "Agent.yml.202701" & right( "0" & i, 2 ) & "-000000" );
+names.append( "README" );
+doomed = map.backupsToPrune( names );
+testkit.check( "prune: keeps the newest 20, returns the 3 oldest", doomed.len() == 3 && doomed[ 1 ] == "Agent.yml.20270101-000000" && doomed[ 3 ] == "Agent.yml.20270103-000000" );
+testkit.check( "prune: fewer than the limit deletes nothing, other files are never named", map.backupsToPrune( [ "Agent.yml.20270101-000000", "README" ] ).len() == 0 && !arrayFind( doomed, "README" ) );
+testkit.check( "prune: a smaller keep", map.backupsToPrune( [ "Agent.yml.20270101-000000", "Agent.yml.20270102-000000", "Agent.yml.20270103-000000" ], 1 ).len() == 2 );
+
+// ---- the diff against the shipped defaults ----
+d = settings.diffAgainstDefaults();
+testkit.check( "diff: what the person set, from settings list --changed, with the file of each", d.available && find( "settings list --changed", calls.toList( "|" ) ) && d.changes.len() == 3 && d.changes[ 1 ].key == "profile" && d.changes[ 1 ].source == "agent" && d.changes[ 3 ].source == "global" );
+testkit.check( "diff: a hidden secret shows as (hidden) and the case of a variable name is kept", map.changedRows( { values: { "a.apiKeyEnv": "OpenAI_API_KEY", "b.token": "(hidden)" }, sources: { "a.apiKeyEnv": "agent" } } )[ 1 ].value == "OpenAI_API_KEY" && map.changedRows( { values: { "b.token": "(hidden)" } } )[ 1 ].value == "(hidden)" );
+
+// ---- secrets never show a value ----
+s = settings.secrets();
+testkit.check( "secrets: names and use, no value or ciphertext", s.available && s.secrets.len() == 1 && s.secrets[ 1 ].name == "GITHUB_TOKEN" && s.secrets[ 1 ].uses == 14 && !structKeyExists( s.secrets[ 1 ], "value" ) && !structKeyExists( s.secrets[ 1 ], "ciphertext" ) );
+testkit.check( "secrets: the status has no key material", s.status.cipher == "AES-256-GCM" && !structKeyExists( s.status, "key" ) && s.status.keyBesideDatabase );
+testkit.check( "secrets: nothing secret is anywhere in the read", !find( "SHOULDNEVERSHOW", jsonSerialize( settings.read( "secrets" ) ) ) && !find( "rawkey", jsonSerialize( s ) ) );
+testkit.check( "secrets: no call puts a value on a command line (only list, status, audit)", !find( "vault add", calls.toList( " " ) ) && !find( "vault set", calls.toList( " " ) ) );
+
+// ---- the web app ----
+web = settings.webApp();
+testkit.check( "web: accounts and tokens without hashes or token values", web.available && web.users.len() == 2 && !structKeyExists( web.users[ 1 ], "passwordHash" ) && !structKeyExists( web.tokens[ 1 ], "token" ) && !find( "SHOULDNEVERSHOW", jsonSerialize( web ) ) );
+testkit.check(
+	"web: accounts and a token gate make it sign-in, the vault key file warns",
+	web.exposure == "sign-in" && web.worst == "warn" &&
+		web.security.filter( function( f ) {
+				return f.id == "vault-key-file";
+			} ).len() ==
+			1
+);
+testkit.check( "web: the documented agentApi keys reach the check (tokens gate, allowedIPs, rateLimit)", !find( "no-sign-in", ids( web.security ) ) && !find( "any-address", ids( web.security ) ) );
+savedMiddleware = flat.middleware;
+flat.middleware = [];
+noApprovals = settings.webApp();
+testkit.check( "web: a telegram gateway from inspect with no humanInTheLoop is bad", find( "gateway-no-approval:bad", ids( noApprovals.security ) ) && noApprovals.worst == "bad" );
+flat.middleware = savedMiddleware;
+remote = settings.webApp( "0.0.0.0" );
+testkit.check( "web: a listen address beyond this computer is the network, and a token that expires is fine", remote.exposure == "network" && !find( "token-no-expiry", ids( remote.security ) ) && !find( "any-address", ids( remote.security ) ) && !find( "no-rate-limit", ids( remote.security ) ) );
+testkit.check( "web: the database facts pass through", web.data.chatDbBytes == 412000000 );
+
+// ---- the security rules ----
+function ids( findings ) {
+	return findings.map( function( f ) {
+		return f.id & ":" & f.level;
+	} ).toList( "," );
+}
+safe = security.check( { listenHost: "127.0.0.1", signInRequired: true, userCount: 1, adminCount: 1, tokens: [ { name: "a", expiresDays: 30 } ], vaultKeyBesideDatabase: false } );
+testkit.check( "security: a tidy local setup is all ok", security.worst( safe ) == "ok" && safe.len() >= 2 );
+testkit.check( "security: the default (no facts) is this computer, no sign-in: a warning", security.worst( security.check( {} ) ) == "warn" && security.exposureOf( {} ) == "this-computer" );
+open = security.check( { listenHost: "0.0.0.0", signInRequired: false } );
+testkit.check( "security: the network without sign-in is bad and first", security.worst( open ) == "bad" && open[ 1 ].level == "bad" && find( "network-no-sign-in:bad", ids( open ) ) && security.exposureOf( { listenHost: "0.0.0.0" } ) == "network" );
+net = security.check( { listenHost: "192.168.1.5", signInRequired: true, userCount: 2, adminCount: 1, tokens: [ { name: "t", expiresDays: 0 } ], allowedIps: [], requestsPerMinute: 0, vaultKeyBesideDatabase: true } );
+testkit.check( "security: on the network, a token that never expires and the vault key file are bad", find( "token-no-expiry:bad", ids( net ) ) && find( "vault-key-file:bad", ids( net ) ) && find( "any-address:warn", ids( net ) ) && find( "no-rate-limit:warn", ids( net ) ) );
+local = security.check( { listenHost: "localhost", signInRequired: true, userCount: 1, adminCount: 1, tokens: [ { name: "t" } ] } );
+testkit.check( "security: on this computer a token that never expires is only a warning", find( "token-no-expiry:warn", ids( local ) ) && security.exposureOf( { listenHost: "localhost", signInRequired: true } ) == "sign-in" );
+testkit.check( "security: sign-in with no accounts is bad, with no admin a warning", find( "no-accounts:bad", ids( security.check( { signInRequired: true, userCount: 0 } ) ) ) && find( "no-admin:warn", ids( security.check( { signInRequired: true, userCount: 2, adminCount: 0 } ) ) ) );
+testkit.check( "security: a gateway with approvals off is bad", find( "gateway-no-approval:bad", ids( security.check( { approvalsOn: false, gatewaysOn: [ "telegram" ] } ) ) ) && find( "approvals-off:warn", ids( security.check( { approvalsOn: false } ) ) ) );
+testkit.check( "security: sealed secrets are ok, unsealed bad", find( "vault-sealed:ok", ids( safe ) ) && find( "vault-open:bad", ids( security.check( { secretsSealed: false } ) ) ) );
+testkit.check( "loopback: the addresses", security.isLoopback( "127.0.0.1" ) && security.isLoopback( "::1" ) && security.isLoopback( "localhost" ) && security.isLoopback( "" ) && !security.isLoopback( "0.0.0.0" ) && !security.isLoopback( "10.0.0.2" ) );
+testkit.check( "exposures: three, safest first", security.exposures().len() == 3 && security.exposures()[ 1 ].id == "this-computer" && security.exposures()[ 3 ].id == "network" );
+
+// ---- a bx-agents without the verbs: every part says what it needs, none throws ----
+old = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			return { exitCode: 1, output: "unknown verb" };
+		},
+		"bxAgents",
+		"/p"
+	)
+);
+for ( area in [ "model", "tools", "memory", "routines", "connections", "secrets", "web", "advanced" ] ) {
+	got = old.read( area );
+	testkit.check( "old bx-agents: " & area & " is unavailable with a hint", !got.available && len( got.hint ) );
+}
+testkit.check( "old bx-agents: activity has usage and logs both unavailable", !old.read( "activity" ).usage.available && !old.read( "activity" ).logs.available );
+testkit.check( "old bx-agents: a write fails with the error, not an exception", !old.write( "params.temperature", 1 ).ok );
+missing = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			return { exitCode: 127, output: "" };
+		},
+		"bxAgents",
+		"/p"
+	)
+);
+testkit.check( "no bx-agents at all: the hint says to install it", find( "install", missing.read( "model" ).error ) );
+
+// ---- logs: the words are checked ----
+lg = settings.logs( "routines", "error", 20 );
+testkit.check( "logs: the area is a word, then level and tail", lg.available && find( "logs routines --level=error --tail=20", calls[ calls.len() ] ) );
+testkit.check( "logs: all leaves the area out", settings.logs().available && !find( "logs all", calls[ calls.len() ] ) && find( "logs --level=warn --tail=100", calls[ calls.len() ] ) );
+threw = 0;
+for ( bad in [ [ "nope", "warn", 10 ], [ "all", "loud", 10 ], [ "all", "warn", 0 ], [ "all", "warn", 5000 ], [ "all", "warn", 2.5 ] ] )
+	try {
+		settings.logs( bad[ 1 ], bad[ 2 ], bad[ 3 ] );
+	} catch ( any e ) {
+		if ( ( e.type ?: "" ) == "BxOS.Usage" )
+			threw++;
+	}
+testkit.check( "logs: a bad area, level or tail is a usage error", threw == 5 );
+
+// ---- areas and run() ----
+testkit.check( "areas: the twelve of the panel, in order", settings.areas().toList( "," ) == "look,voice,model,tools,knowledge,memory,routines,connections,secrets,web,activity,advanced" );
+usageThrown = false;
+try {
+	settings.read( "nope" );
+} catch ( any e ) {
+	usageThrown = ( e.type ?: "" ) == "BxOS.Usage";
+}
+testkit.check( "read: an unknown area is a usage error", usageThrown );
+g = settings.run( "model", "get" );
+testkit.check( "run get: ok with the data", g.call == "say" && g.code == "ok" && g.data.profile == "boxy-cloud" );
+p = settings.run( "model", "set", { key: "params.temperature", value: "0.4" } );
+testkit.check( "run set without --yes: a plan, nothing written", p.code == "plan" && !find( "--value=0.4", calls.toList( "|" ) ) );
+y = settings.run( "model", "set", { key: "params.temperature", value: "0.4" }, true );
+testkit.check( "run set --yes: written, backup reported", y.code == "ok" && y.data.backup == "Agent.yml.20270101-093015" && find( "--value=0.4", calls[ calls.len() ] ) );
+f = settings.run( "model", "set", { key: "params.bad", value: "1" }, true );
+testkit.check( "run set refused: a failure", f.call == "fail" && f.code == "failed" && find( "flow-style", f.message ) );
+sec = false;
+try {
+	settings.run( "secrets", "set", { key: "GITHUB_TOKEN", value: "x" }, true );
+} catch ( any e ) {
+	sec = ( e.type ?: "" ) == "BxOS.Usage";
+}
+testkit.check( "run set on secrets: refused as usage", sec );
+nokey = false;
+try {
+	settings.run( "model", "set", { key: "profile" } );
+} catch ( any e ) {
+	nokey = ( e.type ?: "" ) == "BxOS.Usage";
+}
+testkit.check( "run set with no value: usage", nokey );
+rp = settings.run( "advanced", "restore", { file: "Agent.yml.20261231-120000" } );
+ry = settings.run( "advanced", "restore", { file: "Agent.yml.20261231-120000" }, true );
+testkit.check( "run restore: a plan first, then done", rp.code == "plan" && ry.code == "ok" && ry.data.backup == "Agent.yml.20270102-000000" );
+act = settings.run( "activity", "get", { source: "api", level: "info", tail: "10" } );
+testkit.check( "run activity get with log options", act.data.logs.available && find( "logs api --level=info --tail=10", calls[ calls.len() ] ) );
+
+// ---- review fixes ----
+// a nested or JSON-given secret never reaches a process argument
+before = calls.len();
+testkit.check( "secret guard: a struct with an apiKey inside is refused", !settings.write( "profiles.x", { apiKey: "abc" } ).ok && !settings.write( "profiles.x", { a: { provider: "claude", token: "t" } } ).ok );
+testkit.check( "secret guard: a key-looking scalar inside a struct or array is refused", !settings.write( "profiles.x", { note: "sk-abcdefghijklmnop" } ).ok && !settings.write( "middleware", [ "ghp_abcdefghijklmnop" ] ).ok );
+testkit.check( "secret guard: JSON given as text is read too", !settings.write( "profiles.x", "{""apiKey"":""abc""}" ).ok && !settings.write( "profiles.x", "{""a"":[""sk-abcdefghijklmnop""]}" ).ok );
+testkit.check( "secret guard: nothing was sent to bx-agents", calls.len() == before );
+testkit.check( "secret guard: a harmless struct and the variable name pass", map.checkWrite( "profiles.x", { provider: "claude", apiKeyEnv: "ANTHROPIC_API_KEY" } ).ok && map.checkWrite( "middleware", "[""maxToolCalls""]" ).ok && map.checkWrite( "profiles.x", { apiKey: "" } ).ok );
+// a bare carriage return is a line break in YAML
+testkit.check( "one line: a bare carriage return is refused", !map.checkWrite( "profile", "a" & char( 13 ) & "b" ).ok );
+// explicit enabled wins
+testkit.check( "isOn: an explicit .enabled false is off, true is on", !map.isOn( { "gateways.telegram.enabled": false }, "gateways.telegram" ) && map.isOn( { "gateways.telegram.enabled": true }, "gateways.telegram" ) && !map.isOn( { "gateways.telegram.enabled": "false", "gateways.telegram.token": "x" }, "gateways.telegram" ) );
+gw = map.gatewaysPanel( [ { name: "telegram", kind: "telegram" }, { name: "site", kind: "webui" } ] );
+testkit.check( "gateways: from inspect, by name or kind, webui is web", gw[ 1 ].id == "web" && gw[ 1 ].on && gw[ 2 ].id == "telegram" && gw[ 2 ].on && !gw[ 3 ].on && !map.gatewaysPanel( [] )[ 1 ].on );
+// the diff is case sensitive
+testkit.check( "skills: an explicit agentCanSave false is off", !map.memoryPanel( { "skills.agentCanSave": false } ).skillsAgentCanSave );
+// loopback is an IPv4 literal in 127/8
+testkit.check( "loopback: a name that starts with 127. is not loopback", !security.isLoopback( "127.desktop.example" ) && !security.isLoopback( "127.0.0.1.evil.com" ) && !security.isLoopback( "127.0.0.300" ) && !security.isLoopback( "127.1" ) );
+testkit.check( "loopback: the whole 127/8 block is", security.isLoopback( "127.0.0.1" ) && security.isLoopback( "127.1.2.3" ) && security.isLoopback( "127.255.255.255" ) );
+testkit.check( "loopback: such a name is the network, and without sign-in a bad one", security.exposureOf( { listenHost: "127.desktop.example" } ) == "network" && security.worst( security.check( { listenHost: "127.desktop.example" } ) ) == "bad" );
+// the vault could not be read: unverified, not reassuring
+unverified = security.check( { vaultVerified: false, vaultKeyBesideDatabase: true } );
+testkit.check( "vault: unverified says so and claims nothing", find( "vault-unverified:warn", ids( unverified ) ) && !find( "vault-sealed", ids( unverified ) ) && !find( "vault-key-file", ids( unverified ) ) );
+novault = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			words = replace( argv.toList( " " ), " --projectRoot=/p", "" );
+			if ( find( "vault status", words ) )
+				return { exitCode: 1, output: "unknown verb" };
+			if ( find( "settings list", words ) )
+				return { exitCode: 0, output: jsonSerialize( { file: "f", layers: [], values: {} } ) };
+			return { exitCode: 1, output: "unknown verb" };
+		},
+		"bxAgents",
+		"/p"
+	)
+);
+nv = novault.webApp();
+testkit.check( "vault: status failing gives an unverified finding and the hint", find( "vault-unverified:warn", ids( nv.security ) ) && !find( "vault-sealed", ids( nv.security ) ) && !nv.vault.available && len( nv.vault.hint ) );
+// no Boxy project: nothing runs
+ran = [];
+lost = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			ran.append( argv.toList( " " ) );
+			return { exitCode: 0, output: "{}" };
+		},
+		"bxAgents",
+		""
+	)
+);
+lostResult = lost.write( "params.temperature", 1 );
+testkit.check( "no project: a write runs nothing and says to make Boxy", !lostResult.ok && ran.len() == 0 && find( "not made", lostResult.error ) && lost.restore( "Agent.yml.20270101-093015" ).ok == false && ran.len() == 0 );
+testkit.check( "no project: a read is unavailable with the hint", !lost.read( "model" ).available && find( "setup", lost.read( "model" ).hint ) && ran.len() == 0 );
+// look and voice go through Boxy's own handlers
+seen = [];
+fakeBoxy = {
+	voiceState: { enabled: true, engine: "bx-audio", lang: "es", accent: "latam", speed: 1, url: "", model: "", voice: "", key: "", format: "wav" },
+	config    : function() {
+		return { name: "Boxy", color: "theme", outfit: "auto", holidays: [], birthday: "", voice: fakeBoxy.voiceState };
+	},
+	changeLook: function( given ) {
+		seen.append( "look " & jsonSerialize( given ) );
+		return { call: "say", code: "ok", data: {}, lines: [] };
+	},
+	voice: function( words, given ) {
+		seen.append( "voice " & words.toList( "," ) & " " & jsonSerialize( given ) );
+		return { call: "say", code: "ok", data: {}, lines: [] };
+	}
+};
+own = new bxos.models.boxy.BoxySettings( fakeClient, fakeBoxy );
+own.write( "holidays", [ "christmas", "halloween" ], "look" );
+own.write( "holidays", [], "look" );
+own.write( "holidays", "[""newyear""]", "look" );
+testkit.check( "look: holiday arrays become the comma list or none", find( """holidays"":""christmas,halloween""", seen[ 1 ] ) && find( """holidays"":""none""", seen[ 2 ] ) && find( """holidays"":""newyear""", seen[ 3 ] ) );
+seen = [];
+own.write( "voice", "dora", "voice" );
+own.write( "speed", 1.25, "voice" );
+testkit.check( "voice: a local edit goes to the local handler with the language, and never to set", find( "voice local", seen[ 1 ] ) && find( """voice"":""dora""", seen[ 1 ] ) && find( """lang"":""es""", seen[ 1 ] ) && find( "voice local", seen[ 2 ] ) && find( """speed"":""1.25""", seen[ 2 ] ) && !find( "voice set", seen.toList( "|" ) ) );
+seen = [];
+refusedServer = own.write( "url", "https://x.example/v1/audio/speech", "voice" );
+testkit.check( "voice: a server setting on local speech is refused, the engine is kept", !refusedServer.ok && seen.len() == 0 );
+fakeBoxy.voiceState.engine = "http";
+seen = [];
+own.write( "model", "tts-1", "voice" );
+refusedLocal = own.write( "speed", 1, "voice" );
+testkit.check( "voice: a server setting on a server goes to set, a local one is refused", find( "voice set", seen[ 1 ] ) && !refusedLocal.ok && seen.len() == 1 );
+
+testkit.done();
