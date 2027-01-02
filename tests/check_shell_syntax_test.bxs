@@ -1,0 +1,84 @@
+// The shell syntax check (scripts/check-shell-syntax.bxs): it finds shell files by itself, accepts good ones and reports a broken one.
+// Run from src/: (cd src && matchbox ../tests/check_shell_syntax_test.bxs). MATCHBOX names the binary that runs the script (default: matchbox).
+testkit = new lib.Check( "check shell syntax" );
+script = getCanonicalPath( expandPath( "../scripts/check-shell-syntax.bxs" ) );
+repository = getCanonicalPath( expandPath( ".." ) );
+matchbox = getSystemSetting( "MATCHBOX", "matchbox" );
+work = testkit.tmp();
+newline = char( 10 );
+
+/**
+ * Runs the check on a directory.
+ *
+ * @param directory The git repository to check.
+ * @param flags Extra arguments, an array.
+ *
+ * @return A struct { exitCode, output }.
+ */
+function check( directory, flags = [] ) {
+	var argv = [ script ];
+	for ( var flag in arguments.flags )
+		argv.append( flag );
+	argv.append( arguments.directory );
+	return systemExecute( matchbox, argv, 120, true );
+}
+
+/**
+ * Runs git in the scratch repository.
+ *
+ * @param argv The git arguments, an array.
+ *
+ * @return The result of the run.
+ */
+function git( argv ) {
+	var full = [ "-C", work ];
+	for ( var word in arguments.argv )
+		full.append( word );
+	return systemExecute( "git", full, 30, true );
+}
+
+// ---- the files of this repository ----
+listing = check( repository, [ "--list" ] );
+files = listing.output.listToArray( newline );
+testkit.check( "list: exits 0", listing.exitCode == 0 );
+testkit.check( "list: a *.sh file", files.contains( "scripts/check-docbox.sh" ) );
+testkit.check( "list: a PKGBUILD", files.contains( "packaging/bxos-full-os/PKGBUILD" ) );
+testkit.check( "list: a *.install file", files.contains( "packaging/bxos-face/bxos-face.install" ) );
+testkit.check( "list: a file with a shebang and no .sh name", files.contains( "packaging/bxos-full-os/bxos-mac-first-boot" ) );
+testkit.check( "list: a stub script of the backup tests", files.contains( "tests/lib/backup-machine/systemctl" ) );
+testkit.check( "list: not a BoxLang file", !files.contains( "scripts/check-shell-syntax.bxs" ) );
+real = check( repository );
+testkit.check( "this repository: every shell script parses", real.exitCode == 0 );
+
+// ---- a scratch repository ----
+testkit.check( "scratch: git init", git( [ "init", "-q" ] ).exitCode == 0 );
+testkit.text( work & "/good.sh", "##!/usr/bin/env bash" & newline & "echo ok" & newline );
+testkit.text( work & "/bin/tool", "##!/bin/sh" & newline & "if true; then echo ok; fi" & newline );
+testkit.text( work & "/pkg/PKGBUILD", "pkgname=x" & newline & "build() { :; }" & newline );
+testkit.text( work & "/notes.txt", "if without a fi" & newline );
+testkit.text( work & "/script.py", "##!/usr/bin/env python3" & newline & "print(1)" & newline );
+git( [ "add", "-A" ] );
+good = check( work );
+testkit.check( "good files: exit 0", good.exitCode == 0 );
+testkit.check( "good files: the count is printed", find( "3 scripts parse", good.output ) > 0 );
+names = check( work, [ "--list" ] ).output.listToArray( newline );
+testkit.check( "good files: *.sh, PKGBUILD and shebang files are found", names.len() == 3 && names.contains( "good.sh" ) && names.contains( "pkg/PKGBUILD" ) && names.contains( "bin/tool" ) );
+testkit.check( "good files: text files and other interpreters are not", !names.contains( "notes.txt" ) && !names.contains( "script.py" ) );
+
+testkit.text( work & "/bin/broken", "##!/bin/bash" & newline & "if true; then" & newline & "echo no fi" & newline );
+testkit.text( work & "/untracked-broken.sh", "if" & newline );
+git( [ "add", "bin/broken" ] );
+bad = check( work );
+testkit.check( "broken file: exit 1", bad.exitCode == 1 );
+testkit.check( "broken file: its name is printed", find( "FAIL bin/broken", bad.output ) > 0 );
+testkit.check( "broken file: bash's message is printed", find( "unexpected end of file", bad.output ) > 0 || find( "syntax error", bad.output ) > 0 );
+testkit.check( "broken file: the good ones are not reported", find( "FAIL good.sh", bad.output ) == 0 && find( "FAIL pkg/PKGBUILD", bad.output ) == 0 );
+testkit.check( "broken file: an untracked file is ignored", find( "untracked-broken", bad.output ) == 0 );
+
+git( [ "rm", "-q", "-f", "bin/broken" ] );
+testkit.text( work & "/broken.sh", "echo 'unterminated" & newline );
+git( [ "add", "broken.sh" ] );
+second = check( work );
+testkit.check( "broken *.sh: exit 1 and named", second.exitCode == 1 && find( "FAIL broken.sh", second.output ) > 0 );
+
+testkit.done();
