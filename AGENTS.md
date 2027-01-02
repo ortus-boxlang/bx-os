@@ -51,6 +51,10 @@ Do not abbreviate names of classes, functions, variables, files, folders or flag
 - This holds for all new code and for every name you add or rename. Existing short names (`Cmd`, `opts`, `cfg`) are renamed in the refactor that moves the code into feature packages, not one at a time.
 - Short loop counters (`i`, `n`) and closure parameters are fine.
 
+## Lines wrap at 115 columns
+
+BoxLang files are formatted with `boxlang format` and `.bxformat.json`: lines wrap at 115 columns, and structs, arrays, long argument lists and call chains go one item per line, so a `describe()` reads top to bottom. Run `scripts/format-boxlang.sh` before you commit (`--changed` for only your files, `--check` is what CI runs). Use the BoxLang snapshot, because the output depends on the version: `BOXLANG=/path/to/snapshot/bin/boxlang scripts/format-boxlang.sh`. Do not wrap by hand; a long string or comment stays on one line and that is fine.
+
 ## Repository custom skills
 
 Read the relevant skill before working in these areas:
