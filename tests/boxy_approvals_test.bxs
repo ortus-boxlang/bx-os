@@ -1,0 +1,168 @@
+// Approvals on the desktop: the list of waiting threads (private, no words or arguments, old entries dropped), the id that ties an
+// answer to the request that was shown, a run that fails after the decision, and the removed "Approve in: Chat only".
+// The commands against a fake server are in ai-agents-test.sh.
+// Run from src/: (cd src && matchbox ../tests/boxy_approvals_test.bxs)
+testkit = new lib.Check( "boxy approvals" );
+nl = char( 10 );
+
+// ---- the list ----
+folder = getTempDirectory() & "bxos-approvals-" & createUUID();
+list = new bxos.models.ai.PendingApprovals( folder );
+testkit.check(
+	"list: empty before anything",
+	list.entries().len() == 0 && structIsEmpty( list.entry( "t1" ) )
+);
+list.record(
+	"t1",
+	"Boxy",
+	true
+);
+list.record( "bxos-voice", "Boxy" );
+testkit.check(
+	"list: a thread, its agent and whether it is still being answered",
+	list.entries().len() == 2 && list.entry( "t1" ).asking && !list.entry( "bxos-voice" ).asking &&
+		list.entry( "t1" ).agent == "Boxy"
+);
+kept = jsonDeserialize( fileRead( folder & "/t1.json" ) );
+testkit.check(
+	"list: the file holds no words, tools or arguments",
+	structCount( kept ) == 4 && structKeyExists( kept, "thread" ) && structKeyExists( kept, "agent" ) &&
+			structKeyExists( kept, "asking" ) &&
+		structKeyExists( kept, "at" )
+);
+list.record( "../escape", "Boxy" );
+testkit.check(
+	"list: a thread id that cannot name a file is not noted",
+	!list.valid( "../escape" ) && !list.valid( ".hidden" ) && !list.valid( "" ) && list.entries().len() == 2
+);
+fileWrite(
+	folder & "/old.json",
+	jsonSerialize(
+		{
+			"thread": "old",
+			"agent": "Boxy",
+			"asking": false,
+			"at": getTickCount() - 90000000
+		}
+	)
+);
+testkit.check(
+	"list: older than a day is dropped",
+	list.entries().len() == 2 && !fileExists( folder & "/old.json" )
+);
+list.remove( "t1" );
+testkit.check( "list: removed", list.entries().len() == 1 );
+directoryDelete( folder, true );
+
+// ---- the id of a request ----
+hub = new bxos.models.ai.AiAgentHub();
+lock = [
+	{
+		tool: "screen_lock",
+		args: {}
+	}
+];
+bright = [
+	{
+		tool: "brightness_set",
+		args: jsonDeserialize( "{""level"":""40"",""device"":""a""}" )
+	}
+];
+same = [
+	{
+		tool: "brightness_set",
+		args: jsonDeserialize( "{""device"":""a"",""level"":""40""}" )
+	}
+];
+other = [
+	{
+		tool: "brightness_set",
+		args: jsonDeserialize( "{""device"":""a"",""level"":""90""}" )
+	}
+];
+testkit.check(
+	"id: the same calls give the same id, whatever the order of the keys",
+	hub.fingerprint( bright ) == hub.fingerprint( same )
+);
+testkit.check(
+	"id: another tool or value gives another id, and no call none",
+	hub.fingerprint( bright ) != hub.fingerprint( other ) &&
+			hub.fingerprint( bright ) != hub.fingerprint( lock ) &&
+		hub.fingerprint( [] ) == ""
+);
+
+// ---- a run that fails after the decision ----
+failed = "event: tool" & nl & "data: {""name"":""brightness_set"",""status"":""ok""}" & nl & nl & "event: error" & nl & "data: {""message"":""Required argument state is missing""}" & nl & nl;
+summary = hub.resumeSummary( failed );
+testkit.check(
+	"resume: an error event is reported with what ran before it",
+	summary.error == "Required argument state is missing" && summary.tools.toList( "," ) == "brightness_set"
+);
+testkit.check(
+	"resume: no error otherwise",
+	hub.resumeSummary( "event: done" & nl & "data: [DONE]" & nl & nl ).error == ""
+);
+
+// ---- Chat only ----
+testkit.check(
+	"chat only: JSON flow, YAML and quoted values become web",
+	find(
+					"""mode"":""web""",
+					hub.webApprovalText( "{""humanInTheLoop"":{""mode"":""cli""}}" )
+				) >
+				0 &&
+			hub.webApprovalText( "- humanInTheLoop:" & nl & "    mode: cli" & nl ) ==
+				"- humanInTheLoop:" & nl & "    mode: web" & nl &&
+		hub.webApprovalText( "humanInTheLoop: { mode: 'cli', tools: [] }" ) ==
+			"humanInTheLoop: { mode: 'web', tools: [] }"
+);
+testkit.check(
+	"chat only: nothing else changes",
+	hub.webApprovalText( "humanInTheLoop: { mode: client }" ) == "humanInTheLoop: { mode: client }" &&
+		hub.webApprovalText( "mode: cli" ) == "mode: cli"
+);
+composer = new bxos.models.boxy.BoxyPanelMap();
+asksFirst = {
+	"middleware": [
+		{
+			"humanInTheLoop": {
+				"mode": "web",
+				"tools": []
+			}
+		}
+	]
+};
+refused = composer.compose(
+	"tools",
+	{ "askMode": "cli" },
+	asksFirst
+);
+testkit.check(
+	"chat only: the setting is refused, and the reason says why",
+	!refused.ok && find( "removed", refused.error ) > 0 && refused.sets.len() == 0
+);
+testkit.check(
+	"chat only: web is still taken",
+	composer.compose(
+		"tools",
+		{ "askMode": "web" },
+		asksFirst
+	).ok
+);
+testkit.check(
+	"chat only: the settings page offers no Chat only choice",
+	!find(
+		"ui2.segment(""mode""",
+		fileRead(
+			expandPath(
+				"../src/resources/templates/noctalia-plugins/boxy-settings/tools.luau"
+			)
+		)
+	)
+);
+testkit.check(
+	"reserved: pending is a command, not an agent name",
+	arrayFind( hub.reserved(), "pending" ) > 0
+);
+
+testkit.done( "boxy approvals passed" );

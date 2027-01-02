@@ -1,0 +1,153 @@
+/**
+ * The list of agent threads that may be waiting for an approval, so the desktop panels can find a request whoever made it
+ * (the Boxy panel, the bar's Boxy tab, the hold-to-talk key or the command line).
+ *
+ * One private file (mode 0600, in a 0700 folder) per thread, holding only the thread id, the agent's name, whether a
+ * question is still being answered and when it was noted. Never the words typed, the tools or their arguments: what is
+ * waiting is always asked from the agent's server, so a file that is out of date cannot be approved.
+ * Used by bxos.models.ai.AiAgentHub.
+ */
+class {
+
+	/**
+	 * Creates the list.
+	 *
+	 * @param directory Where the files are, or "" for BxOS's state folder.
+	 *
+	 * @return This object.
+	 */
+	function init( string directory = "" ) {
+		variables.directory = len( arguments.directory )
+			? arguments.directory
+			: new bxos.util.Env().state( "boxy-pending" );
+		return this;
+	}
+
+	/**
+	 * Says whether a thread id can name a file.
+	 *
+	 * @param thread The thread id.
+	 *
+	 * @return True for 1 to 128 letters, digits, dots, dashes and underscores that do not start with a dot.
+	 */
+	boolean function valid( required string thread ) {
+		return len( arguments.thread ) <= 128 &&
+			reFind(
+					"^[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+					arguments.thread
+				) >
+				0;
+	}
+
+	/**
+	 * Notes a thread, replacing what was noted before.
+	 *
+	 * @param thread The thread id; an id that cannot name a file is not noted.
+	 * @param agent The agent's name.
+	 * @param asking True while the question that may raise an approval is still being answered.
+	 *
+	 * @return Nothing.
+	 */
+	function record(
+		required string thread,
+		required string agent,
+		boolean asking = false
+	) {
+		if ( !valid( arguments.thread ) )
+			return;
+		if ( !directoryExists( variables.directory ) )
+			directoryCreate(
+				variables.directory,
+				true,
+				true
+			);
+		fileSetAccessMode( variables.directory, "700" );
+		var file = fileOf( arguments.thread );
+		fileWrite(
+			file,
+			jsonSerialize(
+				{
+					"thread": arguments.thread,
+					"agent": arguments.agent,
+					"asking": arguments.asking,
+					"at": getTickCount()
+				}
+			)
+		);
+		fileSetAccessMode( file, "600" );
+	}
+
+	/**
+	 * Gives what is noted about a thread.
+	 *
+	 * @param thread The thread id.
+	 *
+	 * @return A struct { thread, agent, asking, age } (age in seconds), or an empty struct when the thread is not noted.
+	 */
+	struct function entry( required string thread ) {
+		if ( !valid( arguments.thread ) || !fileExists( fileOf( arguments.thread ) ) )
+			return {};
+		try {
+			var noted = jsonDeserialize( fileRead( fileOf( arguments.thread ) ) );
+			return {
+				thread: arguments.thread,
+				agent: toString( noted.agent ),
+				asking: noted.asking ? true : false,
+				age: ( getTickCount() - noted.at ) / 1000
+			};
+		} catch ( any e ) {
+			return {};
+		}
+	}
+
+	/**
+	 * Gives every noted thread, dropping the ones older than a day.
+	 *
+	 * @return An array of the structs entry() gives, by thread id.
+	 */
+	array function entries() {
+		var found = [];
+		if ( !directoryExists( variables.directory ) )
+			return found;
+		var names = directoryList(
+			variables.directory,
+			false,
+			"name"
+		);
+		names.sort( "text" );
+		for ( var name in names ) {
+			if ( right( name, 5 ) != ".json" )
+				continue;
+			var thread = left( name, len( name ) - 5 );
+			var noted = entry( thread );
+			if ( structIsEmpty( noted ) || noted.age > 86400 )
+				remove( thread );
+			else
+				found.append( noted );
+		}
+		return found;
+	}
+
+	/**
+	 * Forgets a thread.
+	 *
+	 * @param thread The thread id.
+	 *
+	 * @return Nothing.
+	 */
+	function remove( required string thread ) {
+		if ( valid( arguments.thread ) && fileExists( fileOf( arguments.thread ) ) )
+			fileDelete( fileOf( arguments.thread ) );
+	}
+
+	/**
+	 * Gives the file of a thread.
+	 *
+	 * @param thread A valid thread id.
+	 *
+	 * @return The path.
+	 */
+	private string function fileOf( required string thread ) {
+		return variables.directory & "/" & arguments.thread & ".json";
+	}
+}

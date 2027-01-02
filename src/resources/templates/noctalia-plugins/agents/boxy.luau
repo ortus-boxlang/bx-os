@@ -3,13 +3,15 @@
 --   the agent: running or not, Start or Stop (`bxos ai agents start|stop NAME`), Chat in a terminal (`bxos ai agents chat`) and
 --   its web page (`bxos ai agents open`)
 --   Ask: one question, the answer below (`bxos ai agents ask TEXT --json`); when the agent wants to change something it waits,
---   and Approve or Reject answers it (`bxos ai agents approve|reject THREAD --json`)
+--   and Approve or Reject answers it (`bxos ai agents approve|reject THREAD --json`); everything that waits shows here, also
+--   what was asked by voice or in the Boxy panel (approvals.luau reads `bxos ai agents pending`)
 --   new skills it saved for itself, not reviewed yet, with Review (`bxos ai agents skills` in a terminal)
 --   no agent yet: Make Boxy (`bxos ai agents setup --yes`)
 -- Data: `bxos ai agents --json`. Colors are palette roles only, so the tab follows the active theme.
 
 local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
+local approvals = require("./approvals.luau")
 
 local M = {}
 
@@ -18,7 +20,8 @@ local look = nil -- `bxos boxy --json`: { name, state, image, outfit, voice = { 
 local errorText = nil
 local busy = nil -- "ask", "decide", "service", "make"
 local question = ""
-local reply = nil -- { text, thread, pending = { { tool, args } } }
+local reply = nil -- { text, failed = true when the text is an error }
+local notes = {} -- what happened to requests that waited
 
 local str = kit.str
 
@@ -50,6 +53,16 @@ function M.fetch(render)
 		render()
 	end, 30000)
 	M.fetchLook(render)
+	M.fetchApprovals(render)
+end
+
+function M.fetchApprovals(render)
+	approvals.refresh(function(changes)
+		if #changes > 0 then
+			notes = changes
+		end
+		render()
+	end)
 end
 
 local lastLookMs = 0
@@ -73,6 +86,7 @@ function M.tick(render)
 	if now - lastLookMs >= 3000 then
 		lastLookMs = now
 		M.fetchLook(render)
+		M.fetchApprovals(render)
 	end
 	if look ~= nil and type(look.frames) == "table" and #look.frames > 1 then
 		render()
@@ -113,47 +127,48 @@ local function portrait(render)
 	})
 end
 
-local function takeReply(result, err)
-	if err ~= nil then
-		reply = { text = err, thread = "", pending = {} }
-		return
-	end
-	local text = str(result.answer)
-	if text == "" and type(result.ran) == "table" and #result.ran > 0 then
-		text = "Done: " .. table.concat(result.ran, ", ")
-	end
-	reply = { text = text, thread = str(result.thread), pending = type(result.pending) == "table" and result.pending or {} }
-end
-
 function M.ask(render)
 	if busy ~= nil or question == "" then
 		return
 	end
 	busy = "ask"
 	reply = nil
+	notes = {}
+	local thread = string.format("bxos-%x-%06x", math.floor(noctalia.nowMs()), math.random(0, 0xffffff))
+	approvals.hold(thread, true)
 	render()
-	bxos.json({ "ai", "agents", "ask", question, "--json" }, function(result, err)
+	approvals.call({ "ai", "agents", "ask", question, "--thread=" .. thread, "--json" }, function(result, ok, why)
 		busy = nil
-		takeReply(result, err)
+		approvals.hold(thread, false)
+		if ok then
+			reply = { text = str(result.answer) }
+			approvals.put(result.agent, thread, result.pending, result.id)
+		else
+			reply = { text = why, failed = true }
+		end
+		M.fetchApprovals(render)
 		render()
 	end, 600000)
 end
 
-local function decide(render, verb)
-	if reply == nil or reply.thread == "" then
+local function decide(render, card, verb)
+	if busy ~= nil then
 		return
 	end
 	busy = "decide"
-	local thread = reply.thread
+	notes = {}
 	render()
-	bxos.json({ "ai", "agents", verb, thread, "--json" }, function(result, err)
+	approvals.decide(card, verb, function(result)
 		busy = nil
-		takeReply(result, err)
-		if reply ~= nil and reply.thread == "" then
-			reply.thread = thread
+		local note, failure = approvals.outcome(verb, result)
+		if failure ~= nil then
+			reply = { text = (note ~= nil and (note .. " ") or "") .. failure, failed = true }
+		else
+			reply = { text = result.answer ~= "" and result.answer or note }
 		end
+		M.fetchApprovals(render)
 		render()
-	end, 900000)
+	end)
 end
 
 local function header(a, render)
@@ -213,23 +228,31 @@ local function askBox(a, render)
 			end }),
 		}),
 	}
-	if reply ~= nil then
-		if reply.text ~= "" then
-			table.insert(children, ui.label({ text = reply.text, fontSize = 12, maxLines = 14 }))
+	if reply ~= nil and reply.text ~= "" then
+		table.insert(children, ui.label({ text = reply.text, fontSize = 12, color = reply.failed and "error" or "on_surface", maxLines = 14 }))
+	end
+	for _, note in ipairs(notes) do
+		table.insert(children, ui.label({ text = note, fontSize = 11, color = "on_surface_variant", maxLines = 4 }))
+	end
+	for _, card in ipairs(approvals.cards()) do
+		for i, p in ipairs(card.calls) do
+			local args = ""
+			if type(p.args) == "table" and next(p.args) ~= nil then
+				local ok, enc = pcall(function()
+					return noctalia.json.encode(p.args)
+				end)
+				args = ok and (" " .. str(enc)) or ""
+			end
+			table.insert(children, ui.label({ key = "want-" .. card.thread .. i, text = card.agent .. " wants to: " .. str(p.tool) .. args, fontSize = 11, fontWeight = "semibold", color = "primary", maxLines = 4 }))
 		end
-		for i, p in ipairs(reply.pending) do
-			table.insert(children, ui.label({ key = "want-" .. i, text = str(a.name) .. " wants to: " .. str(p.tool), fontSize = 11, fontWeight = "semibold", color = "primary", maxLines = 2 }))
-		end
-		if #reply.pending > 0 then
-			table.insert(children, ui.row({ align = "center", gap = 6 }, {
-				ui.button({ key = "approve", text = busy == "decide" and "…" or "Approve", glyph = "check", variant = "secondary", controlSize = "sm", onClick = function()
-					decide(render, "approve")
-				end }),
-				ui.button({ key = "reject", text = "Reject", glyph = "x", variant = "ghost", controlSize = "sm", onClick = function()
-					decide(render, "reject")
-				end }),
-			}))
-		end
+		table.insert(children, ui.row({ key = "decide-" .. card.thread, align = "center", gap = 6 }, {
+			ui.button({ key = "approve-" .. card.thread, text = busy == "decide" and "…" or "Approve", glyph = "check", variant = "secondary", controlSize = "sm", onClick = function()
+				decide(render, card, "approve")
+			end }),
+			ui.button({ key = "reject-" .. card.thread, text = "Reject", glyph = "x", variant = "ghost", controlSize = "sm", onClick = function()
+				decide(render, card, "reject")
+			end }),
+		}))
 	end
 	return ui.column({ gap = 6 }, children)
 end

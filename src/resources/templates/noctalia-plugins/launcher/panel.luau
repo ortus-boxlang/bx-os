@@ -6,6 +6,8 @@
 -- role (primary, secondary, tertiary, error) and a glyph, or the application's own picture; the colours follow the Noctalia theme.
 -- Boxy mode (Tab, or Enter on the "Ask Boxy" row): a chat with your default agent. Enter sends with `bxos ai agents ask TEXT --thread=ID --json`,
 -- the answer appears below, a tool Boxy wants to run shows Approve and Reject (`ai agents approve|reject THREAD`), Tab goes back.
+-- Every request that waits stays on screen until it is answered or gone, also one made by voice or in the bar (approvals.luau reads
+-- `ai agents pending` when the panel opens and every few seconds while Boxy mode shows).
 --
 -- Keys: type, Up/Down/PageUp/PageDown move, Enter runs the row (or sends to Boxy), Tab switches Launcher and Boxy, F2 opens the Actions list,
 -- Esc closes. Mouse: click a row to highlight it, click again to run it.
@@ -15,6 +17,7 @@
 
 local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
+local approvals = require("./approvals.luau")
 
 local mode = "launcher" -- "launcher" or "boxy"
 
@@ -32,7 +35,7 @@ local submitOnce = kit.once(300)
 local messages = {} -- { role = "user" | "boxy" | "note", text }
 local thread = nil
 local busy = false
-local pending = {} -- tools Boxy wants to run: { tool, args }
+local lastPendingMs = 0
 local boxyError = nil
 local boxyAgent = "Boxy"
 local draft = ""
@@ -210,9 +213,10 @@ end
 
 local function bubble(m, index)
 	local mine = m.role == "user"
-	local note = m.role == "note"
+	local failed = m.role == "error"
+	local note = m.role == "note" or failed
 	local wrapped, count = wrapText(m.text, 72)
-	local label = ui.label({ text = wrapped, fontSize = 13, color = note and "on_surface_variant" or "on_surface", maxLines = math.max(1, count) })
+	local label = ui.label({ text = wrapped, fontSize = 13, color = failed and "error" or (note and "on_surface_variant" or "on_surface"), maxLines = math.max(1, count) })
 	local card = ui.column({
 		key = "msg-" .. index,
 		paddingH = 12,
@@ -262,24 +266,30 @@ local function renderBoxy()
 	for i, m in ipairs(messages) do
 		table.insert(body, bubble(m, i))
 	end
-	for i, a in ipairs(pending) do
-		local args = ""
-		if type(a.args) == "table" then
-			local ok, enc = pcall(function()
-				return noctalia.json.encode(a.args)
-			end)
-			args = ok and str(enc) or ""
+	local lastCard = nil
+	for _, card in ipairs(approvals.cards()) do
+		local rows = {}
+		for _, a in ipairs(card.calls) do
+			local args = ""
+			if type(a.args) == "table" then
+				local ok, enc = pcall(function()
+					return noctalia.json.encode(a.args)
+				end)
+				args = ok and str(enc) or ""
+			end
+			table.insert(rows, ui.label({ text = card.agent .. " wants to run " .. str(a.tool), fontSize = 13, fontWeight = "semibold", maxLines = 2 }))
+			table.insert(rows, ui.label({ text = (wrapText(args, 90)), fontSize = 11, color = "on_surface_variant", maxLines = 6 }))
 		end
-		table.insert(body, ui.column({ key = "pending-" .. i, gap = 6, paddingH = 12, paddingV = 10, radius = 12, fill = "tertiary/0.14" }, {
-			ui.label({ text = boxyAgent .. " wants to run " .. str(a.tool), fontSize = 13, fontWeight = "semibold", maxLines = 2 }),
-			ui.label({ text = (wrapText(args, 90)), fontSize = 11, color = "on_surface_variant", maxLines = 6 }),
+		table.insert(rows, ui.row({ gap = 8 }, {
+			ui.button({ text = "Approve", variant = "primary", controlSize = "sm", enabled = not busy, onClick = function()
+				decide(card, "approve")
+			end }),
+			ui.button({ text = "Reject", variant = "ghost", controlSize = "sm", enabled = not busy, onClick = function()
+				decide(card, "reject")
+			end }),
 		}))
-	end
-	if #pending > 0 then
-		table.insert(body, ui.row({ gap = 8, key = "decide" }, {
-			ui.button({ text = "Approve", variant = "primary", controlSize = "sm", onClick = "onApprove" }),
-			ui.button({ text = "Reject", variant = "ghost", controlSize = "sm", onClick = "onReject" }),
-		}))
+		lastCard = "pending-" .. card.thread
+		table.insert(body, ui.column({ key = lastCard, gap = 6, paddingH = 12, paddingV = 10, radius = 12, fill = "tertiary/0.14" }, rows))
 	end
 	if boxyError ~= nil then
 		table.insert(body, ui.label({ text = boxyError, fontSize = 12, color = "error", maxLines = 6 }))
@@ -290,7 +300,7 @@ local function renderBoxy()
 			table.insert(body, ui.button({ text = "Make Boxy", glyph = "sparkles", variant = "primary", controlSize = "sm", onClick = "onMakeBoxy" }))
 		end
 	end
-	if #messages == 0 and boxyError == nil then
+	if #messages == 0 and boxyError == nil and lastCard == nil then
 		table.insert(body, ui.label({ text = "Try: what is using my disk?  or  switch to the nord theme", fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
 	end
 
@@ -309,7 +319,7 @@ local function renderBoxy()
 		ui.separator({}),
 		ui.row({ align = "center", gap = 10, paddingH = 14, paddingV = 4 }, header),
 		ui.column({ flexGrow = 1 }, {
-			ui.scroll({ flexGrow = 1, gap = 8, padding = 10, revealKey = #messages > 0 and ("msg-" .. #messages) or nil }, body),
+			ui.scroll({ flexGrow = 1, gap = 8, padding = 10, revealKey = lastCard or (#messages > 0 and ("msg-" .. #messages) or nil) }, body),
 		}),
 		ui.spacer({ flexGrow = 1 }),
 		footer,
@@ -338,6 +348,21 @@ local function loadModel()
 	end, 30000)
 end
 
+local function say(role, text)
+	table.insert(messages, { role = role, text = text })
+end
+
+local function refreshApprovals()
+	approvals.refresh(function(notes)
+		for _, note in ipairs(notes) do
+			say("note", note)
+		end
+		if mode == "boxy" then
+			render()
+		end
+	end)
+end
+
 local function applyAnswer(res)
 	if type(res.thread) == "string" and res.thread ~= "" then
 		thread = res.thread
@@ -347,9 +372,17 @@ local function applyAnswer(res)
 	end
 	local answer = str(res.answer)
 	if answer ~= "" then
-		table.insert(messages, { role = "boxy", text = answer })
+		say("boxy", answer)
 	end
-	pending = type(res.pending) == "table" and res.pending or {}
+	local note = approvals.put(boxyAgent, thread, res.pending, res.id)
+	if note ~= nil then
+		say("note", note)
+	end
+end
+
+-- The panel names the conversation before the first question, so a request for approval can be found however long the answer takes.
+local function newThread()
+	return string.format("bxos-%x-%06x", math.floor(noctalia.nowMs()), math.random(0, 0xffffff))
 end
 
 local function sendBoxy(text)
@@ -357,66 +390,62 @@ local function sendBoxy(text)
 	if text == "" or busy then
 		return
 	end
-	table.insert(messages, { role = "user", text = text })
+	say("user", text)
 	draft = ""
 	inputKey += 1
 	busy = true
 	boxyError = nil
-	pending = {}
-	render()
-	local args = { "ai", "agents", "ask", text }
-	if thread ~= nil then
-		table.insert(args, "--thread=" .. thread)
+	if thread == nil then
+		thread = newThread()
 	end
-	table.insert(args, "--json")
-	bxos.json(args, function(res, err)
+	local asked = thread
+	approvals.hold(asked, true)
+	render()
+	approvals.call({ "ai", "agents", "ask", text, "--thread=" .. asked, "--json" }, function(res, ok, why, timedOut)
 		busy = false
-		if err ~= nil then
-			boxyError = err == "bxos timed out"
-				and (boxyAgent .. " did not answer within two minutes. The local model may still be loading; try again, or use Local AI.")
-				or err
-		else
+		approvals.hold(asked, false)
+		if not ok then
+			boxyError = timedOut
+				and (boxyAgent .. " did not answer within two minutes. The local model may still be loading; try again, or use Local AI. If it needs your OK, the request appears here.")
+				or why
+		elseif thread == asked then
 			applyAnswer(res)
 		end
+		refreshApprovals()
 		render()
 	end, 120000)
 end
 
-local function decide(decision)
-	if thread == nil or busy then
+function decide(card, verb)
+	if busy then
 		return
 	end
 	busy = true
 	boxyError = nil
 	render()
-	bxos.json({ "ai", "agents", decision, thread, "--json" }, function(res, err)
+	approvals.decide(card, verb, function(result)
 		busy = false
-		if err ~= nil then
-			boxyError = err
-		else
-			local ran = ""
-			if type(res.ran) == "table" and #res.ran > 0 then
-				ran = " Ran: " .. table.concat(res.ran, ", ")
-			end
-			table.insert(messages, { role = "note", text = (decision == "reject" and "Rejected." or "Approved.") .. ran })
-			applyAnswer(res)
+		local note, failure = approvals.outcome(verb, result)
+		if note ~= nil then
+			say("note", note)
 		end
+		if failure ~= nil then
+			say("error", failure)
+		end
+		if result.answer ~= "" then
+			say("boxy", result.answer)
+		end
+		if thread == nil then
+			thread = card.thread
+		end
+		refreshApprovals()
 		render()
-	end, 900000)
-end
-
-function onApprove()
-	decide("approve")
-end
-
-function onReject()
-	decide("reject")
+	end)
 end
 
 function onNewChat()
 	messages = {}
 	thread = nil
-	pending = {}
 	boxyError = nil
 	render()
 end
@@ -479,6 +508,7 @@ local function enterBoxy(firstMessage)
 	render()
 	loadLook()
 	loadModel()
+	refreshApprovals()
 	if firstMessage ~= nil and noctalia.string.trim(firstMessage) ~= "" then
 		sendBoxy(firstMessage)
 	end
@@ -741,7 +771,20 @@ local function wantsBoxy(context)
 	return false
 end
 
+-- Once a second while the panel is open: a request made by voice or in the bar shows here without reopening.
+function update()
+	if mode == "boxy" and noctalia.nowMs() - lastPendingMs >= 3000 then
+		lastPendingMs = noctalia.nowMs()
+		refreshApprovals()
+	end
+end
+
+function onClose()
+	panel.setWantsSecondTicks(false)
+end
+
 function onOpen(context)
+	panel.setWantsSecondTicks(true)
 	mode = "launcher"
 	query = ""
 	draft = ""
