@@ -229,20 +229,46 @@ testkit.check(
 );
 testkit.check(
 	"panel: Boxy mode asks with `ai agents ask TEXT --thread=ID --json`, approves and rejects tools, and offers to start or make Boxy",
-	find( "{ ""ai"", ""agents"", ""ask"", text }", pn ) > 0 && find( """--thread="" .. thread", pn ) > 0 &&
-						find(
-								"{ ""ai"", ""agents"", decision, thread, ""--json"" }",
+	find(
+								"{ ""ai"", ""agents"", ""ask"", text, ""--thread="" .. asked, ""--json"" }",
 								pn
 							) >
 							0 &&
-					find( """onApprove""", pn ) > 0 &&
-				find( """onReject""", pn ) > 0 &&
+						find( "thread = newThread()", pn ) > 0 &&
+					find( "decide(card, ""approve"")", pn ) > 0 &&
+				find( "decide(card, ""reject"")", pn ) > 0 &&
 			find( "{ ""ai"", ""agents"", ""start"", name }", pn ) > 0 &&
 		find(
 				"{ ""ai"", ""agents"", ""setup"", ""--yes"" }",
 				pn
 			) >
 			0
+);
+approvalsSrc = textOf( "launcher/approvals.luau" );
+testkit.check(
+	"approvals: the launcher and agents plugins share approvals.luau byte for byte",
+	compare( approvalsSrc, textOf( "agents/approvals.luau" ) ) == 0 && balance( approvalsSrc ) == 0
+);
+testkit.check(
+	"approvals: what waits comes from `ai agents pending`, and an answer names the request that was shown",
+	find(
+						"{ ""ai"", ""agents"", ""pending"", ""--json"" }",
+						approvalsSrc
+					) >
+					0 &&
+				find(
+						"{ ""ai"", ""agents"", verb, thread, ""--agent="" .. card.agent, ""--expect="" .. card.id, ""--json"" }",
+						approvalsSrc
+					) >
+					0 &&
+			find( "approvals.refresh(", pn ) > 0 &&
+		find( "panel.setWantsSecondTicks(true)", pn ) > 0
+);
+// an approval must never run without a click: the only answers asked for are the two buttons of a card
+testkit.check(
+	"approvals: the panel answers only from a card's Approve and Reject buttons",
+	reMatch( "decide\(card, ""(approve|reject)""\)", pn ).len() == 2 &&
+		reMatch( "approvals\.decide\(", pn ).len() == 1
 );
 testkit.check(
 	"panel: an Ask Boxy row and Tab enter Boxy mode, Tab leaves it",
@@ -481,6 +507,7 @@ for ( pair in [
 	[ "keys", "apply" ],
 	[ "ai", "agents ask TEXT" ],
 	[ "ai", "agents approve|reject THREAD" ],
+	[ "ai", "agents pending [THREAD]" ],
 	[ "ai", "agents start|stop|status NAME" ],
 	[ "ai", "agents chat [NAME] [--window]" ],
 	[ "ai", "agents setup" ],
@@ -514,8 +541,8 @@ targets = starter
 		}
 	);
 testkit.check(
-	"starter: the launcher plugin's fourteen files are installed beside the other plugins",
-	targets.len() == 14
+	"starter: the launcher plugin's fifteen files are installed beside the other plugins",
+	targets.len() == 15
 );
 
 testkit.done( "all passed" );

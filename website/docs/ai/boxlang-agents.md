@@ -52,7 +52,10 @@ Every tool that changes something waits for your OK: Approve, Reject, or approve
 bxos ai agents ask switch to the dawn theme
 # Boxy wants to run theme_set {"theme":"dawn"}
 bxos ai agents approve bxos-1f2e3d4c5b6a      # or: reject
+bxos ai agents pending                        # what is waiting now
 ```
+
+On the desktop, what waits shows in the Boxy panel (Super+Alt+B) and the bar's Boxy tab until you answer it, also when you asked by voice or the answer took long. A conversation holds one request at a time: when Boxy asks for something new in it, the panel says the earlier one will not run. A restart of Boxy drops what was waiting, and the panel says so.
 
 Its tools run BxOS's own commands, so it can do only what BxOS does, through the same plans and checks. Other agents and editors can use the same tools: `bxos mcp link --yes` (see [MCP and privacy](mcp-and-privacy.md)).
 

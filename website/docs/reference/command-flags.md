@@ -322,6 +322,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `ai` | `--default` | bool |  | On link opencode: also make the active model opencode's default |
 | `ai` | `--dir` | value |  | On session start: folder the agent session starts in |
 | `ai` | `--embeddings` | bool |  | On discover: only show embedding models |
+| `ai` | `--expect` | value |  | On agents approve, reject: answer only this request (its id) |
 | `ai` | `--fits` | bool |  | On discover: only show models that fit this machine |
 | `ai` | `--from` | value |  | On text: take the text from the selection or the clipboard |
 | `ai` | `--lang` | value |  | On text: language to translate into or answer in |

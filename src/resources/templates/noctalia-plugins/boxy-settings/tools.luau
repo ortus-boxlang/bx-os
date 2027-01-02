@@ -32,9 +32,12 @@ function M.view(ctx)
 		end),
 	}
 	if asking then
-		table.insert(first, ui2.row("Approve in", "Where you can answer.", ui2.segment("mode", { { "web", "Chat and web" }, { "cli", "Chat only" } }, ctx.value("askMode", asks.mode), function(id)
-			ctx.change("askMode", id, asks.mode)
-		end)))
+		-- "Chat only" was removed: Boxy runs as a service and cannot ask there. Someone who had set it is told, and fixes it here.
+		if ctx.value("askMode", asks.mode) == "cli" then
+			table.insert(first, ui2.row("Approvals are set to Chat only", "That no longer exists: every action that needs approval fails. Use Chat and web.", ui2.button("web-approvals", "Use Chat and web", "check", function()
+				ctx.change("askMode", "web", asks.mode)
+			end)))
+		end
 		table.insert(first, ui2.switch("args", "Show what it is about to change", "The values are shown with the question.", ctx.value("showArguments", asks.showArguments), function(on)
 			ctx.change("showArguments", on, asks.showArguments)
 		end))

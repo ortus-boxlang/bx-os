@@ -7,7 +7,8 @@
 // setup [--yes]                          Boxy, BxOS's desktop assistant, from templates/agents/boxy: made, started, the default
 // skills [NAME] [show|approve|remove S]  the skills an agent saved for itself, flagged until you review them
 // ask TEXT [--agent=N] [--thread=T]      one question to a running agent (the default one): its answer, or what it waits to do
-// approve|reject THREAD [--session]      answer what a run waits for (the bar's Boxy tab uses these)
+// approve|reject THREAD [--session]      answer what a run waits for (the Boxy panel and the bar's Boxy tab use these)
+// pending [THREAD]                       what waits for an answer, whoever asked (voice, panel, bar, command line)
 // new NAME [flags]                       `bxAgents new` inside the projects folder (its own wizard)
 // NAME VERB [args]                       `bxAgents VERB --projectRoot=PROJECT [args]`, with the terminal handed over
 // Where things live is bx-agents' own convention: an agent's data in ~/.bxagents/<name>, the person's settings in ~/.bxagents/Agent.yml.
@@ -23,10 +24,12 @@ class extends="bxos.core.BaseModel" {
 	 * Creates the model.
 	 *
 	 * @param runner A command runner for tests (default: run real programs).
+	 * @param approvals The folder of the list of waiting approvals, for tests (default: BxOS's state folder).
 	 *
 	 * @return The model.
 	 */
-	function init( runner = "" ) {
+	function init( runner = "", approvals = "" ) {
+		variables.approvals = new bxos.models.ai.PendingApprovals( arguments.approvals );
 		variables.FIRST_PORT = 8790;
 		variables.MODULE = "bx-agents";
 		variables.cli = new bxos.util.Cli( new bxos.util.Version().current() );
@@ -360,7 +363,8 @@ class extends="bxos.core.BaseModel" {
 			"skills",
 			"ask",
 			"approve",
-			"reject"
+			"reject",
+			"pending"
 		];
 	}
 
@@ -1035,6 +1039,12 @@ class extends="bxos.core.BaseModel" {
 				return variables.out.precondition(
 					"the path of boxlang-miniserver has a space (" & miniserver() & "); set BXOS_MINISERVER to one without"
 				);
+			var repaired = repairApprovalMode( p );
+			var said = [];
+			if ( len( repaired ) ) {
+				announce( p.name, repaired );
+				said.append( repaired );
+			}
 			// a restart is a stop and a start again: the same two steps as the commands, so a unit that was stopped (or never ran) just starts
 			if ( arguments.verb == "restart" )
 				variables.systemd.disable( p.unit, true );
@@ -1073,8 +1083,9 @@ class extends="bxos.core.BaseModel" {
 					(
 						arguments.verb == "restart" ? "Restarted " : "Started "
 					) & p.name & ": it builds, then answers at " & pageUrl( p ),
-					"Its log: journalctl --user -u " & p.unit
-				]
+					"Its log: journalctl --user -u " & p.unit,
+					said.len() ? said[ 1 ] : ""
+				].filter( ( line ) => len( line ) > 0 )
 			);
 		}
 		var r = variables.systemd.disable( p.unit, true );
@@ -1361,7 +1372,8 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * What /resume streamed: { answer, tools: [ name ], pending: [ { tool, args } ] } (pure).
+	 * What /resume streamed: { answer, tools: [ name ], pending: [ { tool, args } ], error } (pure); error is "" unless
+	 * the run failed after the decision, for example a tool that could not run.
 	 *
 	 * @param text The text.
 	 * @return The result.
@@ -1370,7 +1382,8 @@ class extends="bxos.core.BaseModel" {
 		var out = {
 			answer: "",
 			tools: [],
-			pending: []
+			pending: [],
+			error: ""
 		};
 		for ( var f in frames( arguments.text ) ) {
 			var d = {};
@@ -1381,6 +1394,8 @@ class extends="bxos.core.BaseModel" {
 			}
 			if ( !isStruct( d ) )
 				continue;
+			if ( f.event == "error" )
+				out.error = len( d.message ?: "" ) ? toString( d.message ) : "the run failed";
 			if ( f.event == "tool" && ( d.status ?: "" ) == "ok" )
 				out.tools.append( d.name ?: "" );
 			if ( f.event == "suspended" )
@@ -1427,7 +1442,107 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * One question to an agent's running web API: { ok, agent, thread, answer, pending } or { ok: false, why: "precondition"|"failed", error, agent, output }. `thread` keeps a conversation going; "" makes a new one (bxos- and 12 hex digits).
+	 * A short id of the calls a run waits for, so that an answer can be refused when something else is waiting by then (pure).
+	 *
+	 * @param calls The calls, [ { tool, args } ].
+	 *
+	 * @return The id, or "" when there is no call.
+	 */
+	string function fingerprint( required array calls ) {
+		return arguments.calls.len() ? hash( canonical( arguments.calls ) ) : "";
+	}
+
+	/**
+	 * A value as one text with the keys of every struct in order (pure).
+	 *
+	 * @param value A struct, an array, a simple value or null.
+	 *
+	 * @return The text.
+	 */
+	private string function canonical( value ) {
+		if ( isNull( arguments.value ) )
+			return "null";
+		if ( isStruct( arguments.value ) ) {
+			var keys = [];
+			for ( var key in arguments.value )
+				keys.append( key );
+			keys.sort( "textNoCase" );
+			var pairs = [];
+			for ( var key in keys )
+				pairs.append(
+					jsonSerialize( lCase( key ) ) & ":" & canonical( arguments.value[ key ] )
+				);
+			return "{" & pairs.toList( "," ) & "}";
+		}
+		if ( isArray( arguments.value ) ) {
+			var items = [];
+			for ( var item in arguments.value )
+				items.append( canonical( item ) );
+			return "[" & items.toList( "," ) & "]";
+		}
+		return jsonSerialize( toString( arguments.value ) );
+	}
+
+	/**
+	 * Asks an agent's server what a thread waits for, without answering it.
+	 *
+	 * @param project The agent project.
+	 * @param thread The thread id.
+	 *
+	 * @return A struct { ok, pending, calls: [ { tool, args } ] }; ok is false when the server could not say.
+	 */
+	struct function waitingOn( required struct project, required string thread ) {
+		var r = new bxos.util.Http( variables.proc ).request(
+			"GET",
+			webUrl( arguments.project ) & "__bxagents/pending?threadId=" & urlEncodedFormat( arguments.thread ),
+			"",
+			20
+		);
+		var out = {
+			ok: false,
+			pending: false,
+			calls: []
+		};
+		if ( !r.ok )
+			return out;
+		try {
+			var answered = jsonDeserialize( r.body );
+			out.pending = answered.pending ? true : false;
+			for ( var a in answered.pendingActions ?: [] )
+				out.calls.append( {
+					tool: a.toolName ?: "",
+					args: a.toolArgs ?: {}
+				} );
+			out.ok = true;
+		} catch ( any e ) {
+			out.ok = false;
+		}
+		return out;
+	}
+
+	/**
+	 * Keeps the list of waiting approvals true after a question or an answer: the thread stays on it while the server
+	 * says something waits there (or cannot say), and leaves it otherwise.
+	 *
+	 * @param project The agent project.
+	 * @param thread The thread id.
+	 *
+	 * @return Nothing.
+	 */
+	function settle( required struct project, required string thread ) {
+		var waiting = waitingOn( arguments.project, arguments.thread );
+		if ( waiting.ok && !waiting.pending )
+			variables.approvals.remove( arguments.thread );
+		else
+			variables.approvals.record( arguments.thread, arguments.project.name );
+	}
+
+	/**
+	 * One question to an agent's running web API: { ok, agent, thread, answer, pending, replaced } or
+	 * { ok: false, why: "precondition"|"failed", error, agent, output }. `thread` keeps a conversation going; "" makes a new
+	 * one (bxos- and 12 hex digits). The thread is noted as waiting before the question is sent, so a request for approval
+	 * is found even when the caller stops listening. replaced lists the tools of an earlier request on this thread that the
+	 * new one took the place of (the server keeps one per thread).
 	 *
 	 * @param text The text.
 	 * @param agent The agent.
@@ -1471,6 +1586,17 @@ class extends="bxos.core.BaseModel" {
 					12
 				)
 			);
+		var earlier = {
+			pending: false,
+			calls: []
+		};
+		if ( !structIsEmpty( variables.approvals.entry( t ) ) )
+			earlier = waitingOn( p, t );
+		variables.approvals.record(
+			t,
+			p.name,
+			true
+		);
 		var r = api(
 			p,
 			"invoke",
@@ -1480,21 +1606,43 @@ class extends="bxos.core.BaseModel" {
 			},
 			600
 		);
-		if ( !r.ok )
+		if ( !r.ok ) {
+			// with no answer at all (status 0) the server may still be working: the thread stays on the list
+			if ( r.status != 0 )
+				settle( p, t );
+			var why = "HTTP " & r.status;
+			if ( r.status == 500 ) {
+				var repaired = repairApprovalMode( p );
+				if ( len( repaired ) ) {
+					restartIfRunning( p.name );
+					why = repaired & " " & p.name & " is restarting: ask again in a minute.";
+				}
+			}
 			return {
 				ok: false,
 				why: "failed",
-				error: "HTTP " & r.status,
+				error: why,
 				output: left( r.body, 500 ),
 				agent: p.name
 			};
+		}
 		var s = invokeSummary( r.body );
+		var replaced = [];
+		if ( s.pending.len() ) {
+			variables.approvals.record( t, p.name );
+			if ( earlier.pending && fingerprint( earlier.calls ) != fingerprint( s.pending ) )
+				replaced = earlier.calls.map( ( call ) => call.tool );
+		} else if ( earlier.pending )
+			settle( p, t );
+		else
+			variables.approvals.remove( t );
 		return {
 			ok: true,
 			agent: p.name,
 			thread: t,
 			answer: s.answer,
-			pending: s.pending
+			pending: s.pending,
+			replaced: replaced
 		};
 	}
 
@@ -1534,6 +1682,10 @@ class extends="bxos.core.BaseModel" {
 				[ "error: " & a.agent & " did not answer (" & a.error & ")" ]
 			);
 		var lines = len( a.answer ) ? [ a.answer ] : [];
+		if ( a.replaced.len() )
+			lines.append(
+				"The earlier request (" & a.replaced.toList( ", " ) & ") was replaced and will not run."
+			);
 		for ( var l in pendingLines(
 			a.pending,
 			a.agent,
@@ -1546,10 +1698,131 @@ class extends="bxos.core.BaseModel" {
 				agent: a.agent,
 				thread: a.thread,
 				answer: a.answer,
-				pending: a.pending
+				pending: a.pending,
+				id: fingerprint( a.pending ),
+				replaced: a.replaced
 			},
 			false,
 			lines
+		);
+	}
+
+	/**
+	 * What waits for an answer: the noted threads (or one thread), each asked from its agent's server now.
+	 *
+	 * @param thread A thread id, or "" (default) for every noted one.
+	 *
+	 * @return A struct { waiting: [ { agent, thread, calls, id } ], working: [ thread ], unchecked: [ thread ] }:
+	 *         working threads are still being answered, unchecked ones belong to an agent that did not say (stopped or
+	 *         not reachable). A thread on none of the three has nothing waiting and can not be approved.
+	 */
+	struct function pendingData( string thread = "" ) {
+		var out = {
+			waiting: [],
+			working: [],
+			unchecked: []
+		};
+		var noted = [];
+		if ( !len( arguments.thread ) )
+			noted = variables.approvals.entries();
+		else if ( variables.approvals.valid( arguments.thread ) ) {
+			var one = variables.approvals.entry( arguments.thread );
+			noted = [
+				structIsEmpty( one )
+					? {
+						thread: arguments.thread,
+						agent: "",
+						asking: false,
+						age: 0
+					}
+					: one
+			];
+		}
+		if ( !noted.len() )
+			return out;
+		var st = load();
+		var list = projects( st );
+		for ( var entry in noted ) {
+			var p = pick(
+				list,
+				entry.agent,
+				st
+			);
+			var waiting = {
+				ok: false,
+				pending: false,
+				calls: []
+			};
+			if ( !structIsEmpty( p ) && running( p ) )
+				waiting = waitingOn( p, entry.thread );
+			if ( !waiting.ok )
+				out.unchecked.append( entry.thread );
+			else if ( waiting.pending ) {
+				variables.approvals.record( entry.thread, p.name );
+				out.waiting.append(
+					{
+						agent: p.name,
+						thread: entry.thread,
+						calls: waiting.calls,
+						id: fingerprint( waiting.calls )
+					}
+				);
+			} else if ( entry.asking && entry.age < 900 )
+				out.working.append( entry.thread );
+			else
+				variables.approvals.remove( entry.thread );
+		}
+		return out;
+	}
+
+	/**
+	 * `ai agents pending`: prints what waits for an answer.
+	 *
+	 * @param thread A thread id, or "" (default) for every noted one.
+	 *
+	 * @return The result, with the data of pendingData().
+	 */
+	function pending( string thread = "" ) {
+		var found = pendingData( arguments.thread );
+		var lines = [];
+		for ( var w in found.waiting )
+			for ( var l in pendingLines(
+				w.calls,
+				w.agent,
+				w.thread
+			) )
+				lines.append( l );
+		if ( !lines.len() )
+			lines.append( "Nothing waits for your approval." );
+		return variables.out.say(
+			"ok",
+			found,
+			false,
+			lines
+		);
+	}
+
+	/**
+	 * Says that a request can not be answered any more; nothing was run.
+	 *
+	 * @param agent The agent's name.
+	 * @param thread The thread id, which leaves the list.
+	 *
+	 * @return The failed result, with data { agent, thread, expired: true, error }.
+	 */
+	private function expired( required string agent, required string thread ) {
+		variables.approvals.remove( arguments.thread );
+		var message = "That request expired: " & arguments.agent & " was restarted, or it was already answered. Nothing was run. Ask again.";
+		return variables.out.say(
+			"precondition",
+			{
+				agent: arguments.agent,
+				thread: arguments.thread,
+				expired: true,
+				error: message
+			},
+			false,
+			[ message ]
 		);
 	}
 
@@ -1559,12 +1832,14 @@ class extends="bxos.core.BaseModel" {
 	 * @param thread The thread.
 	 * @param decision The decision.
 	 * @param agent The agent.
+	 * @param expect The id of the request that was shown (see fingerprint()), or "" (default) to answer whatever waits.
 	 * @return The result.
 	 */
 	function decide(
 		thread,
 		decision,
-		agent
+		agent,
+		string expect = ""
 	) {
 		if ( !len( arguments.thread ) )
 			return variables.out.usage(
@@ -1573,13 +1848,47 @@ class extends="bxos.core.BaseModel" {
 		var st = load();
 		var p = pick(
 			projects( st ),
-			arguments.agent,
+			len( arguments.agent )
+				? arguments.agent
+				: ( variables.approvals.entry( arguments.thread ).agent ?: "" ),
 			st
 		);
 		if ( structIsEmpty( p ) )
 			return variables.out.precondition( noAgent( arguments.agent ) );
 		if ( !running( p ) )
 			return variables.out.precondition( p.name & " is not running" );
+		if ( len( arguments.expect ) ) {
+			var now = waitingOn( p, arguments.thread );
+			if ( !now.ok )
+				return variables.out.failed(
+					"Could not check what " & p.name & " waits for, so nothing was run"
+				);
+			if ( !now.pending )
+				return expired( p.name, arguments.thread );
+			if ( fingerprint( now.calls ) != arguments.expect ) {
+				var changed = "The request changed since it was shown, so nothing was run. Check it again.";
+				var refusal = [ changed ];
+				for ( var l in pendingLines(
+					now.calls,
+					p.name,
+					arguments.thread
+				) )
+					refusal.append( l );
+				return variables.out.say(
+					"precondition",
+					{
+						agent: p.name,
+						thread: arguments.thread,
+						changed: true,
+						pending: now.calls,
+						id: fingerprint( now.calls ),
+						error: changed
+					},
+					false,
+					refusal
+				);
+			}
+		}
 		var r = api(
 			p,
 			"resume",
@@ -1589,7 +1898,11 @@ class extends="bxos.core.BaseModel" {
 			},
 			900
 		);
-		if ( !r.ok )
+		if ( !r.ok && r.status == 403 && find( "not_your_run", r.body ) )
+			return expired( p.name, arguments.thread );
+		if ( !r.ok ) {
+			if ( r.status != 0 )
+				settle( p, arguments.thread );
 			return variables.out.say(
 				"failed",
 				{
@@ -1600,9 +1913,26 @@ class extends="bxos.core.BaseModel" {
 				false,
 				[ "error: " & p.name & " did not take the answer (HTTP " & r.status & ")" ]
 			);
+		}
 		var s = resumeSummary( r.body );
+		if ( s.pending.len() )
+			variables.approvals.record( arguments.thread, p.name );
+		else if ( len( s.error ) )
+			settle( p, arguments.thread );
+		else
+			variables.approvals.remove( arguments.thread );
+		var word = arguments.decision == "reject" ? "Rejected" : "Approved";
+		var data = {
+			agent: p.name,
+			thread: arguments.thread,
+			decision: arguments.decision,
+			ran: s.tools,
+			answer: s.answer,
+			pending: s.pending,
+			id: fingerprint( s.pending )
+		};
 		var lines = [
-			( arguments.decision == "reject" ? "Rejected." : "Approved." ) & (
+			word & ( len( s.error ) ? ", but it failed: " & s.error & "." : "." ) & (
 				s.tools.len() ? " Ran: " & s.tools.toList( ", " ) : ""
 			)
 		];
@@ -1614,19 +1944,91 @@ class extends="bxos.core.BaseModel" {
 			arguments.thread
 		) )
 			lines.append( l );
+		if ( len( s.error ) )
+			data.error = s.error;
 		return variables.out.say(
-			"ok",
-			{
-				agent: p.name,
-				thread: arguments.thread,
-				decision: arguments.decision,
-				ran: s.tools,
-				answer: s.answer,
-				pending: s.pending
-			},
+			len( s.error ) ? "failed" : "ok",
+			data,
 			false,
 			lines
 		);
+	}
+
+	/**
+	 * Boxy's own settings file with `mode: cli` under the approval step changed to `mode: web` (pure).
+	 *
+	 * @param text The file's text (bx-agents writes JSON flow style, a person may write YAML).
+	 *
+	 * @return The new text, or the same text when there is nothing to change.
+	 */
+	string function webApprovalText( required string text ) {
+		var fixed = arguments.text;
+		if ( !find( "humanInTheLoop", fixed ) )
+			return fixed;
+		// the value is spliced by position: a replacement with group numbers is written differently on MatchBox and BoxLang
+		var pattern = "mode[""']?[ \t]*:[ \t]*[""']?(cli)([""',} \t\r\n]|$)";
+		var found = reFind(
+			pattern,
+			fixed,
+			1,
+			true
+		);
+		while ( found.pos[ 1 ] > 0 ) {
+			var at = found.pos[ 2 ];
+			fixed = left( fixed, at - 1 ) & "web" & mid(
+				fixed,
+				at + 3,
+				len( fixed )
+			);
+			found = reFind(
+				pattern,
+				fixed,
+				1,
+				true
+			);
+		}
+		return fixed;
+	}
+
+	/**
+	 * Says whether Boxy's settings still hold the removed "Approve in: Chat only" (`mode: cli`), which makes every action
+	 * that needs approval fail while Boxy runs as a service.
+	 *
+	 * @param project The agent project.
+	 *
+	 * @return True for Boxy with that setting.
+	 */
+	boolean function chatOnlyApproval( required struct project ) {
+		var file = agentDataHome( arguments.project ) & "/Agent.yml";
+		if ( arguments.project.name != "Boxy" || !fileExists( file ) )
+			return false;
+		var text = fileRead( file );
+		return compare( webApprovalText( text ), text ) != 0;
+	}
+
+	/**
+	 * Changes "Approve in: Chat only" to "Chat and web" in Boxy's settings, keeping a copy of the file in
+	 * ~/.bxagents/Boxy/backups/. The caller tells the person with the text this returns, and restarts Boxy.
+	 *
+	 * @param project The agent project.
+	 *
+	 * @return What was changed, as a sentence for the person, or "" when nothing was.
+	 */
+	string function repairApprovalMode( required struct project ) {
+		if ( !chatOnlyApproval( arguments.project ) )
+			return "";
+		var home = agentDataHome( arguments.project );
+		var file = home & "/Agent.yml";
+		var backup = home & "/backups/" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" );
+		directoryCreate(
+			backup,
+			true,
+			true
+		);
+		var text = fileRead( file );
+		fileWrite( backup & "/Agent.yml", text );
+		fileWrite( file, webApprovalText( text ) );
+		return "Changed ""Approve in"" from Chat only to Chat and web in " & file & ": Chat only was removed, because with it every action that needs approval failed. The old file is in " & backup & ".";
 	}
 
 	// ---- Boxy ----
@@ -1697,7 +2099,15 @@ class extends="bxos.core.BaseModel" {
 			changed: changed,
 			backup: ""
 		};
-		if ( !changed.len() )
+		var boxy = {
+			name: "Boxy",
+			path: arguments.path
+		};
+		var chatOnly = chatOnlyApproval( boxy );
+		var chatOnlyPlan = "Change ""Approve in"" from Chat only to Chat and web in " & agentDataHome(
+			boxy
+		) & "/Agent.yml (a copy is kept): Chat only was removed, because with it every action that needs approval failed";
+		if ( !changed.len() && !chatOnly )
 			return variables.out.say(
 				"ok",
 				data,
@@ -1705,11 +2115,15 @@ class extends="bxos.core.BaseModel" {
 				[ "Boxy in " & arguments.path & " is up to date. Start it: bxos ai agents start Boxy" ]
 			);
 		var backup = arguments.path & "/backups/" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" );
-		var plan = [
-			"Update " & changed.toList( ", " ) & " in " & arguments.path,
-			"Keep a copy of each file that is there now in " & backup,
-			"Your settings in ~/.bxagents/Boxy/Agent.yml stay as they are"
-		];
+		var plan = changed.len()
+			? [
+				"Update " & changed.toList( ", " ) & " in " & arguments.path,
+				"Keep a copy of each file that is there now in " & backup
+			]
+			: [];
+		plan.append(
+			chatOnly ? chatOnlyPlan : "Your settings in ~/.bxagents/Boxy/Agent.yml stay as they are"
+		);
 		if ( !arguments.yes || arguments.dry )
 			return variables.out.plan(
 				"Update Boxy",
@@ -1739,7 +2153,10 @@ class extends="bxos.core.BaseModel" {
 				res.text( "templates/agents/boxy/" & f )
 			);
 		}
-		var lines = [ "Updated Boxy: " & changed.toList( ", " ) & "." ];
+		var lines = changed.len() ? [ "Updated Boxy: " & changed.toList( ", " ) & "." ] : [];
+		var repaired = repairApprovalMode( boxy );
+		if ( len( repaired ) )
+			lines.append( repaired );
 		if ( len( data.backup ) )
 			lines.append( "What was there is in " & data.backup );
 		if ( !arguments.noStart && restartIfRunning( "Boxy" ) )

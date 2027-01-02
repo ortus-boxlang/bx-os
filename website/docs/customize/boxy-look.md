@@ -48,7 +48,7 @@ The Control Center has a Boxy page (`bxos tui boxy`): Enter on an outfit puts it
 
 Install Voxtype (`bxos dictation setup voxtype`), then **hold Super+Comma, speak, let go**. The Copilot key (Super+Shift+F23) does the same. In the Mac key style the key is Super+Ctrl+Slash, since Super+Comma is Preferences there. The bar's Boxy tab has a Talk button as well.
 
-Your words go to Boxy like a typed question. The answer comes as a notice. **If Boxy wants to change something, it waits for you on screen: approving is never done by voice.**
+Your words go to Boxy like a typed question. The answer comes as a notice. **If Boxy wants to change something, the Boxy panel opens with Approve and Reject: approving is never done by voice.**
 
 ## Let it speak
 

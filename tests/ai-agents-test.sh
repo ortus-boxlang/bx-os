@@ -30,12 +30,13 @@ stub curl 'echo "curl $*" >> "$LOG"
 case "$*" in
   *forgebox.test/api/v1/entry/bx-agents*) if [[ -e "$STATE/stable" ]]; then printf "{\"data\":{\"versions\":[{\"version\":\"1.1.0-snapshot\"},{\"version\":\"1.0.0\"}]}}"; else printf "{\"data\":{\"versions\":[{\"version\":\"1.0.0-snapshot\"}]}}"; fi ;;
   *127.0.0.1:8790/__bxagents/invoke*) if [[ "$*" == *lock* ]]; then printf "{\"output\":{\"data\":{\"pendingActions\":[{\"toolName\":\"screen_lock\",\"toolArgs\":{}}],\"assistantMessage\":{\"content\":\"\"}}},\"success\":true}\n200"; else printf "{\"output\":\"Your battery is at 80 percent.\",\"success\":true}\n200"; fi ;;
-  *127.0.0.1:8790/__bxagents/resume*) if [[ "$*" == *reject* ]]; then printf "event: chunk\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK, I left it.\"}}]}\n\nevent: done\ndata: [DONE]\n\n\n200"; else printf "event: tool\ndata: {\"name\":\"screen_lock\",\"status\":\"ok\"}\n\nevent: chunk\ndata: {\"choices\":[{\"delta\":{\"content\":\"Locked.\"}}]}\n\nevent: done\ndata: [DONE]\n\n\n200"; fi ;;
+  *127.0.0.1:8790/__bxagents/pending*) if [[ "$(cat "$STATE/waiting" 2>/dev/null)" == true ]]; then printf "{\"pending\":true,\"pendingActions\":[{\"toolName\":\"screen_lock\",\"toolArgs\":{}}],\"success\":true}\n200"; else printf "{\"pending\":false,\"pendingActions\":[],\"success\":true}\n200"; fi ;;
+  *127.0.0.1:8790/__bxagents/resume*) if [[ -e "$STATE/forbid" ]]; then printf "{\"code\":\"not_your_run\",\"success\":false}\n403"; elif [[ -e "$STATE/breaks" ]]; then printf "event: error\ndata: {\"message\":\"the screen would not lock\"}\n\n\n200"; elif [[ "$*" == *reject* ]]; then printf "event: chunk\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK, I left it.\"}}]}\n\nevent: done\ndata: [DONE]\n\n\n200"; else printf "event: tool\ndata: {\"name\":\"screen_lock\",\"status\":\"ok\"}\n\nevent: chunk\ndata: {\"choices\":[{\"delta\":{\"content\":\"Locked.\"}}]}\n\nevent: done\ndata: [DONE]\n\n\n200"; fi ;;
   *) exit 7 ;;
 esac'
 stub foot 'echo "foot $*" >> "$LOG"'
 stub xdg-open 'echo "xdg-open $*" >> "$LOG"'
-run() { env HOME="$H" BXOS_SELF="$binary" BOXLANG_HOME="$BL" STATE="$tmp/state" PATH="$tmp/bin:$PATH" BXOS_BXAGENTS="$tmp/bin/bxAgents" BXOS_MINISERVER="$tmp/bin/boxlang-miniserver" \
+run() { env HOME="$H" XDG_STATE_HOME="$tmp/state" BXOS_SELF="$binary" BOXLANG_HOME="$BL" STATE="$tmp/state" PATH="$tmp/bin:$PATH" BXOS_BXAGENTS="$tmp/bin/bxAgents" BXOS_MINISERVER="$tmp/bin/boxlang-miniserver" \
 	BXOS_BOXLANG_JARS="$tmp/jars" BXOS_FORGEBOX_API="http://forgebox.test/api/v1" BXAGENTS_USER_CONFIG="$H/.bxagents/Agent.yml" "$binary" "$@"; }
 yml="$H/.bxagents/Agent.yml"
 
@@ -138,6 +139,14 @@ grep -q '^# mine' "$H/Agents/Boxy/instructions.md" || fail 'the update plan chan
 run ai agents setup --yes --no-start >/dev/null
 for f in instructions.md gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "refresh: $f is the template's"; done
 grep -q '^# mine' "$H"/Agents/Boxy/backups/*/instructions.md || fail 'the changed file was backed up'
+# "Approve in: Chat only" was removed: setup changes it, says so and keeps a copy
+mine="$H/.bxagents/Boxy/Agent.yml"; mkdir -p "$(dirname "$mine")"; echo 'middleware: [{"humanInTheLoop":{"tools":["screen_lock"],"mode":"cli"}}]' > "$mine"
+out="$(run ai agents setup || true)"; [[ "$out" == *"Chat only to Chat and web"* ]] || fail "the plan names the change: $out"
+grep -q '"mode":"cli"' "$mine" || fail 'the plan changed the settings'
+out="$(run ai agents setup --yes --no-start)"; [[ "$out" == *"Chat only to Chat and web"* ]] || fail "setup says what it changed: $out"
+grep -q '"mode":"web"' "$mine" && grep -q '"mode":"cli"' "$H"/.bxagents/Boxy/backups/*/Agent.yml || fail "changed, with a copy: $(cat "$mine")"
+run ai agents setup --yes --no-start | grep -q 'up to date' || fail 'nothing left to change'
+rm -rf "$H/.bxagents/Boxy"
 # a Boxy from before it was YAML is not touched
 mv "$H/Agents/Boxy/Agent.yml" "$tmp/Agent.yml"; : > "$H/Agents/Boxy/Agent.bx"
 out="$(run ai agents setup --yes 2>&1 || true)"; [[ "$out" == *"old Agent.bx project"* && "$out" == *"Remove that folder"* ]] || fail "an old Boxy: $out"
@@ -160,6 +169,30 @@ run ai agents approve t1 --json | jq -e '.data.ran == ["screen_lock"] and .data.
 grep -q '"decision":"approve"' "$LOG" || fail 'approve sends approve'
 run ai agents reject t1 | grep -q 'OK, I left it.' || fail 'reject'
 run ai agents approve t1 --session >/dev/null; grep -q '"decision":"approve_session"' "$LOG" || fail 'approve --session'
+
+# what waits: noted per thread, privately, and always asked from the server; an answer names the request that was shown
+noted="$tmp/state/bxos/boxy-pending"
+printf 'true' > "$tmp/state/waiting"
+out="$(run ai agents ask please lock the screen --thread=t2 --json)"; id="$(jq -r .data.id <<<"$out")"; [[ -n "$id" && "$id" != null ]] || fail "ask gives the id: $out"
+[[ "$(stat -c %a "$noted")" == 700 && "$(stat -c %a "$noted/t2.json")" == 600 ]] || fail "the list is private: $(ls -la "$noted")"
+! grep -q 'lock' "$noted/t2.json" || fail "the list holds words or tools: $(cat "$noted/t2.json")"
+run ai agents pending --json | jq -e '[.data.waiting[] | select(.thread == "t2" and .id == "'"$id"'" and .calls[0].tool == "screen_lock")] | length == 1' >/dev/null || fail "pending: $(run ai agents pending --json)"
+: > "$LOG"; [[ "$(code ai agents approve t2 --expect=somethingelse)" == 4 ]] || fail 'approve of a request that changed'
+! grep -q '__bxagents/resume' "$LOG" || fail 'a changed request was answered'
+run ai agents approve t2 --expect="$id" --json | jq -e '.data.ran == ["screen_lock"]' >/dev/null || fail 'approve of the request shown'
+[[ ! -e "$noted/t2.json" ]] || fail 'an answered thread stays on the list'
+# gone (a restart, or answered elsewhere): nothing is run, and it says so
+run ai agents ask please lock the screen --thread=t3 >/dev/null; printf 'false' > "$tmp/state/waiting"; : > "$LOG"
+out="$(run ai agents approve t3 --expect="$id" --json || true)"; jq -e '.ok == false and .data.expired == true and (.data.error | test("expired"))' <<<"$out" >/dev/null || fail "an expired request: $out"
+! grep -q '__bxagents/resume' "$LOG" || fail 'an expired request was answered'
+printf 'true' > "$tmp/state/waiting"; run ai agents ask please lock the screen --thread=t4 >/dev/null; printf 'false' > "$tmp/state/waiting"
+run ai agents pending --json | jq -e '.data.waiting == []' >/dev/null || fail 'a stale entry is listed'
+[[ ! -e "$noted/t4.json" ]] || fail 'a stale entry is kept'
+touch "$tmp/state/forbid"; out="$(run ai agents approve t5 || true)"; [[ "$out" == *"That request expired"* ]] || fail "a 403 says it expired: $out"; rm "$tmp/state/forbid"
+# a failure after the decision is not a success
+touch "$tmp/state/breaks"; [[ "$(code ai agents approve t6)" == 6 ]] || fail 'a failed run exits 6'
+out="$(run ai agents approve t6 || true)"; [[ "$out" == *"Approved, but it failed: the screen would not lock"* ]] || fail "a failed run says so: $out"
+rm "$tmp/state/breaks"
 run ai agents stop Boxy >/dev/null; [[ "$(code ai agents ask hello)" == 4 ]] || fail 'ask while stopped'
 
 # the skills Boxy saved: flagged until reviewed, flagged again when it saves over one
