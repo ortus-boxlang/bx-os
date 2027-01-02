@@ -81,6 +81,7 @@ grep -qx 'HOOKS=(base udev plymouth microcode modconf memdisk archiso archiso_lo
 for f in bxos.plymouth bxos.script logo.png glow.png dot.png; do [[ -s "$P/airootfs/usr/share/plymouth/themes/bxos/$f" ]] || fail "the splash theme lacks $f"; done
 grep -qx 'Theme=bxos' "$P/airootfs/etc/plymouth/plymouthd.conf" || fail 'plymouthd.conf does not pick the BxOS theme'
 grep -qx plymouth "$P/packages.x86_64" || fail 'packages.x86_64 lacks plymouth'
+grep -qx archlinuxarm-keyring "$P/packages.x86_64" && fail 'x86_64 has no archlinuxarm-keyring'
 grep -q 'usr/share/plymouth/themes/bxos/bxos.script' "$P/live-only.txt" || fail 'the splash theme is not live-only'
 # the network: NetworkManager (with wait-online) in place of systemd-networkd; iwd stays as its Wi-Fi backend
 sd="$P/airootfs/etc/systemd/system"
@@ -165,6 +166,7 @@ iso "${common[@]}" ARCH=aarch64 PROFILE="$P" PKG_DIR="$tmp/pkgs" HOST_PACMAN_CON
 grep -qx linux-aarch64 "$P/packages.aarch64" || fail 'aarch64 uses linux-aarch64'
 grep -qx linux "$P/packages.aarch64" && fail 'aarch64 has no linux'
 grep -qx linux-dtbs "$P/packages.aarch64" && fail 'aarch64 has no linux-dtbs'
+grep -qx archlinuxarm-keyring "$P/packages.aarch64" || fail 'aarch64 ships archlinuxarm-keyring, so pacstrap trusts Arch Linux ARM packages'
 grep -q "'-Xbcj' 'arm64'" "$P/profiledef.sh" || fail 'aarch64 packs with -Xbcj arm64'
 grep -q 'Exec = /bin/cp /boot/Image /boot/vmlinuz-linux' "$P/airootfs/etc/pacman.d/hooks/00-vmlinuz.hook" || fail 'the kernel copy hook'
 grep -q '^DisableSandbox' "$P/pacman.conf" || fail 'the Arch Linux ARM pacman.conf turns the sandbox off'

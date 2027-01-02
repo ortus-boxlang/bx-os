@@ -385,14 +385,14 @@ install_mocks; fresh_home
 if out="$(MOCK_SYU_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: pacman failure ignored' >&2; exit 1; fi
 need "$out" 'pacman failed; nothing else was changed'; refuse "$(cat "$tmp/pacman.log")" 'S --noconfirm --needed yay'
 [[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 1 ]] || { echo 'FAIL: a failure that is not a download was tried again' >&2; exit 1; }
-# A stalled mirror ("Operation too slow") is tried again, up to 3 times: two stalls then a good run installs; three stalls fail.
+# A stalled mirror ("Operation too slow") is tried again, up to 5 times: four stalls then a good run installs; five stalls fail.
 install_mocks; fresh_home
-out="$(MOCK_SYU_STALL=2 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)" || { echo "FAIL: two stalled downloads were not tried again: $out" >&2; exit 1; }
-[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 3 ]] || { echo 'FAIL: expected 3 pacman runs after 2 stalls' >&2; exit 1; }
-need "$out" 'a download failed (try 1 of 3)'; need "$out" 'a download failed (try 2 of 3)'
+out="$(MOCK_SYU_STALL=4 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)" || { echo "FAIL: four stalled downloads were not tried again: $out" >&2; exit 1; }
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 5 ]] || { echo 'FAIL: expected 5 pacman runs after 4 stalls' >&2; exit 1; }
+need "$out" 'a download failed (try 1 of 5)'; need "$out" 'a download failed (try 4 of 5)'
 install_mocks; fresh_home
-if out="$(MOCK_SYU_STALL=3 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: three stalled downloads passed' >&2; exit 1; fi
-[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 3 ]] || { echo 'FAIL: more than 3 pacman runs' >&2; exit 1; }
+if out="$(MOCK_SYU_STALL=5 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: five stalled downloads passed' >&2; exit 1; fi
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 5 ]] || { echo 'FAIL: more than 5 pacman runs' >&2; exit 1; }
 need "$out" 'pacman failed; nothing else was changed'
 # At a terminal a stall is not tried again: the person sees pacman's own answer.
 install_mocks; fresh_home

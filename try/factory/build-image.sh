@@ -214,19 +214,21 @@ host_setup() {
 CA_FILE=${CA:-/ca.crt}
 # chroot_run CMD...: a command in the image, with the build's proxy settings
 chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" no_proxy="${no_proxy:-}" NO_PROXY="${NO_PROXY:-}" "$@"; }
-# pac_retry COMMAND...: a pacman download (sync or install), tried up to 3 times when the mirror stalls or fails ("Operation too slow",
-# "failed retrieving file"), waiting 10 s, then 20 s (PAC_RETRY_WAIT seconds, times the try); pacman keeps what it already has, so a
-# retry fetches only the rest. Any other failure returns at once. Output goes where the caller sends it.
+# pac_retry COMMAND...: a pacman download (sync or install), tried up to 5 times when the mirror stalls or fails ("Operation too slow",
+# "failed retrieving file", a connection that times out), waiting 15 s, then twice as long each time: 30, 60 and 120 s, about 4 minutes
+# in all, so a mirror that refuses connections for a minute or two (the dated archive under load) has time to come back (PAC_RETRY_WAIT
+# is the first wait in seconds); pacman keeps what it already has, so a retry fetches only the rest. Any other failure
+# returns at once. Output goes where the caller sends it.
 pac_retry() {
-	local try rc=0 log pause=${PAC_RETRY_WAIT:-10}
+	local try rc=0 log pause=${PAC_RETRY_WAIT:-15} tries=5
 	log=$(mktemp)
-	for try in 1 2 3; do
+	for (( try = 1; try <= tries; try++ )); do
 		set +e; "$@" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}; set -e
 		(( rc == 0 )) && break
 		grep -qiE 'failed retrieving file|failed to retrieve some files|failed to synchroni[sz]e|operation too slow|could not resolve host|timed out' "$log" || break
-		(( try < 3 )) || break
-		echo "pacman: a download failed (try $try of 3); trying again in $(( pause * try )) s" >&2
-		sleep $(( pause * try ))
+		(( try < tries )) || break
+		echo "pacman: a download failed (try $try of $tries); trying again in $(( pause << (try - 1) )) s" >&2
+		sleep $(( pause << (try - 1) ))
 	done
 	rm -f "$log"
 	return "$rc"
