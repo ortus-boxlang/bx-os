@@ -207,16 +207,27 @@ local function applyAll()
 			table.insert(pages, page)
 		end
 	end
-	table.sort(pages)
+	-- Look and Voice go first, so the last page, which carries the restart, is one that needs it whenever any does
+	local function ownPage(page)
+		return page == "look" or page == "voice"
+	end
+	table.sort(pages, function(a, b)
+		if ownPage(a) ~= ownPage(b) then
+			return ownPage(a)
+		end
+		return a < b
+	end)
 	if #pages == 0 then
 		return
 	end
 	P:set({ busy = true, notice = { text = "Applying" } })
 	local function step(i)
 		local page = pages[i]
-		local own = page == "look" or page == "voice"
-		apply(page, P.state.pending[page], not own and i == #pages, function(_, why)
+		apply(page, P.state.pending[page], not ownPage(page) and i == #pages, function(_, why)
 			if why ~= nil then
+				if i < #pages then
+					why = why .. " Still to apply: " .. table.concat(pages, ", ", i + 1) .. "."
+				end
 				say(why, true)
 				reload()
 				return

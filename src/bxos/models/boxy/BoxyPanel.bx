@@ -176,6 +176,11 @@ class extends="bxos.core.BaseModel" {
 				]
 			);
 		var written = [];
+		// what has still to be written, in the order it is written: what is left of it when a write fails is named
+		var waiting = own ? duplicate( keys ) : duplicate( composed.unsets );
+		if ( !own )
+			for ( var item in composed.sets )
+				waiting.append( item.key );
 		if ( own )
 			for ( var key in keys ) {
 				var one = variables.settings.write(
@@ -184,7 +189,12 @@ class extends="bxos.core.BaseModel" {
 					arguments.area
 				);
 				if ( !one.ok )
-					return partial( one.error, written );
+					return partial(
+						one.error,
+						written,
+						waiting
+					);
+				waiting.deleteAt( 1 );
 				written.append( key );
 			}
 		else {
@@ -195,7 +205,12 @@ class extends="bxos.core.BaseModel" {
 					key
 				] );
 				if ( !removed.ok )
-					return partial( removed.error, written );
+					return partial(
+						removed.error,
+						written,
+						waiting
+					);
+				waiting.deleteAt( 1 );
 				written.append( key );
 			}
 			for ( var item in composed.sets ) {
@@ -203,8 +218,10 @@ class extends="bxos.core.BaseModel" {
 				if ( !done.ok )
 					return partial(
 						done.error & ( len( done.hint ) ? " (" & done.hint & ")" : "" ),
-						written
+						written,
+						waiting
 					);
+				waiting.deleteAt( 1 );
 				written.append( item.key );
 			}
 		}
@@ -521,15 +538,20 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param error Why.
 	 * @param written The keys already written.
+	 * @param waiting The keys not written, the one that failed first.
 	 *
-	 * @return The failure, naming what was already saved.
+	 * @return The failure, naming the key that failed, what was not saved and what was already saved.
 	 */
-	private function partial( required string error, required array written ) {
+	private function partial(
+		required string error,
+		required array written,
+		required array waiting
+	) {
 		return fail(
 			"failed",
-			arguments.error & (
-				arguments.written.len() ? " (already saved: " & arguments.written.toList( ", " ) & ")" : ""
-			)
+			"Could not save " & arguments.waiting[ 1 ] & ": " & arguments.error & " (not saved: " & arguments.waiting.toList(
+				", "
+			) & ( arguments.written.len() ? "; already saved: " & arguments.written.toList( ", " ) : "" ) & ")"
 		);
 	}
 
@@ -737,7 +759,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * What a feature uses when it is turned on and the settings do not say: taken from the Agent.yml BxOS ships for Boxy.
 	 *
-	 * @return { askTools, redactors }: arrays of names (empty when the shipped file cannot be read).
+	 * @return { askTools, redactors, home }: arrays of names (empty when the shipped file cannot be read) and the person's home folder.
 	 */
 	struct function defaults() {
 		var text = "";
@@ -747,6 +769,7 @@ class extends="bxos.core.BaseModel" {
 			text = "";
 		}
 		return {
+			home: new bxos.util.Env().get( "HOME", "" ),
 			askTools: flowList(
 				text,
 				"humanInTheLoop",

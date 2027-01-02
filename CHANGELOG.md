@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Channels**: the bleeding-edge channel is now `snapshot` (it was `beta`) everywhere: `bxos update channel`, the installer's `--channel` and `--source`, the S3 folder `bxos/snapshot/`, and the `latest.json` key of the Try images and the ISO. `beta` is no longer accepted. The Mac package is `bxos-mac-VERSION.zip`.
 
 ### Fixed
+- **Boxy settings window**: switches that turn something on are saved, folders Boxy may read no longer stop it from starting, a voice can be picked with Language on Automatic, the Spain accent works, Use this server keeps local speech until there is a server to use, Apply restarts Boxy with Voice changes pending too, and Ask before forgetting no longer turns notes on. A change that fails names what was not saved. The judge model switch is gone for now.
 - **Live ISO installs**: installing over a partition that held another file system (the manual disk choice) no longer fails to mount the new system, and an install no longer asks the GitHub API for MatchBox: the ISO carries it.
 - **Backups**: the ages of backups were wrong outside the time zone UTC.
 - **Backups on Ubuntu 26.04**: files that nobody touched no longer show as maybe changed.
