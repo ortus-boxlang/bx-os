@@ -272,12 +272,14 @@ phase_base() {
 	mount_all
 	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
 	sed '/^NoExtract/d' /etc/pacman.conf > /tmp/pacman.conf
+	# the base list is shared with the package mirror; comments and blank lines are skipped
+	local base; mapfile -t base < <(grep -v -e "^#" -e "^$" "$SRC/try/factory/base-packages.txt")
 	local extra=()
 	if [[ "$EDITION" == mac ]]; then asahi_section /tmp/pacman.conf || return 1; extra=("${MAC_PKGS[@]}"); fi
 	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
 	local try
 	for try in 1 2 3 4 5; do
-		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KEYRING-keyring" "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync ${extra[@]+"${extra[@]}"} > "$OUT/pacstrap.log" 2>&1 && break
+		pacstrap -C /tmp/pacman.conf -K "$mnt" "${base[@]}" "$KEYRING-keyring" "$KERNEL" ${extra[@]+"${extra[@]}"} > "$OUT/pacstrap.log" 2>&1 && break
 		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
 	done
 	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"

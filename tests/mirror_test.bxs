@@ -1,0 +1,483 @@
+// The package mirror script (scripts/mirror.bxs): snapshot, promote, prune and servers, with a stand-in pacman that
+// answers from fixed data, so no network, no keyring and no real pacman are needed.
+// Run from src/: (cd src && matchbox ../tests/mirror_test.bxs). MATCHBOX names the binary that runs the script.
+testkit = new lib.Check( "mirror" );
+script = getCanonicalPath( expandPath( "../scripts/mirror.bxs" ) );
+matchbox = getSystemSetting( "MATCHBOX", "matchbox" );
+work = testkit.tmp();
+newline = char( 10 );
+
+/**
+ * Quotes a value for the shell line the test runs.
+ *
+ * @param value The value.
+ *
+ * @return The value in single quotes.
+ */
+function quoted( value ) {
+	return "'" & replace(
+		arguments.value,
+		"'",
+		"'\''",
+		"all"
+	) & "'";
+}
+
+/**
+ * Runs the mirror script with the stand-in pacman.
+ *
+ * @param words The script's arguments.
+ * @param environment Extra environment variables (name: value).
+ *
+ * @return A struct { exitCode, output } with stderr merged into output.
+ */
+function mirror( words, environment = {} ) {
+	var line = "env PACMAN=" & quoted( work & "/pacman" ) & " MIRROR_RETRY_WAIT=0 FAKE=" & quoted(
+		work & "/fake"
+	);
+	for ( var name in arguments.environment )
+		line &= " " & name & "=" & quoted( arguments.environment[ name ] );
+	line &= " " & quoted( matchbox ) & " " & quoted( script );
+	for ( var word in arguments.words )
+		line &= " " & quoted( word );
+	return testkit.sh( line & " 2>&1" );
+}
+
+// The stand-in pacman. The upstream repositories hold tree (needs glibc), glibc (a plus sign in its file name) and
+// which. -Sy writes the indexes, -Slq lists the names, -Sp resolves (tree pulls in glibc), -Sddw downloads into
+// --cachedir. FAKE/missing names files the download never delivers; FAKE/calls logs every call.
+testkit.text(
+	work & "/pacman",
+	[
+		"##!/bin/bash",
+		"echo ""$*"" >> ""$FAKE/calls""",
+		"db=; cache=; op=; names=()",
+		"while [[ $## -gt 0 ]]; do case $1 in",
+		"  --config|--print-format) shift 2 ;;",
+		"  --dbpath) db=$2; shift 2 ;;",
+		"  --cachedir) cache=$2; shift 2 ;;",
+		"  --noconfirm) shift ;;",
+		"  -Sy|-Slq|-Sp|-Sddw) op=$1; shift ;;",
+		"  *) names+=(""$1""); shift ;;",
+		"esac; done",
+		"file() { case $1 in tree) echo tree-2.3-1-x86_64.pkg.tar.zst ;; glibc) echo 'glibc-2.44+r1-1-x86_64.pkg.tar.zst' ;; which) echo which-2.25-1-x86_64.pkg.tar.zst ;; esac; }",
+		"case $op in",
+		"  -Sy) mkdir -p ""$db/sync""; echo core > ""$db/sync/core.db""; echo extra > ""$db/sync/extra.db"" ;;",
+		"  -Slq) printf '%s\n' tree glibc which ;;",
+		"  -Sp) declare -A seen; for n in ""${names[@]}""; do [[ $n == tree ]] && seen[glibc]=1; seen[$n]=1; done; for n in ""${!seen[@]}""; do echo ""$n $(file ""$n"")""; done ;;",
+		"  -Sddw) for n in ""${names[@]}""; do grep -qx ""$n"" ""$FAKE/missing"" 2>/dev/null && continue; f=$(file ""$n""); echo ""data $n"" > ""$cache/$f""; echo sig > ""$cache/$f.sig""; done; touch ""$cache/download-partial.part""; grep -q . ""$FAKE/missing"" 2>/dev/null && exit 1; exit 0 ;;",
+		"esac"
+	].toList( newline ) & newline
+);
+testkit.sh(
+	"chmod +x " & quoted( work & "/pacman" ) & " && mkdir -p " & quoted( work & "/fake" )
+);
+testkit.text(
+	work & "/list.txt",
+	"tree" & newline & "## a comment" & newline & newline & "from-bxos" & newline
+);
+testkit.text(
+	work & "/list2.txt",
+	"which" & newline & "tree" & newline
+);
+
+// servers
+result = mirror( [
+	"servers",
+	"--arch=x86_64",
+	"--date=2027/01/04"
+] );
+testkit.check( "servers x86_64: exit 0", result.exitCode == 0 );
+lines = result
+	.output
+	.trim()
+	.listToArray( newline );
+testkit.check( "servers x86_64: three lines", lines.len() == 3 );
+testkit.check(
+	"servers x86_64: the pool first",
+	lines.len() &&
+		lines[ 1 ] == "Server = https://downloads.ortussolutions.com/ortussolutions/bxos/mirror/arch/pool"
+);
+testkit.check(
+	"servers x86_64: the week's indexes second",
+	lines.len() >= 2 &&
+		lines[ 2 ] ==
+			"Server = https://downloads.ortussolutions.com/ortussolutions/bxos/mirror/arch/2027/01/04/$repo/os/$arch"
+);
+testkit.check(
+	"servers x86_64: the archive last",
+	lines.len() >= 3 && lines[ 3 ] == "Server = https://archive.archlinux.org/repos/2027/01/04/$repo/os/$arch"
+);
+result = mirror(
+	[
+		"servers",
+		"--arch=aarch64",
+		"--date=2027/01/04",
+		"--base=http://example.test/m"
+	]
+);
+lines = result
+	.output
+	.trim()
+	.listToArray( newline );
+testkit.check(
+	"servers aarch64: pool and week only, with --base",
+	lines.len() == 2 && lines[ 1 ] == "Server = http://example.test/m/archlinuxarm/pool" &&
+		lines[ 2 ] == "Server = http://example.test/m/archlinuxarm/2027/01/04/$arch/$repo"
+);
+testkit.check(
+	"servers: a bad date is a usage error",
+	mirror( [
+			"servers",
+			"--arch=x86_64",
+			"--date=2027-01-04"
+		] ).exitCode ==
+		2
+);
+testkit.check(
+	"servers: an unknown CPU is a usage error",
+	mirror(
+			[
+				"servers",
+				"--arch=riscv64",
+				"--date=2027/01/04"
+			]
+		).exitCode ==
+		2
+);
+
+// snapshot: an empty pool
+out = work & "/out";
+summary = work & "/summary.md";
+result = mirror(
+	[
+		"snapshot",
+		"--arch=x86_64",
+		"--date=2027/01/04",
+		"--lists=" & work & "/list.txt," & work & "/list2.txt",
+		"--out=" & out,
+		"--summary=" & summary,
+		"--json"
+	]
+);
+testkit.check(
+	"snapshot: exit 0 (" & result.output.left( 300 ) & ")",
+	result.exitCode == 0
+);
+data = {};
+try {
+	data = deserializeJSON(
+		result
+			.output
+			.trim()
+			.listLast( newline )
+	).data;
+} catch ( any error ) {
+
+}
+testkit.check(
+	"snapshot: three packages (tree, its dependency glibc, which)",
+	( data.packages ?: 0 ) == 3
+);
+testkit.check(
+	"snapshot: six new files (packages and signatures)",
+	( data.new_files ?: 0 ) == 6
+);
+testkit.check(
+	"snapshot: the name not upstream is reported",
+	isArray( data.not_found ?: "" ) && data.not_found.len() == 1 && data.not_found[ 1 ] == "from-bxos"
+);
+pool = out & "/arch/pool";
+testkit.check(
+	"snapshot: tree is in the pool",
+	fileExists( pool & "/tree-2.3-1-x86_64.pkg.tar.zst" )
+);
+testkit.check(
+	"snapshot: its signature too",
+	fileExists( pool & "/tree-2.3-1-x86_64.pkg.tar.zst.sig" )
+);
+testkit.check(
+	"snapshot: a file with a plus sign also gets its S3 name",
+	fileExists( pool & "/glibc-2.44 r1-1-x86_64.pkg.tar.zst" )
+);
+testkit.check(
+	"snapshot: pacman's leftovers are removed",
+	!fileExists( pool & "/download-partial.part" )
+);
+testkit.check(
+	"snapshot: the core index is at the week's path",
+	fileExists( out & "/arch/2027/01/04/core/os/x86_64/core.db" )
+);
+testkit.check(
+	"snapshot: the extra index too",
+	fileExists(
+		out & "/arch/2027/01/04/extra/os/x86_64/extra.db"
+	)
+);
+manifest = deserializeJSON( fileRead( pool & "/manifest.json" ) );
+testkit.check(
+	"snapshot: the manifest lists six files",
+	manifest.files.count() == 6
+);
+testkit.check(
+	"snapshot: the manifest has each file's SHA-256",
+	len(
+			manifest.files[ "which-2.25-1-x86_64.pkg.tar.zst" ].sha256 ?: ""
+		) ==
+		64
+);
+weekList = fileRead( out & "/arch/lists/2027-01-04.txt" ).trim().listToArray( newline );
+testkit.check(
+	"snapshot: the week's list names six files",
+	weekList.len() == 6
+);
+latest = deserializeJSON( fileRead( out & "/arch/latest.json" ) );
+testkit.check(
+	"snapshot: latest.json names the week",
+	latest.date == "2027/01/04" && latest.packages == 3
+);
+testkit.check(
+	"snapshot: the work folder is removed",
+	!directoryExists( out & "/.work-x86_64" )
+);
+testkit.check(
+	"snapshot: the run summary has the table",
+	fileExists( summary ) && find( "| 3 | 6 |", fileRead( summary ) )
+);
+
+// snapshot: a second week with the published manifest downloads nothing
+out2 = work & "/out2";
+fileWrite( work & "/fake/calls", "" );
+result = mirror(
+	[
+		"snapshot",
+		"--arch=x86_64",
+		"--date=2027/01/11",
+		"--lists=" & work & "/list.txt," & work & "/list2.txt",
+		"--manifest=" & pool & "/manifest.json",
+		"--out=" & out2
+	]
+);
+testkit.check( "second week: exit 0", result.exitCode == 0 );
+testkit.check(
+	"second week: nothing downloaded",
+	!find( "-Sddw", fileRead( work & "/fake/calls" ) )
+);
+testkit.check(
+	"second week: no new files staged",
+	!fileExists(
+		out2 & "/arch/pool/tree-2.3-1-x86_64.pkg.tar.zst"
+	)
+);
+testkit.check(
+	"second week: the week's indexes are staged",
+	fileExists(
+		out2 & "/arch/2027/01/11/core/os/x86_64/core.db"
+	)
+);
+
+// snapshot: a file that never arrives fails after five tries and stages nothing
+out3 = work & "/out3";
+fileWrite( work & "/fake/calls", "" );
+fileWrite( work & "/fake/missing", "which" & newline );
+result = mirror(
+	[
+		"snapshot",
+		"--arch=aarch64",
+		"--date=2027/01/04",
+		"--lists=" & work & "/list2.txt",
+		"--out=" & out3
+	]
+);
+testkit.check( "missing file: exit 3", result.exitCode == 3 );
+testkit.check(
+	"missing file: names it",
+	find(
+		"which-2.25-1-x86_64.pkg.tar.zst",
+		result.output
+	)
+);
+testkit.check(
+	"missing file: five download tries",
+	reMatch( "-Sddw", fileRead( work & "/fake/calls" ) ).len() == 5
+);
+testkit.check(
+	"missing file: says which try failed",
+	find( "try 4 of 5", result.output )
+);
+testkit.check(
+	"missing file: nothing staged",
+	!directoryExists( out3 & "/archlinuxarm" )
+);
+fileWrite( work & "/fake/missing", "" );
+testkit.check(
+	"snapshot: no list is a usage error",
+	mirror(
+			[
+				"snapshot",
+				"--arch=x86_64",
+				"--date=2027/01/04"
+			]
+		).exitCode ==
+		2
+);
+
+// promote
+result = mirror(
+	[
+		"promote",
+		"--arch=x86_64",
+		"--date=2027/01/04",
+		"--iso-run=53300000000",
+		"--out=" & out
+	]
+);
+testkit.check( "promote: exit 0", result.exitCode == 0 );
+stable = deserializeJSON( fileRead( out & "/arch/stable.json" ) );
+testkit.check(
+	"promote: stable.json names the week and the ISO run",
+	stable.date == "2027/01/04" && stable.iso_run == "53300000000"
+);
+testkit.check(
+	"promote: a missing ISO run is a usage error",
+	mirror( [
+			"promote",
+			"--arch=x86_64",
+			"--date=2027/01/04"
+		] ).exitCode ==
+		2
+);
+
+// prune: four weeks on S3, stable is the oldest but one; keep the newest two
+lists = work & "/lists";
+testkit.text(
+	lists & "/2026-12-14.txt",
+	"old-1-1-x86_64.pkg.tar.zst" & newline & "shared-1-1-any.pkg.tar.zst" & newline
+);
+testkit.text(
+	lists & "/2026-12-21.txt",
+	"stable-1-1-x86_64.pkg.tar.zst" & newline & "shared-1-1-any.pkg.tar.zst" & newline
+);
+testkit.text(
+	lists & "/2026-12-28.txt",
+	"new-1-1-x86_64.pkg.tar.zst" & newline
+);
+testkit.text(
+	lists & "/2027-01-04.txt",
+	"newest-1-1-x86_64.pkg.tar.zst" & newline
+);
+testkit.text(
+	work & "/prune-manifest.json",
+	jsonSerialize(
+		{
+			schema: 1,
+			files: {
+				"old-1-1-x86_64.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				},
+				"old+plus-1-1-x86_64.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				},
+				"shared-1-1-any.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				},
+				"stable-1-1-x86_64.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				},
+				"new-1-1-x86_64.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				},
+				"newest-1-1-x86_64.pkg.tar.zst": {
+					size: 1,
+					sha256: "a"
+				}
+			}
+		}
+	)
+);
+out4 = work & "/out4";
+result = mirror(
+	[
+		"prune",
+		"--arch=x86_64",
+		"--lists-dir=" & lists,
+		"--manifest=" & work & "/prune-manifest.json",
+		"--stable=2026/12/21",
+		"--keep=2",
+		"--out=" & out4
+	]
+);
+testkit.check(
+	"prune: exit 0 (" & result.output.left( 200 ) & ")",
+	result.exitCode == 0
+);
+deletions = fileExists( out4 & "/delete.txt" )
+	? fileRead( out4 & "/delete.txt" ).trim().listToArray( newline )
+	: [];
+testkit.check(
+	"prune: the oldest week's indexes go",
+	arrayFind( deletions, "arch/2026/12/14/" )
+);
+testkit.check(
+	"prune: and its list",
+	arrayFind( deletions, "arch/lists/2026-12-14.txt" )
+);
+testkit.check(
+	"prune: a file only the oldest week used goes",
+	arrayFind(
+		deletions,
+		"arch/pool/old-1-1-x86_64.pkg.tar.zst"
+	)
+);
+testkit.check(
+	"prune: a plus-sign file goes with its S3 name",
+	arrayFind(
+			deletions,
+			"arch/pool/old+plus-1-1-x86_64.pkg.tar.zst"
+		) &&
+		arrayFind(
+			deletions,
+			"arch/pool/old plus-1-1-x86_64.pkg.tar.zst"
+		)
+);
+testkit.check(
+	"prune: the stable week stays",
+	!arrayFind( deletions, "arch/2026/12/21/" )
+);
+testkit.check(
+	"prune: a file the stable week shares stays",
+	!arrayFind(
+		deletions,
+		"arch/pool/shared-1-1-any.pkg.tar.zst"
+	)
+);
+testkit.check(
+	"prune: the newest weeks stay",
+	!arrayFind( deletions, "arch/2027/01/04/" ) && !arrayFind( deletions, "arch/2026/12/28/" )
+);
+pruned = deserializeJSON( fileRead( out4 & "/arch/pool/manifest.json" ) );
+testkit.check(
+	"prune: the manifest keeps four files",
+	pruned.files.count() == 4
+);
+testkit.check(
+	"prune: a stable week with no list fails",
+	mirror(
+			[
+				"prune",
+				"--arch=x86_64",
+				"--lists-dir=" & lists,
+				"--manifest=" & work & "/prune-manifest.json",
+				"--stable=2020/01/01",
+				"--out=" & out4
+			]
+		).exitCode ==
+		1
+);
+
+testkit.done();
