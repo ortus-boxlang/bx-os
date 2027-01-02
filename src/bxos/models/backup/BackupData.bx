@@ -976,11 +976,41 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param node The file, as `restic ls --json` gives it.
 	 *
-	 * @return "CONTENT ANYTHING", in the way of writing of `stat -c '%.9Y %.9Z'`.
+	 * @return "CONTENT ANYTHING": both in seconds since 1970 with nine digits behind the point.
 	 */
 	function moments( node ) {
 		var clock = new bxos.util.Clock();
 		return clock.exact( arguments.node.mtime ?: "" ) & " " & clock.exact( arguments.node.ctime ?: "" );
+	}
+
+	/**
+	 * How files are on the disk now.
+	 *
+	 * @param paths The full paths.
+	 *
+	 * @return An array in the same order: { state, isLink, size, exact }. The state is there, gone, or empty when it could not be read; the others only count for there.
+	 *   exact is the same text as moments() gives.
+	 */
+	function onDisk( paths ) {
+		var clock = new bxos.util.Clock();
+		var found = [];
+		for ( var start = 1; start <= arguments.paths.len(); start += 500 ) {
+			var part = arraySlice( arguments.paths, start, min( 500, arguments.paths.len() - start + 1 ) );
+			// the times as text: the stat of Ubuntu 26.04 (uutils) rounds the last digits of %.9Y and %.9Z
+			var argv = [ "sh", "-c", "export LC_ALL=C TZ=UTC0; for file in ""$@""; do stat -c '%f|%y|%z|%s' -- ""$file"" 2>/dev/null || echo gone; done", "sh" ];
+			argv.append( part, true );
+			var lines = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
+			for ( var i = 1; i <= part.len(); i++ ) {
+				var words = listToArray( lines[ i ] ?: "", "|" );
+				if ( words.len() != 4 ) {
+					found.append( { state: words.len() == 1 && words[ 1 ] == "gone" ? "gone" : "", isLink: false, size: 0, exact: "" } );
+					continue;
+				}
+				// the mode in hexadecimal: a link has a000 in it
+				found.append( { state: "there", isLink: len( words[ 1 ] ) == 4 && left( words[ 1 ], 1 ) == "a", size: val( words[ 4 ] ), exact: clock.exact( words[ 2 ] ) & " " & clock.exact( words[ 3 ] ) } );
+			}
+		}
+		return found;
 	}
 
 	/**
@@ -992,21 +1022,17 @@ class extends="bxos.core.BaseModel" {
 	 * @return Nothing.
 	 */
 	private function compareWithDisk( rows ) {
-		for ( var start = 1; start <= arguments.rows.len(); start += 500 ) {
-			var part = arraySlice( arguments.rows, start, min( 500, arguments.rows.len() - start + 1 ) );
-			var argv = [ "sh", "-c", "for file in ""$@""; do stat -c '%.9Y %.9Z %s' -- ""$file"" 2>/dev/null || echo gone; done", "sh" ];
-			for ( var row in part )
-				argv.append( row.path );
-			var found = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
-			for ( var i = 1; i <= part.len(); i++ ) {
-				var now = found[ i ] ?: "";
-				if ( now == "gone" )
-					part[ i ].state = "gone";
-				else if ( part[ i ].type == "file" && len( now ) )
-					part[ i ].state = stateOf( part[ i ].exact & " " & part[ i ].size, now );
-				else
-					part[ i ].state = "";
-			}
+		var found = onDisk(
+			arguments.rows.map( function( row ) {
+				return row.path;
+			} )
+		);
+		for ( var i = 1; i <= arguments.rows.len(); i++ ) {
+			var row = arguments.rows[ i ];
+			if ( found[ i ].state == "there" )
+				row.state = row.type == "file" ? stateOf( row.exact & " " & row.size, found[ i ].exact & " " & found[ i ].size ) : "";
+			else
+				row.state = found[ i ].state;
 		}
 	}
 
