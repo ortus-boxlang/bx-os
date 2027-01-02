@@ -1,4 +1,4 @@
-// `bxos plugins`: extensions written in BoxLang (widgets, panels and answers to system events) that run inside the BxOS scheduler service.
+// `bxos plugins`: extensions written in BoxLang (widgets, panels and answers to system events) that run in sandboxes of their own, managed by the BxOS scheduler service.
 // list | show NAME                          what is installed, whether it runs, what it contains
 // add ADDRESS[@VERSION] [--yes]             gets owner/repository or a git address, its newest release or that version; never runs its code
 // review NAME                               fixed checks and Boxy's opinion of exactly these files
@@ -10,6 +10,8 @@
 // versions NAME [VERSION]                   all versions with their dates, or what the author wrote about one (PluginVersions)
 // keep NAME [--off] [--yes]                 stay on this version: newer ones are not offered
 // pause | resume [--yes]                    all plugins off at once, and the same ones on again
+// restart [NAME] | stop NAME [--yes]        start one or all again; stop one until the next restart
+// allow NAME PERMISSION | deny NAME PERMISSION [--yes]      what a plugin may do, as plugin.json writes it: network:api.example.com
 // back NAME [--force] [--yes]               the version before the last update
 // log NAME [--lines=N]                      what a plugin wrote since the service started
 // settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting; --reset without a key resets all but secrets
@@ -20,7 +22,7 @@
 // ~/.local/state/bxos/plugins (reviews, what plugins keep, which ones the service turned off, which new versions are ready).
 // Exit: 0 done, 2 usage or a plan without --yes, 4 the service is not running, 6 it failed, 8 blocked as dangerous.
 /**
- * The logic of `bxos plugins`. It never runs a plugin's code itself: the scheduler service does (templates/events/bxos/plugins/PluginHost.bx),
+ * The logic of `bxos plugins`. It never runs a plugin's code itself: the scheduler service does (templates/events/bxos/manager/PluginManager.bx),
  * and this class asks it over the socket of the event bus.
  */
 class extends="bxos.core.BaseModel" {
@@ -50,7 +52,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Asks the service about plugins.
 	 *
-	 * @param action status, apply, restart, run, setting, reset or log.
+	 * @param action status, apply, restart, stop, run, setting, reset or log.
 	 * @param more name, key, value, since, command, words and options where they are needed.
 	 * @param wait Seconds to wait for the answer.
 	 *
@@ -196,7 +198,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param answer What the service said.
 	 *
 	 * @return { name, title, version, description, icon, state (running, off, paused, stopped, failed or waiting), error, folder, address, commit, developed, kept,
-	 *   adds (in words), permissions, tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
+	 *   adds (in words), permissions, blocked (the permissions the user did not give), memory (bytes), tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
 	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit, change } or empty, previous: { version } or empty }.
 	 */
 	private function describe(
@@ -246,6 +248,8 @@ class extends="bxos.core.BaseModel" {
 				status.tasks ?: []
 			),
 			"permissions": permissionsOf( about ),
+			"blocked": blockedOf( about, arguments.entry ),
+			"memory": val( status.memory ?: 0 ),
 			"tasks": status.tasks ?: [],
 			"commands": status.commands ?: [],
 			"hasSettings": ( status.settings ?: [] ).len() > 0,
@@ -294,6 +298,21 @@ class extends="bxos.core.BaseModel" {
 				);
 			}
 		);
+	}
+
+	/**
+	 * The permissions a plugin asks for and the user did not give.
+	 *
+	 * @param about Its plugin.json.
+	 * @param entry Its entry in the registry.
+	 *
+	 * @return An array of texts. Empty before it is turned on for the first time, and for a linked folder where nothing was taken back.
+	 */
+	private function blockedOf( about, entry ) {
+		if ( !structKeyExists( arguments.entry, "allowed" ) )
+			return [];
+		var given = arguments.entry.allowed;
+		return permissionsOf( arguments.about ).filter( ( one ) => !arrayFind( given, one ) );
 	}
 
 	/**
@@ -489,6 +508,17 @@ class extends="bxos.core.BaseModel" {
 				data.permissions.len() ? variables.reviews.plain( data.permissions.toList( ", " ), 600 ) : "none"
 			)
 		);
+		if ( data.blocked.len() )
+			lines.append(
+				"blocked       " & variables.reviews.plain(
+					data.blocked.toList( ", " ),
+					600
+				) & " (allow: bxos plugins allow " & data.name & " PERMISSION)"
+			);
+		if ( data.memory > 0 )
+			lines.append(
+				"memory        " & ceiling( data.memory / 1048576 ) & " MB"
+			);
 		if ( data.requires.len() )
 			lines.append(
 				"programs      " & variables.reviews.plain( data.requires.toList( ", " ), 300 )
@@ -979,7 +1009,8 @@ class extends="bxos.core.BaseModel" {
 		needService();
 		var warning = [
 			"",
-			"A plugin runs as you, with your rights. The review lowers the risk; it does not prove that a plugin is safe."
+			"A plugin runs in a sandbox: it sees its own files and nothing else, and BxOS does for it only what its permissions say. Turning it on gives it those permissions; take one back with bxos plugins deny.",
+			"The review lowers the risk; it does not prove that a plugin is safe."
 		];
 		if ( !( entry.developed ?: false ) ) {
 			var report = variables.registry.review(
@@ -1021,6 +1052,9 @@ class extends="bxos.core.BaseModel" {
 				);
 			}
 			entry.fingerprint = report.fingerprint;
+			// the first time, the user says yes to what the review lists. Later, what they took back stays so
+			if ( !structKeyExists( entry, "allowed" ) )
+				entry.allowed = report.permissions;
 		} else if ( !arguments.yes || arguments.dry )
 			return variables.out.plan(
 				"turn on " & arguments.name,
@@ -1345,6 +1379,214 @@ class extends="bxos.core.BaseModel" {
 				arguments.names.len() == 1 ? "it" : owner
 			) & ". Your colors stay until you pick another one: bxos theme set bxos --yes";
 		return note;
+	}
+
+	// ---- while it is on ----
+
+	/**
+	 * Starts one plugin again, or all of them.
+	 *
+	 * @param name The plugin's name, or an empty string for all.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result: data { plugins: [ { name, state, error } ] }.
+	 */
+	function restart(
+		name,
+		yes,
+		dry
+	) {
+		var isOne = len( arguments.name ) > 0;
+		if ( isOne )
+			requireOn( arguments.name );
+		needService();
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan(
+				isOne ? "start " & arguments.name & " again" : "start all plugins again",
+				{ name: arguments.name },
+				false,
+				arguments.dry,
+				[ "  What they are doing now is stopped." ]
+			);
+		if ( isOne )
+			variables.registry.clearStopped( arguments.name );
+		var answer = ask(
+			"restart",
+			isOne ? { name: arguments.name } : {}
+		);
+		if ( !( answer.ok ?: false ) )
+			return variables.out.fail(
+				"failed",
+				answer.error ?: "the service did not answer"
+			);
+		var rows = [];
+		var failed = [];
+		for ( var one in answer.plugins ) {
+			if ( isOne && one.name != arguments.name )
+				continue;
+			rows.append(
+				{
+					name: one.name,
+					state: one.state,
+					error: one.error
+				}
+			);
+			if ( one.state != "running" )
+				failed.append(
+					one.name & " could not start: " & variables.reviews.plain( one.error, 300 )
+				);
+		}
+		if ( failed.len() )
+			return variables.out.say(
+				"failed",
+				{
+					plugins: rows,
+					error: failed.toList( ". " )
+				},
+				false,
+				failed
+			);
+		return variables.out.say(
+			"ok",
+			{ plugins: rows },
+			false,
+			[
+				rows.len()
+					? "Started again: " & rows.map( ( one ) => one.name ).toList( ", " ) & "."
+					: "No plugin is on."
+			]
+		);
+	}
+
+	/**
+	 * Stops one plugin until it is started again or the computer restarts. It stays on the bar.
+	 *
+	 * @param name The plugin's name.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function halt(
+		name,
+		yes,
+		dry
+	) {
+		requireOn( arguments.name );
+		needService();
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan(
+				"stop " & arguments.name & " until the next restart",
+				{ name: arguments.name },
+				false,
+				arguments.dry,
+				[ "  To turn it off for good: bxos plugins disable " & arguments.name ]
+			);
+		var answer = ask( "stop", { name: arguments.name } );
+		if ( !( answer.ok ?: false ) )
+			return variables.out.fail(
+				"failed",
+				answer.error ?: "the service did not answer"
+			);
+		return variables.out.say(
+			"ok",
+			{
+				name: arguments.name,
+				state: "stopped"
+			},
+			false,
+			[ arguments.name & " is stopped. Start it again: bxos plugins restart " & arguments.name & " --yes" ]
+		);
+	}
+
+	/**
+	 * Gives a plugin a permission, or takes it back. It counts at once.
+	 *
+	 * @param name The plugin's name.
+	 * @param permission As plugin.json writes it, such as network:api.example.com.
+	 * @param isGiven True to allow it, false to take it back.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result: data { name, permissions, blocked }.
+	 */
+	function permit(
+		name,
+		permission,
+		isGiven,
+		yes,
+		dry
+	) {
+		var entry = variables.registry.require( arguments.name );
+		var asked = permissionsOf(
+			new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).manifest()
+		);
+		var place = asked.findNoCase( trim( arguments.permission ) );
+		if ( place == 0 )
+			usageError(
+				arguments.name & " does not ask for " & variables.reviews.plain(
+					arguments.permission,
+					100
+				) & "; " & (
+					asked.len()
+						? "it asks for " & variables.reviews.plain( asked.toList( ", " ), 600 )
+						: "it asks for nothing"
+				)
+			);
+		var wanted = asked[ place ];
+		if ( entry.developed ?: false )
+			preconditionError(
+				arguments.name & " is your own folder, so it may do all its plugin.json asks for. Change it there"
+			);
+		if ( !structKeyExists( entry, "allowed" ) )
+			preconditionError(
+				arguments.name & " was never on. Its review shows what it asks for: bxos plugins enable " & arguments.name
+			);
+		var given = entry.allowed;
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan(
+				( arguments.isGiven ? "allow " : "block " ) & wanted & " for " & arguments.name,
+				{
+					name: arguments.name,
+					permission: wanted
+				},
+				false,
+				arguments.dry
+			);
+		given = given.filter( ( one ) => one != wanted );
+		if ( arguments.isGiven )
+			given.append( wanted );
+		entry.allowed = given;
+		variables.registry.save( arguments.name, entry );
+		// without the service it counts from the next start
+		ask( "apply" );
+		return variables.out.say(
+			"ok",
+			{
+				name: arguments.name,
+				permissions: asked,
+				blocked: asked.filter( ( one ) => !arrayFind( given, one ) )
+			},
+			false,
+			[
+				arguments.name & ( arguments.isGiven ? " may use " : " may not use " ) & wanted & (
+					arguments.isGiven ? "." : " any more."
+				)
+			]
+		);
+	}
+
+	/**
+	 * Throws unless a plugin is installed and on.
+	 *
+	 * @param name The plugin's name.
+	 */
+	private function requireOn( name ) {
+		if ( !( variables.registry.require( arguments.name ).enabled ?: false ) )
+			preconditionError(
+				arguments.name & " is off (bxos plugins enable " & arguments.name & ")"
+			);
 	}
 
 	// ---- all at once ----
@@ -2262,6 +2504,8 @@ class extends="bxos.core.BaseModel" {
 			row.state = "updated";
 			var shown = variables.reviews.plain( report.version, 40 );
 			row.lines = [ arguments.name & ( change == "older" ? " is now " : " is updated to " ) & shown & "." ];
+			if ( added.len() && structKeyExists( entry, "allowed" ) )
+				row.lines.append( waits( arguments.name, added ) );
 			if ( change == "older" )
 				row.lines.append(
 					variables.reviews.plain(
@@ -2316,6 +2560,21 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Says that new permissions are blocked.
+	 *
+	 * @param name The plugin's name.
+	 * @param added The new permissions.
+	 *
+	 * @return One line.
+	 */
+	private function waits( name, added ) {
+		return "Blocked until you allow it: " & variables.reviews.plain(
+			arguments.added.toList( ", " ),
+			600
+		) & ". To allow: bxos plugins allow " & arguments.name & " PERMISSION";
+	}
+
+	/**
 	 * Puts another version of a plugin in the place of the installed one, and starts it when the plugin is on. When it does not start, everything is as before.
 	 *
 	 * @param name The plugin's name.
@@ -2337,6 +2596,14 @@ class extends="bxos.core.BaseModel" {
 	) {
 		if ( arguments.entry.enabled ?: false )
 			needService();
+		// what is new in this version waits for a yes
+		if ( structKeyExists( arguments.next, "allowed" ) ) {
+			var asked = arguments.report.permissions;
+			arguments.next.allowed = arguments
+				.next
+				.allowed
+				.filter( ( one ) => arrayFind( asked, one ) > 0 );
+		}
 		var before = variables.registry.review(
 			arguments.name,
 			arguments.entry.fingerprint ?: ""
@@ -2736,6 +3003,8 @@ class extends="bxos.core.BaseModel" {
 		variables.registry.forgetReview( kept );
 		variables.registry.saveAvailable( arguments.name );
 		var done = [ arguments.name & " is " & older & " again." ];
+		if ( added.len() && structKeyExists( entry, "allowed" ) )
+			done.append( waits( arguments.name, added ) );
 		if ( isOlder )
 			done.append(
 				data.from & " is not offered again, only a higher version. To get it anyway: bxos plugins update " & arguments.name

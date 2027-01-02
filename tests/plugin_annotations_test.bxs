@@ -1,0 +1,107 @@
+// The mistakes in annotations that `bxos plugins validate` finds and BoxLang passes over (PluginAnnotations). Run from src/:
+// (cd src && matchbox ../tests/plugin_annotations_test.bxs)
+testkit = new lib.Check( "plugin annotations" );
+reader = new bxos.models.plugins.PluginAnnotations();
+newLine = char( 10 );
+
+// The problems of some lines, as "LINE TEXT", joined.
+function found( lines ) {
+	return reader
+		.problems( lines.toList( newLine ) )
+		.map( ( one ) => one.line & " " & one.text )
+		.toList( " | " );
+}
+
+testkit.check(
+	"every agreed form is fine, also over several lines",
+	found(
+			[
+				"/**",
+				" * @param title What to do.",
+				" */",
+				"@Size( ""small"" )",
+				"class extends=""bxos.plugins.BaseCommand"" {",
+				"	@Inject( ""TaskService"" ) property name=""tasks"";",
+				"	@Setting( {",
+				"		label : ""Units (all of them)"",",
+				"		options : [ ""metric"", ""imperial"" ]",
+				"	} )",
+				"	property name=""units"" type=""string"" default=""metric"";",
+				"	@Description( ""Adds a task"" )",
+				"	@title.description( ""What, when"" )",
+				"	@priority.options( [ 1, 2 ] )",
+				"	@priority.range( { min : 1, max : 3 } )",
+				"	function run(",
+				"		required string title,",
+				"		numeric priority = max( 1, 2 )",
+				"	) {",
+				"	@Schedule( { everyMinutes : 30 } )",
+				"	private function refresh() {",
+				"	@Listen( { channel : ""plugin:calendar"", event : ""added"" } )",
+				"	function show( message ) {"
+			]
+		) ==
+		""
+);
+testkit.check(
+	"a misspelled argument is named with the ones there are",
+	found(
+			[ "@titel.description( ""x"" )", "function run( required string title, numeric days = 2 ) {" ]
+		) ==
+		"1 @titel.description: the function has no argument titel. It has: title, days"
+);
+testkit.check(
+	"an unknown word, of an argument and alone",
+	find(
+				"1 @title.hint is not known. Use description, options, range",
+				found(
+					[ "@title.hint( 1 )", "function run( string title ) {" ]
+				)
+			) ==
+			1 &&
+		find(
+				"1 @Shedule is not known",
+				found(
+					[ "@Shedule( { everyHours : 1 } )", "function run() {" ]
+				)
+			) ==
+			1
+);
+testkit.check(
+	"the right word in the wrong place",
+	found( [ "@Inject( ""a"" )", "function run() {" ] ) == "1 @Inject belongs above a property" &&
+		found(
+				[ "@Schedule( { everyHours : 1 } )", "class {" ]
+			) ==
+			"1 @Schedule belongs above a function"
+);
+testkit.check(
+	"the old injection",
+	find(
+			"2 write @Inject",
+			found(
+				[
+					"class {",
+					"property",
+					"	name=""tasks""",
+					"	inject=""TaskService"";"
+				]
+			)
+		) ==
+		1
+);
+testkit.check(
+	"an argument whose type was forgotten",
+	find(
+				"the argument tags has no type",
+				found(
+					[ "function run( required tags description=""a, b"" ) {" ]
+				)
+			) >
+			0 &&
+		found(
+				[ "function run( required array tags description=""a, b"", string options = """" ) {" ]
+			) ==
+			""
+);
+testkit.done();

@@ -1,0 +1,108 @@
+/**
+ * Lets the user's own systemd limit the memory, processor time and threads of each plugin. Most Linuxes allow that already; openSUSE only allows
+ * threads, and there one settings file turns the rest on.
+ *
+ * Works with: SetupPlan (`bxos setup hyprland` writes the file), Doctor, bxos.manager.Sandbox (sets the limits).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates it.
+	 *
+	 * @param groups The folder where Linux shows its control groups; empty uses BXOS_CONTROL_GROUPS, else /sys/fs/cgroup.
+	 * @param folder The folder of the settings file; empty uses BXOS_USER_SERVICE_FOLDER, else /etc/systemd/system/user@.service.d.
+	 *
+	 * @return The object.
+	 */
+	function init( groups = "", folder = "" ) {
+		var env = new bxos.util.Env();
+		variables.groups = len( arguments.groups )
+			? arguments.groups
+			: env.named( "controlGroups", "/sys/fs/cgroup" );
+		variables.folder = len( arguments.folder )
+			? arguments.folder
+			: env.named(
+				"userServiceFolder",
+				"/etc/systemd/system/user@.service.d"
+			);
+		return this;
+	}
+
+	/**
+	 * The settings file.
+	 *
+	 * @return Its path.
+	 */
+	function path() {
+		return variables.folder & "/bxos.conf";
+	}
+
+	/**
+	 * What the file says.
+	 *
+	 * @return The text, with a line that marks it as written by BxOS.
+	 */
+	function text() {
+		return char(
+			35
+		) & " Written by BxOS: lets it limit the memory, processor time and threads of plugins." & char(
+			10
+		) & "[Service]" & char( 10 ) & "Delegate=cpu memory pids" & char( 10 );
+	}
+
+	/**
+	 * Says whether the limits work now.
+	 *
+	 * @param user The number of the user.
+	 *
+	 * @return False when systemd runs for this user and may not limit all three. True when it does not run, such as during an installation: then nothing is known.
+	 */
+	function isAllowed( user ) {
+		var file = variables.groups & "/user.slice/user-" & arguments.user & ".slice/user@" & arguments.user & ".service/cgroup.controllers";
+		if ( !fileExists( file ) )
+			return true;
+		var given = listToArray( trim( fileRead( file ) ), " " );
+		return arrayFind( given, "cpu" ) > 0 && arrayFind( given, "memory" ) > 0 && arrayFind( given, "pids" ) > 0;
+	}
+
+	/**
+	 * Says whether the file is there as BxOS writes it. It counts after the next login.
+	 *
+	 * @return True when it is.
+	 */
+	function isWritten() {
+		return fileExists( path() ) && fileRead( path() ) == text();
+	}
+
+	/**
+	 * The commands that put a prepared copy of the file in place.
+	 *
+	 * @param source The file that holds text().
+	 *
+	 * @return An array of argument arrays.
+	 */
+	function installCommands( source ) {
+		return [
+			new bxos.util.SystemFile().installArgv( arguments.source, path() ),
+			[
+				"sudo",
+				"systemctl",
+				"daemon-reload"
+			]
+		];
+	}
+
+	/**
+	 * The command that removes the file.
+	 *
+	 * @return The argument array.
+	 */
+	function removeCommand() {
+		return [
+			"sudo",
+			"rm",
+			"-f",
+			path()
+		];
+	}
+}
