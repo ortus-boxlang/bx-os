@@ -627,6 +627,10 @@ phase_install() {
 	log "the full OS marker package"
 	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} BXOS_IMAGE_BUILD=$IMAGE_BUILD BXOS_IMAGE_BUILT=$IMAGE_BUILT BXOS_IMAGE_COMMIT=$IMAGE_COMMIT BXOS_IMAGE_BXOS=$BXOS_BUILD PKGEXT=.pkg.tar.zst makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
 	chroot_run cat /usr/lib/bxos/full-os.json
+	# what a full install ends up with, before the Try image drops anything: the package mirror copies these names every week
+	# (scripts/mirror.bxs), and the ISO install tests read the file back from the disk
+	mkdir -p "$mnt/var/lib/bxos"; chroot_run pacman -Qq > "$mnt/var/lib/bxos/packages-installed.txt"
+	cp "$mnt/var/lib/bxos/packages-installed.txt" "$OUT/packages-installed-$ARCH.txt"
 	slim_packages || return 1
 	echo "install: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }

@@ -1,0 +1,256 @@
+name: BxOS package mirror
+# Keeps our own copy of the Arch Linux (x86_64) and Arch Linux ARM (aarch64) packages the builds use, on S3 under
+# bxos/mirror (website/docs/try/mirror.md). The ISO, the Try images and the factory read packages from there, so a build
+# no longer fails because an outside mirror is slow, rate limited or gone.
+#
+# Once a week: read what is already published (pool/manifest.json), make the new week's snapshot with
+# scripts/mirror.bxs (only the files the pool lacks are downloaded, checked against their signatures), upload it, then
+# prune weeks older than the stable week and the two newest. The package names come from try/mirror/seed.txt, the
+# CPU's own list (try/mirror/ARCH.txt), the factory's base list, the ISO profile, archiso's releng list, and the lists
+# real installs report (MIRROR/installed/*.txt, written by iso.yml and try-images.yml).
+#
+# A week becomes "stable" when the nightly ISO built from it passes every install (iso.yml promotes it).
+# Failures: the run page summary, one GitHub issue this workflow opens and closes itself, and GitHub's own email.
+on:
+  schedule:
+    - cron: '41 2 * * 1'   # Mondays
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Which CPU to update'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      date:
+        description: 'The week, as YYYY/MM/DD (empty: today, UTC)'
+        required: false
+permissions:
+  contents: read
+  issues: write
+# one mirror update at a time; a second one waits instead of racing on the manifest
+concurrency:
+  group: bxos-mirror
+  cancel-in-progress: false
+env:
+  BUCKET: downloads.ortussolutions.com
+  PREFIX: ortussolutions/bxos/mirror
+  BASE: https://downloads.ortussolutions.com/ortussolutions/bxos/mirror
+  AWS_DEFAULT_REGION: us-east-1
+jobs:
+  state:
+    name: Read what is published
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.d.outputs.date }}
+      matrix: ${{ steps.d.outputs.matrix }}
+    steps:
+      - id: d
+        env:
+          DATE: ${{ inputs.date }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          date=${DATE:-$(date -u +%Y/%m/%d)}
+          [[ "$date" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "::error::date must be YYYY/MM/DD, not $date"; exit 2; }
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+          # x86_64 first: its leg also writes archiso's releng list, which the aarch64 leg reads
+          x86='{"arch":"x86_64","folder":"arch","runner":"ubuntu-latest"}'
+          arm='{"arch":"aarch64","folder":"archlinuxarm","runner":"ubuntu-24.04-arm"}'
+          case "${ARCH:-both}" in
+            x86_64) echo "matrix={\"include\":[$x86]}" >> "$GITHUB_OUTPUT" ;;
+            aarch64) echo "matrix={\"include\":[$arm]}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "matrix={\"include\":[$x86,$arm]}" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Download the manifests, stable weeks and install lists
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+        run: |
+          set -euo pipefail
+          for folder in arch archlinuxarm; do
+            mkdir -p "state/$folder/installed"
+            aws s3 cp "s3://$BUCKET/$PREFIX/$folder/pool/manifest.json" "state/$folder/manifest.json" --only-show-errors || echo "$folder: no manifest yet (an empty pool)"
+            aws s3 cp "s3://$BUCKET/$PREFIX/$folder/stable.json" "state/$folder/stable.json" --only-show-errors || echo "$folder: no stable week yet"
+            aws s3 sync "s3://$BUCKET/$PREFIX/$folder/installed/" "state/$folder/installed/" --only-show-errors || true
+          done
+          find state -type f | sort
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mirror-state
+          path: state/
+          if-no-files-found: warn
+          include-hidden-files: true
+
+  snapshot:
+    name: Snapshot ${{ matrix.arch }}
+    needs: state
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.state.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - uses: actions/download-artifact@v8
+        with:
+          name: mirror-state
+          path: state
+      - name: The releng list from the x86_64 leg
+        if: matrix.arch == 'aarch64'
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: mirror-releng
+          path: releng
+      - name: Get MatchBox
+        run: scripts/get-matchbox.sh work/matchbox
+      - name: Snapshot
+        env:
+          ARCH: ${{ matrix.arch }}
+          FOLDER: ${{ matrix.folder }}
+          DATE: ${{ needs.state.outputs.date }}
+        run: |
+          set -euo pipefail
+          image=archlinux:latest
+          [[ "$ARCH" == aarch64 ]] && image=$(bash scripts/alarm-container.sh)
+          mkdir -p work/lists releng
+          # the names: the seed, the CPU's list, the factory base, the ISO profile, releng, and what real installs reported
+          cp try/mirror/seed.txt try/mirror/$ARCH.txt try/factory/base-packages.txt work/lists/
+          cat try/iso/profile/packages.any try/iso/profile/packages.$ARCH > work/lists/iso.txt
+          cat state/$FOLDER/installed/*.txt > work/lists/installed.txt 2>/dev/null || : > work/lists/installed.txt
+          [[ -f releng/packages.txt ]] && cp releng/packages.txt work/lists/releng.txt
+          lists=$(ls work/lists/*.txt | sed 's#^work/#/work/#' | paste -sd, -)
+          manifest=""; [[ -f state/$FOLDER/manifest.json ]] && manifest=--manifest=/state/$FOLDER/manifest.json
+          sudo docker run --rm -v "$PWD:/src:ro" -v "$PWD/work:/work" -v "$PWD/state:/state:ro" -v "$PWD/releng:/releng" \
+            -e GITHUB_RUN_ID -e ARCH -e DATE -e LISTS="$lists" -e MANIFEST="$manifest" "$image" bash -c '
+              set -euo pipefail
+              pacman-key --init >/dev/null 2>&1; pacman-key --populate >/dev/null 2>&1
+              grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+              # archiso'"'"'s releng list: the live ISO starts from it (try/iso/build-iso.sh)
+              if [[ "$ARCH" == x86_64 ]]; then
+                pacman -Sy --noconfirm --needed archiso >/dev/null
+                cp /usr/share/archiso/configs/releng/packages.x86_64 /releng/packages.txt
+                cp /releng/packages.txt /work/lists/releng.txt
+                LISTS="$LISTS,/work/lists/releng.txt"
+              fi
+              cd /src
+              /work/matchbox scripts/mirror.bxs snapshot --arch="$ARCH" --date="$DATE" --lists="$LISTS" $MANIFEST \
+                --out=/work/out --summary=/work/summary.md --json'
+          sudo chown -R "$(id -u)" work releng
+          cat work/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'x86_64'
+        with:
+          name: mirror-releng
+          path: releng/packages.txt
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mirror-out-${{ matrix.arch }}
+          path: work/out/
+          retention-days: 3
+          if-no-files-found: error
+          include-hidden-files: false
+
+  publish:
+    name: Upload and prune
+    needs: [state, snapshot]
+    # each CPU whose snapshot finished is uploaded, even when the other one failed
+    if: ${{ !cancelled() && needs.state.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mirror-out-*
+          path: out
+      - uses: actions/download-artifact@v8
+        with:
+          name: mirror-state
+          path: state
+      - name: Get MatchBox
+        run: scripts/get-matchbox.sh work/matchbox
+      - name: Upload and prune
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          immutable="public,max-age=31536000,immutable"
+          for staged in out/mirror-out-*/; do
+            for mirror in "$staged"*/; do
+              folder=$(basename "$mirror"); dest="s3://$BUCKET/$PREFIX/$folder"
+              arch=x86_64; [[ "$folder" == archlinuxarm ]] && arch=aarch64
+              echo "== $folder"
+              # in this order, so a reader never sees latest.json name a week whose files are not all there yet
+              aws s3 sync "$mirror/pool/" "$dest/pool/" --exclude manifest.json --acl public-read --cache-control "$immutable" --only-show-errors
+              for week in "$mirror"[0-9][0-9][0-9][0-9]/; do
+                aws s3 sync "$week" "$dest/$(basename "$week")/" --acl public-read --cache-control no-cache --only-show-errors
+              done
+              aws s3 sync "$mirror/lists/" "$dest/lists/" --acl public-read --cache-control no-cache --only-show-errors
+              aws s3 cp "$mirror/pool/manifest.json" "$dest/pool/manifest.json" --acl public-read --cache-control no-cache --only-show-errors
+              aws s3 cp "$mirror/latest.json" "$dest/latest.json" --acl public-read --cache-control no-cache --only-show-errors
+              echo "uploaded $(jq -r .date "$mirror/latest.json") for $folder"
+
+              # prune: only once a week has passed the nightly ISO (stable.json), never the stable week itself
+              [[ -f "state/$folder/stable.json" ]] || { echo "$folder: no stable week yet, nothing pruned"; continue; }
+              mkdir -p "work/prune/$folder/lists"
+              aws s3 sync "$dest/lists/" "work/prune/$folder/lists/" --only-show-errors
+              work/matchbox scripts/mirror.bxs prune --arch="$arch" --lists-dir="work/prune/$folder/lists" \
+                --manifest="$mirror/pool/manifest.json" --stable="$(jq -r .date "state/$folder/stable.json")" --keep=2 \
+                --out="work/prune/$folder/out"
+              while read -r path; do
+                [[ -n "$path" ]] || continue
+                if [[ "$path" == */ ]]; then aws s3 rm "s3://$BUCKET/$PREFIX/$path" --recursive --only-show-errors
+                else aws s3 rm "s3://$BUCKET/$PREFIX/$path" --only-show-errors; fi
+              done < "work/prune/$folder/out/delete.txt"
+              aws s3 cp "work/prune/$folder/out/$folder/pool/manifest.json" "$dest/pool/manifest.json" --acl public-read --cache-control no-cache --only-show-errors
+              echo "$folder: pruned $(grep -c . "work/prune/$folder/out/delete.txt" || true) paths" | tee -a "$GITHUB_STEP_SUMMARY"
+            done
+          done
+
+  report:
+    name: Report
+    needs: [state, snapshot, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the stable weeks and keep the issue up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ needs.state.result }} ${{ needs.snapshot.result }} ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          problems=()
+          [[ "$RESULTS" == "success success success" ]] || problems+=("The update did not finish (read the run, then rerun it): state, snapshot, publish = $RESULTS.")
+          # a stable week older than 10 days means the nightly ISO has not passed on a newer one
+          for folder in arch archlinuxarm; do
+            stable=$(curl -fsS "$BASE/$folder/stable.json?run=$GITHUB_RUN_ID" 2>/dev/null | jq -r '.date // empty' || true)
+            if [[ -z "$stable" ]]; then echo "$folder: no stable week yet"; continue; fi
+            age=$(( ( $(date -u +%s) - $(date -u -d "${stable//\//-}" +%s) ) / 86400 ))
+            echo "$folder: stable week $stable, $age days old" | tee -a "$GITHUB_STEP_SUMMARY"
+            (( age <= 10 )) || problems+=("$folder: the stable week ($stable) is $age days old; the nightly ISO has not passed on a newer week.")
+          done
+          title="Package mirror needs attention"
+          number=$(gh api "repos/$REPO/issues?state=open&labels=package-mirror&per_page=10" --jq '.[0].number // empty')
+          if (( ${#problems[@]} )); then
+            body="$(printf -- '- %s\n' "${problems[@]}")"$'\n\n'"Run: $RUN_URL"
+            if [[ -n "$number" ]]; then
+              gh api "repos/$REPO/issues/$number/comments" -f body="$body" >/dev/null
+            else
+              gh api "repos/$REPO/issues" -f title="$title" -f body="$body" -f 'labels[]=package-mirror' >/dev/null
+            fi
+            printf -- '- %s\n' "${problems[@]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          elif [[ -n "$number" ]]; then
+            gh api "repos/$REPO/issues/$number/comments" -f body="Fixed: the mirror updated and the stable weeks are current. Run: $RUN_URL" >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed >/dev/null
+          fi

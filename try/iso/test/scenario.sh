@@ -403,6 +403,8 @@ inspect() {
 	if sudo mount -o ro,subvol=@ "$root" "$mnt"; then
 		sudo test -d "$mnt/home/$user" 2>/dev/null || sudo mount -o ro,subvol=@home "$root" "$mnt/home" 2>/dev/null || true
 		if sudo test -d "$mnt/home/$user"; then report "check: /home/$user exists"; else report "check: /home/$user is missing"; bad=1; fi
+		# the package names the install ended with (the factory writes them): iso.yml gives them to the package mirror
+		sudo cat "$mnt/var/lib/bxos/packages-installed.txt" > "$OUT/packages-installed.txt" 2>/dev/null || rm -f "$OUT/packages-installed.txt"
 		sudo umount -R "$mnt"
 	else
 		report "check: the root does not mount"; bad=1
