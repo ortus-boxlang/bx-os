@@ -19,13 +19,18 @@ case "$*" in
 *"settings set"*) echo '{"ok":true,"key":"k","value":"v","file":"/x/Agent.yml","scope":"agent","action":"changed","backup":"/x/backups/Agent.yml.20270101-093015","applies":"the next time the agent starts"}' ;;
 *"settings restore"*) echo '{"ok":true,"file":"/x/Agent.yml","scope":"agent","restored":"Agent.yml.20270101-093015","backup":"/x/backups/Agent.yml.20270102-000000"}' ;;
 *"settings backups"*) echo '{"file":"/x/Agent.yml","backups":[{"name":"Agent.yml.20270101-093015","path":"/x/backups/Agent.yml.20270101-093015","bytes":10,"madeAt":"2027-01-01T09:30:15"}]}' ;;
-*"vault list"*) echo '{"secrets":[{"name":"GITHUB_TOKEN","uses":3,"value":"ghp_SHOULDNEVERSHOW1234"}]}' ;;
-*"vault status"*) echo '{"cipher":"AES-256-GCM","sealed":true,"keyBesideDatabase":true}' ;;
-*"vault audit"*) echo '{"events":[]}' ;;
-*"users list"*) echo '{"users":[{"username":"ada","role":"admin","active":true,"passwordHash":"pbkdf2$x"}]}' ;;
+*"vault list"*) echo '[{"name":"GITHUB_TOKEN","scope":"agent","owner":"boxy","description":"","hosts":["api.github.com"],"createdAt":"{ts '"'"'2027-01-01 10:00:00'"'"'}","updatedAt":"{ts '"'"'2027-01-01 10:00:00'"'"'}","lastUsedAt":"","value":"ghp_SHOULDNEVERSHOW1234"}]' ;;
+*"vault status"*) echo '{"keySource":"file","keyId":"k1","secrets":1,"wrongKey":0,"database":"/x/vault.db"}' ;;
+*"vault audit"*) echo '[]' ;;
+*"users list"*) echo '[{"username":"ada","displayName":"Ada","admin":true,"active":true,"passwordHash":"pbkdf2$x"}]' ;;
 *"inspect"*) echo '{"gateways":[],"agent":{"mcpServers":[]},"connectors":{}}' ;;
-*"token list"*) echo '{"tokens":[]}' ;;
-*"data"*) echo '{"chatDbBytes":1}' ;;
+*"token list"*) echo '[{"name":"laptop","scope":"chat","status":"active","createdAt":"{ts '"'"'2027-01-01 10:00:00'"'"'}","expiresAt":"2027-03-01","lastUsedAt":""},{"name":"old","scope":"admin","status":"revoked","createdAt":"","expiresAt":"","lastUsedAt":""}]' ;;
+*"data"*) echo '{"source":"project","home":"/x","database":"/x/chat.db","volumes":[],"items":[]}' ;;
+*"routines list"*) echo 'Routines are off.' ;;
+*"stats"*) echo '{"enabled":false,"report":{}}' ;;
+*"sessions list"*) echo '[]' ;;
+*"logs agent"*) echo '{"area":"agent","lines":[{"time":"2027-01-02 03:00:00","level":"warn","area":"agent","subject":"s","message":"slow"}]}' ;;
+*"logs"*) echo '{"logs":[{"file":"agent.log","area":"agent","bytes":10,"modified":"2027-01-02 03:00:00"}]}' ;;
 *) echo '{"error":"unknown verb","hint":"Needs bx-agents"}'; exit 1 ;;
 esac
 FAKE
@@ -36,11 +41,13 @@ bx() { run "$binary" boxy settings "$@"; }
 bx model get --json | jq -e '.data.available and .data.profile == "boxy-cloud" and (.data.profiles | length) == 2' >/dev/null || fail "model get: $(bx model get --json)"
 bx tools get --json | jq -e '.data.asksFirst.on and .data.asksFirst.mode == "web" and (.data.asksFirst | has("allowForChat") | not)' >/dev/null || fail 'tools get'
 bx knowledge get --json | jq -e '.data.available == false' >/dev/null || fail 'knowledge is not built yet'
-bx web get --json | jq -e '.data.exposure == "sign-in" and (.data.security | length) > 0 and (.data.users[0] | has("passwordHash") | not)' >/dev/null || fail "web get: $(bx web get --json)"
+bx web get --json | jq -e '.data.exposure == "sign-in" and (.data.security | length) > 0 and (.data.users[0] | has("passwordHash") | not) and .data.accounts.declared and .data.activeTokens == 1 and (.data.tokens | length) == 2' >/dev/null || fail "web get: $(bx web get --json)"
 bx secrets get --json | jq -e '.data.secrets[0].name == "GITHUB_TOKEN" and (.data.secrets[0] | has("value") | not)' >/dev/null || fail 'secrets get shows names only'
 bx secrets get --json | grep -q SHOULDNEVERSHOW && fail 'a secret value reached the output'
+bx secrets get --json | jq -e '.data.secrets[0].createdAt == "2027-01-01 10:00:00" and .data.status.keySource == "file"' >/dev/null || fail 'secrets get: plain dates and the key source'
+bx routines get --json | jq -e '.data.available == false and .data.hint == "Routines are not turned on"' >/dev/null || fail 'routines off says so'
+bx activity get --source=agent --tail=5 --json | jq -e '.data.logs.lines[0].message == "slow" and .data.usage.stats.enabled == false' >/dev/null || fail "activity get: $(bx activity get --source=agent --tail=5 --json)"
 bx look get --json | jq -e '.data.name != null and (.data.outfits | length) > 0' >/dev/null || fail 'look get'
-bx routines get --json | jq -e '.data.available == false and (.data.hint | length) > 0' >/dev/null || fail 'an old bx-agents says what it needs'
 
 # ---- writes: a plan without --yes, a backup with it ----
 : > "$LOG"

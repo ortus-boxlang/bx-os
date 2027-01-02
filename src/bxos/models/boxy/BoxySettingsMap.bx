@@ -48,6 +48,9 @@ class {
 		var inside = secretIn( arguments.value );
 		if ( len( inside ) )
 			return { ok: false, error: inside };
+		// bx-agents refuses a baseURL that is not an address: say so before the call
+		if ( last == "baseurl" && isSimpleValue( arguments.value ) && len( trim( toString( arguments.value ) ) ) && !isHttpUrl( toString( arguments.value ) ) )
+			return { ok: false, error: key & " must be a full http or https address, for example http://127.0.0.1:1234/v1" };
 		var text = valueText( arguments.value );
 		if ( find( char( 10 ), text ) || find( char( 13 ), text ) || find( char( 0 ), text ) )
 			return { ok: false, error: "a setting is one line" };
@@ -187,11 +190,12 @@ class {
 	/**
 	 * Lists the model profiles of the flat values.
 	 *
-	 * @param values The flat values struct (`profiles.ID.provider`, `.model`, `.apiKeyEnv`, `.baseURL`, `.description`, `.params.temperature`,
-	 *        `.params.max_tokens`, `.options.timeout`, `.vision`, plus `profile` for the one Boxy uses and `defaultProfile`).
+	 * @param values The flat values struct from `settings list --json` (`profiles.ID.provider`, `.model`, `.apiKeyEnv`, `.description`, `.params.temperature`,
+	 *        `.params.max_tokens`, `.options.timeout`, `.options.baseURL`, `.vision`, `providers.PROVIDER.options.baseURL`, plus `profile` for the one Boxy uses and `defaultProfile`).
 	 *
-	 * @return An array of { id, description, provider, model, baseURL, apiKeyEnv, temperature, maxTokens, timeoutSeconds, vision, usedByBoxy, isDefault }, by id.
-	 *         The API key itself is never here: only the name of the variable.
+	 * @return An array of { id, description, provider, model, baseURL, baseURLFrom, baseURLValid, apiKeyEnv, temperature, maxTokens, timeoutSeconds, vision, usedByBoxy, isDefault }, by id.
+	 *         baseURL is the profile's `options.baseURL`, else the provider's (`providers.PROVIDER.options.baseURL`); baseURLFrom says which ("profile", "provider" or "").
+	 *         baseURLValid is false for an address that is not a full http or https URL. The API key itself is never here: only the name of the variable.
 	 */
 	array function profiles( required struct values ) {
 		var ids = [];
@@ -207,9 +211,43 @@ class {
 		var out = [];
 		for ( var id in ids ) {
 			var p = "profiles." & id & ".";
-			out.append( { id: id, description: toString( valueOf( arguments.values, p & "description", "" ) ), provider: toString( valueOf( arguments.values, p & "provider", "" ) ), model: toString( valueOf( arguments.values, p & "model", "" ) ), baseURL: toString( valueOf( arguments.values, p & "baseURL", valueOf( arguments.values, p & "options.baseURL", "" ) ) ), apiKeyEnv: toString( valueOf( arguments.values, p & "apiKeyEnv", "" ) ), temperature: valueOf( arguments.values, p & "params.temperature", "" ), maxTokens: valueOf( arguments.values, p & "params.max_tokens", "" ), timeoutSeconds: valueOf( arguments.values, p & "options.timeout", "" ), vision: isOn( arguments.values, p & "vision" ), usedByBoxy: id == boxy, isDefault: id == fallbackProfile } );
+			var provider = toString( valueOf( arguments.values, p & "provider", "" ) );
+			var address = baseUrlOf( arguments.values, id, provider );
+			out.append( { id: id, description: toString( valueOf( arguments.values, p & "description", "" ) ), provider: provider, model: toString( valueOf( arguments.values, p & "model", "" ) ), baseURL: address.url, baseURLFrom: address.from, baseURLValid: !len( address.url ) || isHttpUrl( address.url ), apiKeyEnv: toString( valueOf( arguments.values, p & "apiKeyEnv", "" ) ), temperature: valueOf( arguments.values, p & "params.temperature", "" ), maxTokens: valueOf( arguments.values, p & "params.max_tokens", "" ), timeoutSeconds: valueOf( arguments.values, p & "options.timeout", "" ), vision: isOn( arguments.values, p & "vision" ), usedByBoxy: id == boxy, isDefault: id == fallbackProfile } );
 		}
 		return out;
+	}
+
+	/**
+	 * Finds the address a profile talks to: the profile's own `options.baseURL` wins over the provider's `providers.PROVIDER.options.baseURL`.
+	 *
+	 * @param values The flat values struct.
+	 * @param id The profile id.
+	 * @param provider The profile's provider, for example "openai-compatible".
+	 *
+	 * @return { url, from } where from is "profile", "provider" or "" (url is then "").
+	 */
+	struct function baseUrlOf( required struct values, required string id, required string provider ) {
+		var own = toString( valueOf( arguments.values, "profiles." & arguments.id & ".options.baseURL", "" ) );
+		if ( len( own ) )
+			return { url: own, from: "profile" };
+		if ( len( arguments.provider ) ) {
+			var shared = toString( valueOf( arguments.values, "providers." & arguments.provider & ".options.baseURL", "" ) );
+			if ( len( shared ) )
+				return { url: shared, from: "provider" };
+		}
+		return { url: "", from: "" };
+	}
+
+	/**
+	 * Says whether a text is a full http or https address, as bx-agents asks of a `baseURL`.
+	 *
+	 * @param text The address.
+	 *
+	 * @return True for http:// or https:// followed by a host, with no space.
+	 */
+	boolean function isHttpUrl( required string text ) {
+		return reFindNoCase( "^https?://[^/\s:]+[^\s]*$", trim( arguments.text ) ) > 0 && trim( arguments.text ) == arguments.text;
 	}
 
 	/**
@@ -217,10 +255,11 @@ class {
 	 *
 	 * @param values The flat values struct.
 	 *
-	 * @return { profile, defaultProfile, profiles } where profile is the one Boxy uses and profiles is from profiles().
+	 * @return { profile, defaultProfile, profiles, notes } where profile is the one Boxy uses, profiles is from profiles() and notes are facts about bx-agents for a later slice
+	 *         (an array of { id, text }). The effective model view must come from `settings list --json`: `inspect` shows no profile options, user-layer merges or baseURL values.
 	 */
 	struct function modelPanel( required struct values ) {
-		return { profile: toString( valueOf( arguments.values, "profile", "" ) ), defaultProfile: toString( valueOf( arguments.values, "defaultProfile", "" ) ), profiles: profiles( arguments.values ) };
+		return { profile: toString( valueOf( arguments.values, "profile", "" ) ), defaultProfile: toString( valueOf( arguments.values, "defaultProfile", "" ) ), profiles: profiles( arguments.values ), notes: [ { id: "yaml-loadskill", text: "Moving Boxy to a YAML project adds a loadSkill tool unless skills: { builtin: false } is set." } ] };
 	}
 
 	/**
@@ -463,10 +502,46 @@ class {
 	}
 
 	/**
-	 * Takes the list out of an answer that is an array or a struct holding one.
+	 * Turns the CFML date literal bx-agents prints, for example {ts '2027-01-02 02:28:56'}, into its text 2027-01-02 02:28:56. Any other text is kept.
+	 *
+	 * @param value A cell of a row.
+	 *
+	 * @return The cleaned text for a literal, else the value unchanged.
+	 */
+	function cleanTime( required any value ) {
+		if ( !isSimpleValue( arguments.value ) )
+			return arguments.value;
+		var text = trim( toString( arguments.value ) );
+		if ( left( text, 5 ) == "{ts '" && right( text, 2 ) == "'}" )
+			return mid( text, 6, len( text ) - 7 );
+		return arguments.value;
+	}
+
+	/**
+	 * Cleans the date literals in every cell of the rows (see cleanTime()).
+	 *
+	 * @param rows An array of structs, for example the rows of `vault audit` or `sessions list`.
+	 *
+	 * @return The rows with { ts '...' } cells as plain date and time text.
+	 */
+	array function withCleanTimes( required array rows ) {
+		var out = [];
+		for ( var row in arguments.rows ) {
+			if ( !isStruct( row ) )
+				continue;
+			var copy = {};
+			for ( var k in row )
+				copy[ k ] = cleanTime( row[ k ] );
+			out.append( copy );
+		}
+		return out;
+	}
+
+	/**
+	 * Takes the list out of an answer that is an array (vault, users, tokens, routines and sessions answer a bare array) or a struct holding one (logs: { logs } or { lines }).
 	 *
 	 * @param raw The parsed JSON.
-	 * @param name The key of the list when the answer is a struct, for example "secrets".
+	 * @param name The key of the list when the answer is a struct, for example "lines". Ignored for an array.
 	 *
 	 * @return The array, or an empty array.
 	 */
