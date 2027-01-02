@@ -6,7 +6,7 @@
 # development goes to the snapshot channel and overwrites the last snapshot image; X.Y.Z from a release on main goes to the stable channel.
 #
 #   plan.sh            env: EVENT (github.event_name), SCHEDULE (github.event.schedule), WR_ID and WR_CONCLUSION (workflow_run),
-#                      IN_RUN (a CI run id typed by hand), IN_SNAP, BASE (the images URL), GITHUB_REPOSITORY, GH_TOKEN.
+#                      IN_RUN (a CI run id typed by hand), IN_SNAP (a mirror week typed by hand), BASE (the images URL), MIRROR (the package mirror), GITHUB_REPOSITORY, GH_TOKEN.
 #                      Prints run=, snap=, image=, channel=, revision=, bxos=, skip= lines for $GITHUB_OUTPUT.
 #   PLAN_LIB=1 . plan.sh   loads the functions only (tests/try-plan-test.sh)
 set -euo pipefail
@@ -14,6 +14,9 @@ set -euo pipefail
 NIGHTLY_CRON=${NIGHTLY_CRON:-'17 4 * * *'}
 # the CPUs the nightly compares in latest.json: the Mac image (.github/workflows/mac.yml) is aarch64 only
 PLAN_CPUS=${PLAN_CPUS:-x86_64 aarch64}
+# the package mirror (.github/workflows/mirror.yml): each CPU folder has latest.json (the newest week) and stable.json (the newest
+# week a nightly ISO passed on)
+MIRROR=${MIRROR:-https://downloads.ortussolutions.com/ortussolutions/bxos/mirror}
 
 # decide EVENT SCHEDULE VERSION_JSON LATEST_JSON: the channel, the image version and skip, from the run's version.json and the
 # published latest.json ({} when there is none). Pure. Prints channel=, image=, revision=, bxos=, skip= lines; fails on a bad version.
@@ -60,12 +63,35 @@ version_of() {
 	cat "$dir/version.json"; rm -rf "$dir"
 }
 
+# mirror_week FILE: the oldest week in the package mirror's FILE (latest.json or stable.json) across PLAN_CPUS, so every CPU has
+# it; nothing when a CPU has none yet
+mirror_week() {
+	local cpu folder date oldest=""
+	for cpu in $PLAN_CPUS; do
+		folder=arch; [[ "$cpu" == aarch64 ]] && folder=archlinuxarm
+		date="$(curl -fsSL "$MIRROR/$folder/$1" 2>/dev/null | jq -r '.date // ""' 2>/dev/null || true)"
+		[[ "$date" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || return 0
+		[[ -z "$oldest" || "$date" < "$oldest" ]] && oldest="$date"
+	done
+	echo "$oldest"
+}
+
+# pick_snap CHANNEL: the mirror week the build reads: IN_SNAP when typed by hand; the stable week for the stable channel; else the
+# newest week; the first of the month when the mirror has neither yet (the build then reads the upstream safety net)
+pick_snap() {
+	local snap="${IN_SNAP:-}"
+	[[ -z "$snap" && "$1" == stable ]] && snap="$(mirror_week stable.json)"
+	[[ -n "$snap" ]] || snap="$(mirror_week latest.json)"
+	[[ -n "$snap" ]] || snap="$(date -u +%Y/%m)/01"
+	echo "$snap"
+}
+
 if [[ "${PLAN_LIB:-0}" != 1 ]]; then
 	run="$(pick_run)"
 	ver="$(version_of "$run")"
 	latest="$(curl -fsSL "$BASE/latest.json" 2>/dev/null || echo '{}')"
-	snap="${IN_SNAP:-$(date -u +%Y/%m)/01}"
+	plan="$(decide "$EVENT" "${SCHEDULE:-}" "$ver" "$latest")"
 	echo "run=$run"
-	echo "snap=$snap"
-	decide "$EVENT" "${SCHEDULE:-}" "$ver" "$latest"
+	echo "snap=$(pick_snap "$(sed -n 's/^channel=//p' <<<"$plan")")"
+	echo "$plan"
 fi

@@ -243,7 +243,7 @@ jobs:
           CI_RUN: ${{ needs.plan.outputs.run }}
         run: |
           set -euo pipefail
-          bash try/iso/publish.sh results publish | tee -a "$GITHUB_STEP_SUMMARY"
+          bash try/iso/publish.sh results publish | tee publish-result.txt | tee -a "$GITHUB_STEP_SUMMARY"
           for f in results/iso-install-*/report.txt; do echo "$(dirname "$f" | sed 's|results/iso-install-||'): $(tail -n 1 "$f")"; done | tee -a "$GITHUB_STEP_SUMMARY"
           ls -lR publish
       - name: Upload the ISOs to S3 (public-read, under ortussolutions/bxos/iso; a snapshot ISO replaces the last one)
@@ -268,6 +268,34 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
           SOURCE_DIR: "publish"
           DEST_DIR: "ortussolutions/bxos/iso"
+      # a CPU whose installs all passed makes its package mirror week stable (the mirror never prunes it, and release builds read
+      # it), and the package names those installs ended with join the mirror's weekly lists (.github/workflows/mirror.yml)
+      - name: Tell the package mirror which week passed
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          SNAP: ${{ needs.plan.outputs.snap }}
+          MIRROR: https://downloads.ortussolutions.com/ortussolutions/bxos/mirror
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          set -euo pipefail
+          scripts/get-matchbox.sh work/matchbox
+          for arch in x86_64 aarch64; do
+            folder=arch; index="$SNAP/core/os/x86_64/core.db"
+            [[ "$arch" == aarch64 ]] && { folder=archlinuxarm; index="$SNAP/aarch64/core/core.db"; }
+            mkdir -p "mirror/$folder/installed"
+            cat results/iso-install-"$arch"-*/packages-installed.txt 2>/dev/null | sort -u > "mirror/$folder/installed/iso.txt" || true
+            [[ -s "mirror/$folder/installed/iso.txt" ]] || rm -f "mirror/$folder/installed/iso.txt"
+            grep -qx "$arch: publish pass" publish-result.txt || { echo "$arch: not every install passed, the stable week stays"; continue; }
+            # only a week the mirror has (the plan falls back to the first of the month before the mirror's first run), and never back
+            curl -fsSI "$MIRROR/$folder/$index" >/dev/null || { echo "$arch: the mirror has no week $SNAP"; continue; }
+            stable=$(curl -fsS "$MIRROR/$folder/stable.json?run=$GITHUB_RUN_ID" 2>/dev/null | jq -r '.date // ""' || true)
+            [[ -z "$stable" || ! "$SNAP" < "$stable" ]] || { echo "$arch: $SNAP is older than the stable week $stable"; continue; }
+            work/matchbox scripts/mirror.bxs promote --arch="$arch" --date="$SNAP" --iso-run="$GITHUB_RUN_ID" --out=mirror
+          done
+          find mirror -type f | sort
+          aws s3 sync mirror/ "s3://downloads.ortussolutions.com/ortussolutions/bxos/mirror/" --acl public-read --cache-control no-cache --only-show-errors
       - name: A held ISO makes the run red
         run: |
           if [[ -s publish/held ]]; then echo "::error::held back (an install failed): $(tr '\n' ' ' < publish/held)"; exit 1; fi

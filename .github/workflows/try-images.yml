@@ -168,6 +168,27 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
           SOURCE_DIR: "publish"
           DEST_DIR: "ortussolutions/bxos/try/images"
+      # the package names the image's install ended with (before the Try edition drops any) join the package mirror's weekly lists
+      - name: Stage the installed package list for the package mirror
+        if: needs.plan.outputs.publish == 'true'
+        id: installed
+        run: |
+          folder=arch; [[ "${{ matrix.arch }}" == aarch64 ]] && folder=archlinuxarm
+          mkdir -p "mirror/$folder/installed"
+          if [[ -s "out/packages-installed-${{ matrix.arch }}.txt" ]]; then
+            cp "out/packages-installed-${{ matrix.arch }}.txt" "mirror/$folder/installed/try.txt"; echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload it (ortussolutions/bxos/mirror)
+        if: steps.installed.outputs.ok == 'true'
+        uses: jakejarvis/s3-sync-action@master
+        with:
+          args: --acl public-read --cache-control no-cache
+        env:
+          AWS_S3_BUCKET: "downloads.ortussolutions.com"
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+          SOURCE_DIR: "mirror"
+          DEST_DIR: "ortussolutions/bxos/mirror"
   latest:
     name: Point latest.json at the new images (${{ needs.plan.outputs.channel }} channel)
     needs: [plan, image]

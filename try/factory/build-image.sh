@@ -39,8 +39,9 @@
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
 #   SRC=/src                  a bx-os checkout (bootstrap/install.sh, box.json, packaging/bxos-full-os)
 #   BXOS_BINARY=/bxos         the bxos program to install (the CI build for this CPU)
-#   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64). Arch Linux ARM keeps no snapshots: an aarch64 build uses its
-#                             live mirror (MIRROR_AARCH64) and records SNAP only as the date of the package set
+#   SNAP=2026/12/01           the package mirror week (YYYY/MM/DD) the build reads (try/mirror/servers.sh: the pool, that week,
+#                             then upstream); MIRROR_BASE=URL another mirror, or none for Arch's own servers. The finished system keeps
+#                             the upstream line: the Arch Linux Archive for SNAP (x86_64), mirror.archlinuxarm.org (aarch64)
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
 #   TRY_PKG_URL=URL           the Try guest package repository ([bxos-try], published by bx-os-try, signed with the same key as [bxos])
@@ -75,9 +76,11 @@ SIZE=${SIZE:-48G}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
 	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
-	aarch64) MIRROR="${MIRROR_AARCH64:-http://mirror.archlinuxarm.org/\$arch/\$repo}"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
+	aarch64) MIRROR="http://mirror.archlinuxarm.org/\$arch/\$repo"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
 	*) echo "no image for $ARCH (x86_64 and aarch64)" >&2; exit 2 ;;
 esac
+# MIRROR is what the finished system keeps; the build itself reads the BxOS package mirror first (try/mirror/servers.sh)
+. "$SRC/try/mirror/servers.sh"; BUILD_SERVERS=$(mirror_servers "$ARCH" "$SNAP")
 # the initramfs the kernel's mkinitcpio preset makes (pacman rebuilds it there on every kernel update)
 INITRAMFS_FILE=initramfs-linux.img
 if [[ "$EDITION" == mac ]]; then KERNEL=linux-asahi; KERNEL_FILE=vmlinuz-linux-asahi; INITRAMFS_FILE=initramfs-linux-asahi.img; fi
@@ -203,7 +206,7 @@ host_setup() {
 		return 0
 	fi
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
-	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
+	echo "$BUILD_SERVERS" > /etc/pacman.d/mirrorlist
 	pac_retry pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
 	# the Mac image: pacstrap checks Asahi Alarm's packages with this keyring, and the package phase zips
 	if [[ "$EDITION" == mac ]]; then
@@ -266,7 +269,7 @@ make_target() {
 }
 
 phase_base() {
-	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from $MIRROR"
+	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from the package mirror, week $SNAP"
 	make_target || return 1
 	mount -t btrfs "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
 	mount_all
@@ -289,7 +292,8 @@ phase_base() {
 	local u; u=$(blkid -s UUID -o value "$P2")
 	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
 	echo "UUID=$(blkid -s UUID -o value "$P1") /boot vfat rw,relatime,fmask=0077,dmask=0077 0 2" >> "$mnt/etc/fstab"
-	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
+	# the build installs from the mirror too; phase_finish gives the system its upstream line
+	echo "$BUILD_SERVERS" > "$mnt/etc/pacman.d/mirrorlist"
 	sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"; echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"
 	echo bxos > "$mnt/etc/hostname"; ln -sf /usr/share/zoneinfo/UTC "$mnt/etc/localtime"
 	chroot_run locale-gen >/dev/null
@@ -693,6 +697,8 @@ phase_finish() {
 	log "finish: build user out, first boot in, bootloader"
 	attach; mount_all
 	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src /var/tmp/bxos-pkgs"
+	# the finished system reads Arch's own servers, not the build mirror
+	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
 	# a build served from PKG_DIR: the image keeps the published repository
 	if [[ -f "$mnt/etc/pacman.d/bxos-mirrorlist" ]]; then
 		echo "Server = $PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-mirrorlist"

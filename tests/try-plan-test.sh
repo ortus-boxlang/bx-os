@@ -26,4 +26,15 @@ mac() { PLAN_CPUS=aarch64 PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"; decide
 [[ "$(mac "{\"snapshot\":{\"aarch64\":{\"revision\":\"$b\"}}}")" == *"skip=false"* ]] || fail 'the Mac nightly builds when its image is older'
 [[ "$(decide schedule "$NIGHTLY_CRON" "$snap" "{\"snapshot\":{\"aarch64\":{\"revision\":\"$a\"}}}")" == *"skip=false"* ]] || fail 'the Try images nightly still needs both CPUs'
 decide workflow_dispatch '' '{"version":"1.0.0-dev","revision":"'"$a"'"}' '{}' >/dev/null 2>&1 && fail 'a version that is not semver is refused'
+# the mirror week: stable.json for the stable channel, latest.json otherwise, the oldest across the CPUs, a fallback when there is none
+m="$tmp/mirror"; mkdir -p "$m/arch" "$m/archlinuxarm"
+echo '{"date":"2027/01/11"}' > "$m/arch/latest.json"; echo '{"date":"2027/01/04"}' > "$m/archlinuxarm/latest.json"
+echo '{"date":"2026/12/28"}' > "$m/arch/stable.json"; echo '{"date":"2026/12/28"}' > "$m/archlinuxarm/stable.json"
+[[ "$(MIRROR="file://$m" IN_SNAP= pick_snap snapshot)" == 2027/01/04 ]] || fail 'a snapshot build reads the newest week both CPUs have'
+[[ "$(MIRROR="file://$m" IN_SNAP= pick_snap stable)" == 2026/12/28 ]] || fail 'a stable build reads the stable week'
+[[ "$(MIRROR="file://$m" IN_SNAP=2026/11/30 pick_snap stable)" == 2026/11/30 ]] || fail 'a week typed by hand wins'
+[[ "$(MIRROR="file://$m" PLAN_CPUS=aarch64 IN_SNAP= pick_snap snapshot)" == 2027/01/04 ]] || fail 'the Mac plan reads its one CPU'
+rm "$m/arch/stable.json"
+[[ "$(MIRROR="file://$m" IN_SNAP= pick_snap stable)" == 2027/01/04 ]] || fail 'no stable week yet: the newest week'
+[[ "$(MIRROR="file://$tmp/none" IN_SNAP= pick_snap snapshot)" == "$(date -u +%Y/%m)/01" ]] || fail 'no mirror yet: the first of the month'
 echo 'try plan tests passed'
