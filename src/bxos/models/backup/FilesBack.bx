@@ -43,7 +43,8 @@ class extends="bxos.core.BaseModel" {
 			folder = home & mid( folder, 2, len( folder ) );
 		if ( len( folder ) && ( left( folder, 1 ) != "/" || find( "/../", folder & "/" ) ) )
 			usageError( "--to is the whole path of a folder" );
-		for ( var path in arguments.paths ) {
+		var chosen = withoutInner( arguments.paths );
+		for ( var path in chosen ) {
 			if ( left( path, 1 ) != "/" || find( "/../", path & "/" ) || path == "/" )
 				usageError( "PATH is the whole path, as it was when it was saved" );
 			if ( !len( folder ) && left( path, len( home ) + 1 ) != home & "/" )
@@ -54,7 +55,7 @@ class extends="bxos.core.BaseModel" {
 		if ( structKeyExists( place, "error" ) )
 			return fail( "precondition", place.error );
 		if ( !arguments.options.yes || arguments.options.dry )
-			return plan( "bring back " & arguments.paths.toList( ", " ), { "id": arguments.id, "paths": arguments.paths, "to": folder }, arguments.options.dry, [ "  To: " & ( len( folder ) ? folder : "where they were" ), "  A file that is here already: " & ( arguments.options.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.options.existing == "replace" ? "the one from the backup replaces it" : "it stays" ) ) ] );
+			return plan( "bring back " & chosen.toList( ", " ), { "id": arguments.id, "paths": chosen, "to": folder }, arguments.options.dry, [ "  To: " & ( len( folder ) ? folder : "where they were" ), "  A file that is here already: " & ( arguments.options.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.options.existing == "replace" ? "the one from the backup replaces it" : "it stays" ) ) ] );
 		var environment = variables.data.envFor( place.name, place.target );
 		var about = variables.data.restic( environment, arguments.id == "latest" ? [ "snapshots", "--json", "--tag", "bxos", "--latest", "1" ] : [ "snapshots", "--json", arguments.id ], 120 );
 		var date = "";
@@ -71,19 +72,20 @@ class extends="bxos.core.BaseModel" {
 			var argv = [ "restore", arguments.id, "--target", work ];
 			if ( arguments.id == "latest" )
 				argv.append( [ "--tag", "bxos" ], true );
-			for ( var path in arguments.paths ) {
+			for ( var path in chosen ) {
 				argv.append( "--include" );
 				argv.append( variables.data.patternOf( path ) );
 			}
 			var run = variables.data.restic( environment, argv, 43200 );
 			if ( run.exitCode != 0 )
 				return fail( "failed", "could not read all of it, so nothing was changed: " & variables.proc.why( run ) );
-			var merge = new bxos.models.backup.FileMerge( arguments.options.existing, date, variables.runner );
-			for ( var path in arguments.paths ) {
+			// all of them first: nothing is changed when one is missing
+			for ( var path in chosen )
 				if ( !fileExists( work & path ) && !directoryExists( work & path ) )
-					return fail( "precondition", path & " is not in that backup" );
+					return fail( "precondition", path & " is not in that backup, so nothing was changed" );
+			var merge = new bxos.models.backup.FileMerge( arguments.options.existing, date, variables.runner );
+			for ( var path in chosen )
 				merge.put( work & path, len( folder ) ? folder & "/" & listLast( path, "/" ) : path );
-			}
 			var done = merge.result();
 			done.id = arguments.id;
 			done.to = folder;
@@ -91,6 +93,29 @@ class extends="bxos.core.BaseModel" {
 		} finally {
 			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
 		}
+	}
+
+	/**
+	 * The paths in one way of writing, without those that are inside another one: a folder brings back what is in it.
+	 *
+	 * @param paths The paths that were chosen.
+	 *
+	 * @return An array of paths, in the same order.
+	 */
+	private function withoutInner( paths ) {
+		var clean = [];
+		for ( var path in arguments.paths ) {
+			var tidy = reReplace( reReplace( path, "(/\.?)+/", "/", "all" ), "/\.?$", "" );
+			if ( !len( tidy ) )
+				tidy = "/";
+			if ( !arrayFind( clean, tidy ) )
+				clean.append( tidy );
+		}
+		return clean.filter( function( path ) {
+			return !clean.some( function( other ) {
+				return len( path ) > len( other ) && compare( left( path, len( other ) + 1 ), other & "/" ) == 0;
+			} );
+		} );
 	}
 
 	/**

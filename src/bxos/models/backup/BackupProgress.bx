@@ -3,7 +3,7 @@
  * While a save runs, restic writes what it does into files in BxOS's runtime folder, which is in memory and gone after a restart:
  *   about.json { owner, what, place, started, first }, pid, output, error, and stopped when you stopped it.
  * owner is the process of the bxos that saves. Only one save at a time has progress; a second one to another place just runs without.
- * Works with BackupData (which runs restic), BackupMachine and BackupCare.
+ * Works with RunLock (which save that is), BackupData (which runs restic), BackupMachine and BackupCare.
  */
 class extends="bxos.core.BaseModel" {
 
@@ -18,6 +18,7 @@ class extends="bxos.core.BaseModel" {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.folder = new bxos.util.Env().runtime( "backup" );
 		variables.formatter = new bxos.util.Fmt();
+		variables.lock = new bxos.util.RunLock( "backup-progress", arguments.runner );
 		return this;
 	}
 
@@ -34,21 +35,26 @@ class extends="bxos.core.BaseModel" {
 		var me = ownProcess();
 		var about = read();
 		var isMine = ( about.owner ?: "" ) == me;
-		if ( !isMine && isRunning( about ) )
+		// of two saves that start together only one gets the lock, and only that one may touch the folder
+		if ( !isMine && !variables.lock.take() )
 			return false;
-		if ( !isMine && variables.proc.exec( [ "sh", "-c", "umask 077; rm -rf -- ""$1"" && mkdir -p ""$1"" && [ -O ""$1"" ]", "sh", variables.folder ], 10 ).exitCode != 0 )
+		if ( !isMine && variables.proc.exec( [ "sh", "-c", "umask 077; rm -rf -- ""$1"" && mkdir -p ""$1"" && [ -O ""$1"" ]", "sh", variables.folder ], 10 ).exitCode != 0 ) {
+			variables.lock.free();
 			return false;
+		}
 		fileWrite( variables.folder & "/about.json", jsonSerialize( { "owner": me, "what": arguments.what, "place": arguments.place, "first": arguments.isFirst, "started": isMine ? about.started : new bxos.util.Clock().nowEpoch() } ) );
 		return !isMine;
 	}
 
 	/**
-	 * Notes that the save is over.
+	 * Notes that the save is over. The notes of another program stay.
 	 *
 	 * @return Nothing.
 	 */
 	function end() {
-		variables.proc.exec( [ "rm", "-rf", "--", variables.folder ], 10 );
+		if ( len( watched() ) )
+			variables.proc.exec( [ "rm", "-rf", "--", variables.folder ], 10 );
+		variables.lock.free();
 	}
 
 	/**

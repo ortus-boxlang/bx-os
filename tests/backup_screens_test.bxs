@@ -121,6 +121,9 @@ homes.checkAnswer( "you said yes", bxos( "backup data sign-in drive --yes --json
 bxos( "backup data sign-in drive --yes" );
 text = fileRead( ana & "/.config/rclone/rclone.conf" );
 homes.checkAnswer( "signing in again leaves one sign-in, and only you can read it", find( "[bxos-drive]", text ) && !find( "-new]", text ) && find( "[bxos-drive]", text, find( "[bxos-drive]", text ) + 1 ) == 0 && trim( testkit.sh( "stat -c %a '#ana#/.config/rclone/rclone.conf'" ).output ) == "600" );
+testkit.sh( "mkdir '#ana#/.config/rclone/rclone.conf.bxos'" );
+homes.checkAnswer( "when the new sign-in cannot be kept, the one that worked is still there", bxos( "backup data sign-in drive --yes" ).exitCode == 6 && fileRead( ana & "/.config/rclone/rclone.conf" ) == text );
+testkit.sh( "rmdir '#ana#/.config/rclone/rclone.conf.bxos'" );
 homes.checkAnswer( "Google Drive shows only the files of rclone", find( "config create bxos-drive-new drive scope=drive.file", fileRead( homes.logFile() ) ) );
 
 // ---- saving, progress and stop ----
@@ -149,12 +152,45 @@ homes.checkAnswer(
 			} ) &&
 		find( "No snapshots", bxos( "backup data list --target=my-disk" ).output )
 );
+homes.runAs( ana, [ "sh", "-c", "(""$0"" backup data run --target=my-disk --yes; echo $? > ""$HOME/code"") > /dev/null 2>&1 &", homes.binary() ] );
+homes.checkAnswer(
+	"a save that you stopped gives exit code 130",
+	waitFor( function() {
+				return homes.facts( ana, "backup progress" ).phase == "saving";
+			} ) &&
+			homes.facts( ana, "backup stop" ).stopped &&
+		waitFor( function() {
+			return fileExists( ana & "/code" ) && trim( fileRead( ana & "/code" ) ) == "130";
+		} )
+);
 testkit.sh( "rm '#ana#/Documents/big.bin'" );
+homes.checkAnswer( "a dry run in the background saves nothing", bxos( "backup data run --target=my-disk --background --yes --dry-run" ).exitCode == 0 && find( "Dry run", last.output ) && bxos( "backup machine now --background --yes --dry-run" ).exitCode == 0 && find( "Dry run", last.output ) && !homes.facts( ana, "backup progress" ).running );
+homes.checkAnswer( "one file in the background needs a passphrase file", bxos( "backup machine now --to=~/one.bxos --background --yes" ).exitCode == 2 );
+homes.checkAnswer(
+	"and then it is that file",
+	bxos( "backup machine now --to=~/one.bxos --passphrase-file=%P --background --yes", [ "BXOS_SELF=" & homes.binary() ] ).exitCode == 0 &&
+		waitFor( function() {
+			return fileExists( ana & "/one.bxos" );
+		} )
+);
+homes.checkAnswer( "a save that could not read every file says what it saved", bxos( "backup machine now --to=~/two.bxos --passphrase-file=%P --yes --json", [ "SAVE_PARTLY=1" ] ).exitCode == 0 && jsonDeserialize( last.output ).data.counts.settings > 0 );
+// another save has the progress: its notes stay, and this one just runs
+testkit.sh( "mkdir -p '#runtime#/backup' '#ana#/.local/state/bxos'; echo theirs > '#runtime#/backup/output'; setsid sh -c 'p=$$; printf ""%s"" ""$p $(sed ""s/.*) //"" /proc/$p/stat | cut -d"" "" -f20)"" > ""#ana#/.local/state/bxos/backup-progress.lock""; exec sleep 60' > /dev/null 2>&1 & echo $! > '#work#/holder'; sleep 1" );
+testkit.text( ana & "/Documents/more.txt", "more" );
+homes.checkAnswer( "two saves do not touch each other's progress", bxos( "backup data run --target=my-disk --yes" ).exitCode == 0 && trim( fileRead( runtime & "/backup/output" ) ) == "theirs" );
+testkit.sh( "kill $(cut -d' ' -f1 '#ana#/.local/state/bxos/backup-progress.lock')" );
 homes.checkAnswer( "a whole save", bxos( "backup machine now --yes" ).exitCode == 0 && !directoryExists( runtime & "/backup" ) );
 first = homes.facts( ana, "backup machine list" ).backups[ 1 ].id;
 files = homes.facts( ana, "backup data list --target=my-disk" ).snapshots[ 1 ].id;
 
 // ---- what changed since ----
+testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos"",""mode"":""lite""}" );
+testkit.sh( "touch -r '#ana#/.bashrc' '#work#/date'; cp -p '#ana#/.config/ghostty/config' '#work#/ghostty'; printf 'font-size = 99' > '#ana#/.config/ghostty/config'; touch -r '#work#/ghostty' '#ana#/.config/ghostty/config'" );
+since = homes.facts( ana, "backup machine compare " & first & " --from=my-disk" );
+homes.checkAnswer( "another mode of the same theme", find( "~/.config/bxos/theme.json", changes( since, "theme" ) ) );
+homes.checkAnswer( "other content with the same size and the same date", find( "~/.config/ghostty/config", changes( since, "terminal" ) ) );
+testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos"",""mode"":""dark""}" );
+testkit.sh( "cp -p '#work#/ghostty' '#ana#/.config/ghostty/config'" );
 homes.checkAnswer( "nothing changed yet", !reFind( """changes"":\[[^\]]", bxos( "backup machine compare " & first & " --json" ).output ) );
 testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos-light"",""mode"":""light""}" );
 testkit.text( ana & "/.config/ghostty/config", "font-size = 14" );
@@ -174,14 +210,16 @@ homes.checkAnswer( "one group comes back, and only that one", bxos( "backup mach
 
 // ---- files ----
 testkit.text( ana & "/Documents/report.txt", "second" );
+testkit.sh( "chmod 600 '#ana#/Documents/more.txt'" );
 testkit.sh( "rm -r '#ana#/Documents/old' '#ana#/Documents/it'*" );
 states = {};
 for ( row in homes.facts( ana, "backup data files #files# #ana#/Documents --target=my-disk" ).files )
 	states[ listLast( row.path, "/" ) ] = row.state;
-homes.checkAnswer( "how each file is now", states[ "report.txt" ] == "changed" && states[ "letter.txt" ] == "same" && states[ "old" ] == "gone" && states[ "it's [odd] $(name).txt" ] == "gone" && !structKeyExists( states, "note.txt" ) );
+homes.checkAnswer( "how each file is now", states[ "report.txt" ] == "changed" && states[ "letter.txt" ] == "same" && states[ "more.txt" ] == "alike" && states[ "old" ] == "gone" && states[ "it's [odd] $(name).txt" ] == "gone" && !structKeyExists( states, "note.txt" ) );
 homes.checkAnswer( "without --yes it is a plan", bxos( "backup data bring-back #files# #ana#/Documents/old --target=my-disk" ).exitCode == 2 && !directoryExists( ana & "/Documents/old" ) );
-back = homes.facts( ana, "backup data bring-back #files# #ana#/Documents/old #ana#/Documents/report.txt --target=my-disk --yes" );
-homes.checkAnswer( "a folder that was deleted comes back", back.added == 1 && fileRead( ana & "/Documents/old/note.txt" ) == "note" );
+homes.checkAnswer( "one path that is not in the backup, and nothing is changed", bxos( "backup data bring-back #files# #ana#/Documents/old #ana#/Documents/nope --target=my-disk --yes" ).exitCode == 4 && !directoryExists( ana & "/Documents/old" ) );
+back = homes.facts( ana, "backup data bring-back #files# #ana#/Documents/old/ #ana#/Documents/old/note.txt #ana#/Documents/report.txt --target=my-disk --yes" );
+homes.checkAnswer( "a folder that was deleted comes back, also when a file in it is chosen too", back.added == 1 && fileRead( ana & "/Documents/old/note.txt" ) == "note" );
 homes.checkAnswer(
 	"a file you changed stays, and the old one lands beside it",
 	back.both == 1 && fileRead( ana & "/Documents/report.txt" ) == "second" &&

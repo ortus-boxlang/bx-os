@@ -68,9 +68,10 @@ class extends="bxos.core.BaseModel" {
 					group.changes = lists( group.id, before, after );
 				var names = [];
 				for ( var file in files )
-					if ( groupOf( file.path, prefixes ) == group.id && group.id != "theme" )
+					if ( groupOf( file.path, prefixes ) == group.id )
 						names.append( ( file.kind == "+" ? "new " : ( file.kind == "-" ? "deleted " : "" ) ) & "~/" & file.path );
-				if ( names.len() )
+				// the name of the theme says enough; without another name it is the mode or something else in the file
+				if ( names.len() && !( group.id == "theme" && group.changes.len() ) )
 					group.changes.append( "Files: " & short( names ) );
 				lines.append( group.label & ( len( group.has ) ? " (" & group.has & ")" : "" ) & ": " & ( group.changes.len() ? group.changes.toList( ". " ) : "no change" ) );
 			}
@@ -407,7 +408,6 @@ class extends="bxos.core.BaseModel" {
 		if ( run.exitCode != 0 )
 			preconditionError( "could not read the save: " & variables.proc.why( run ) );
 		var saved = {};
-		var clock = new bxos.util.Clock();
 		var old = arguments.about.home & "/";
 		for ( var line in listToArray( run.output, char( 10 ) ) ) {
 			if ( !find( """type"":""file""", line ) )
@@ -417,7 +417,7 @@ class extends="bxos.core.BaseModel" {
 				continue;
 			var path = mid( file.path, len( old ) + 1, len( file.path ) );
 			if ( len( groupOf( path, arguments.prefixes ) ) )
-				saved[ path ] = { size: val( file.size ?: 0 ), epoch: clock.epoch( file.mtime ?: "" ) };
+				saved[ path ] = { size: val( file.size ?: 0 ), exact: variables.data.moments( file ) };
 		}
 		var paths = structKeyArray( saved );
 		var found = [];
@@ -425,7 +425,7 @@ class extends="bxos.core.BaseModel" {
 		var mine = variables.environ.home() & "/";
 		for ( var start = 1; start <= paths.len(); start += 500 ) {
 			var part = arraySlice( paths, start, min( 500, paths.len() - start + 1 ) );
-			var argv = [ "sh", "-c", "cd ""$1"" || exit; shift; for file in ""$@""; do stat -c '%Y %s' -- ""./$file"" 2>/dev/null || echo gone; done", "sh", mine ];
+			var argv = [ "sh", "-c", "cd ""$1"" || exit; shift; for file in ""$@""; do stat -c '%.9Y %.9Z %s' -- ""./$file"" 2>/dev/null || echo gone; done", "sh", mine ];
 			for ( var path in part )
 				argv.append( path );
 			var states = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
@@ -436,11 +436,11 @@ class extends="bxos.core.BaseModel" {
 					found.append( { path: part[ i ], kind: "-" } );
 				else if ( val( listLast( now, " " ) ) != was.size )
 					found.append( { path: part[ i ], kind: "M" } );
-				else if ( val( listFirst( now, " " ) ) != was.epoch )
+				else if ( now != was.exact & " " & was.size )
 					doubt.append( part[ i ] );
 			}
 		}
-		// the same size and another date: only the content says whether it changed
+		// the same size, but something touched it since: only the content says whether it changed
 		for ( var path in differ( arguments.environment, arguments.row, arguments.about.home, doubt ) )
 			found.append( { path: path, kind: "M" } );
 		arraySort( found, function( a, b ) {
@@ -475,13 +475,7 @@ class extends="bxos.core.BaseModel" {
 				}
 				if ( variables.data.restic( arguments.environment, argv, 1800 ).exitCode != 0 )
 					preconditionError( "could not read the save" );
-				var command = [ "sh", "-c", "old=$1; new=$2; shift 2; for file in ""$@""; do cmp -s -- ""$old/$file"" ""$new/$file"" && echo same || echo other; done", "sh", work & arguments.home, variables.environ.home() ];
-				for ( var path in part )
-					command.append( path );
-				var answers = listToArray( variables.proc.exec( command, 300 ).output & "", char( 10 ) );
-				for ( var i = 1; i <= part.len(); i++ )
-					if ( ( answers[ i ] ?: "" ) == "other" )
-						found.append( part[ i ] );
+				found.append( variables.proc.differentFiles( work & arguments.home, variables.environ.home(), part ), true );
 			}
 		} finally {
 			variables.proc.exec( [ "rm", "-rf", "--", work ], 300 );

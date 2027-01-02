@@ -13,6 +13,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return The model.
 	 */
 	function init( runner = "" ) {
+		variables.runner = arguments.runner;
 		variables.data = new bxos.models.backup.BackupData( arguments.runner );
 		variables.checks = new bxos.models.backup.BackupChecks( arguments.runner );
 		variables.unsure = {};
@@ -65,7 +66,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Saves your files to every place that is set up, for `backup data run --all`. All are tried, even when one fails.
+	 * Saves your files to every place that is set up, for `backup data run --all`. All are tried, even when one fails; when you stop one, the rest is not started.
 	 *
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
@@ -75,8 +76,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function saveFilesEverywhere( yes = false, dry = false, scheduled = false ) {
 		var results = [];
-		for ( var name in variables.data.readyTargets() )
-			results.append( saveFiles( name, arguments.yes, arguments.dry, arguments.scheduled ) );
+		for ( var name in variables.data.readyTargets() ) {
+			var result = saveFiles( name, arguments.yes, arguments.dry, arguments.scheduled );
+			results.append( result );
+			if ( result.code == "stopped" )
+				break;
+		}
 		if ( !results.len() )
 			return { results: [ fail( "precondition", "no backup place is set up yet (bxos backup data init NAME --yes)" ) ], empty: true };
 		return { results: results, empty: false };

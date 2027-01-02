@@ -133,14 +133,19 @@ local function pointsOf(id)
 	return list((lanes or {})[id])
 end
 
--- The backup of the same computer before this one.
+-- The backup of the same computer before this one, in the same place: one comparison reads one place.
 local function before(one)
 	for _, other in ipairs(pointsOf("machine")) do
-		if other.epoch < one.epoch and other.host == one.host then
+		if other.epoch < one.epoch and other.host == one.host and other.target == one.target then
 			return other
 		end
 	end
 	return nil
+end
+
+-- The word that says which place a backup is in.
+local function placeOf(one)
+	return "--from=" .. str(one.target)
 end
 
 local function askChanges(one)
@@ -154,6 +159,7 @@ local function askChanges(one)
 		table.insert(args, previous.id)
 	end
 	table.insert(args, one.id)
+	table.insert(args, placeOf(one))
 	parts.ask(args, function(answer, why)
 		if answer ~= nil and answer.ok == true then
 			changes[one.id] = { isFirst = previous == nil, groups = list(answer.data.groups) }
@@ -262,7 +268,7 @@ local function goBack(only, title)
 	restoring = { id = point.id, title = title, steps = {}, undo = "" }
 	view = "going"
 	stepsMs = noctalia.nowMs()
-	parts.work("going-back", { "backup", "machine", "restore", point.id, "--only=" .. only, "--yes" }, finishGoing, "noctalia msg panel-open bxos/system:timemachine")
+	parts.work("going-back", { "backup", "machine", "restore", point.id, placeOf(point), "--only=" .. only, "--yes" }, finishGoing, "noctalia msg panel-open bxos/system:timemachine")
 	render()
 end
 
@@ -294,7 +300,7 @@ local function askNow(one)
 		return
 	end
 	now[one.id] = false
-	parts.ask({ "backup", "machine", "compare", one.id }, function(answer, why)
+	parts.ask({ "backup", "machine", "compare", one.id, placeOf(one) }, function(answer, why)
 		if answer ~= nil and answer.ok == true then
 			now[one.id] = { groups = list(answer.data.groups) }
 			if group == "" then
@@ -686,7 +692,7 @@ local function insideBody(items)
 			end
 			table.insert(detail, parts.buttons("detail-buttons", { parts.button("detail-back", "Bring this back", function()
 				if needsTerminal(open.only) then
-					inTerminal({ "backup", "machine", "restore", point.id, "--only=" .. open.only, "--yes" })
+					inTerminal({ "backup", "machine", "restore", point.id, placeOf(point), "--only=" .. open.only, "--yes" })
 				else
 					goBack(open.only, string.lower(str(open.label)) .. " of " .. dayText(point.epoch))
 				end
@@ -702,7 +708,7 @@ end
 
 -- ---- files on screen ----
 
-local STATES = { same = "same as now", changed = "changed since", gone = "deleted since" }
+local STATES = { same = "same as now", alike = "looks the same", changed = "changed since", gone = "deleted since" }
 
 local function entryRow(entry)
 	local isFile = entry.type == "file"

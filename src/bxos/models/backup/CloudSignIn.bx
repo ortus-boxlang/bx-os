@@ -69,8 +69,10 @@ class extends="bxos.core.BaseModel" {
 			return say( "failed", { "error": tried.why, "cause": tried.cause, "name": called, "service": service.id }, [ "error: " & tried.why ] );
 		}
 		var renamed = rename( fresh, target.remote );
-		if ( len( renamed ) )
+		if ( len( renamed ) ) {
+			forget( fresh );
 			return fail( "failed", "could not keep the sign-in: " & renamed );
+		}
 		variables.places.keep( called, target );
 		return say( "ok", { "name": called, "service": service.id, "where": variables.data.repositoryOf( called, target ), "has_backups": tried.hasBackups }, [ "You are signed in to " & service.label & "." & ( tried.hasBackups ? " It has backups already: use the passphrase you chose for them." : "" ), "Save this machine there: bxos backup machine setup --place=" & called & " --yes" ] );
 	}
@@ -150,6 +152,7 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Gives a sign-in another name in rclone's file, and replaces the one that has it. rclone has no command for that, so the heading of its part is changed.
+	 * Both happen in a new file that takes the place of the old one in one go: when anything fails, the sign-in that worked is still there.
 	 *
 	 * @param source The name it has.
 	 * @param target The name it gets.
@@ -161,12 +164,12 @@ class extends="bxos.core.BaseModel" {
 		var file = trim( listLast( trim( found.output & "" ), char( 10 ) ) );
 		if ( found.exitCode != 0 || !fileExists( file ) )
 			return "rclone has no settings file";
-		forget( arguments.target );
-		var text = fileRead( file );
-		if ( !find( "[" & arguments.source & "]", text ) )
+		// 9: the sign-in is not in the file
+		var change = "/^\[/ { isOld = ($0 == old) } isOld { next } $0 == from { print old; found = 1; next } { print } END { exit found ? 0 : 9 }";
+		var script = "umask 077; f=$(readlink -f ""$1"") || exit 1; if awk -v from=""[$2]"" -v old=""[$3]"" ""$4"" ""$f"" > ""$f.bxos"" && mv -f ""$f.bxos"" ""$f""; then exit 0; else code=$?; rm -f ""$f.bxos""; exit $code; fi";
+		var run = variables.proc.exec( [ "sh", "-c", script, "sh", file, arguments.source, arguments.target, change ], 10 );
+		if ( run.exitCode == 9 )
 			return "rclone did not keep it, or its settings file has a password";
-		// written beside it and moved, so a full disk cannot leave half a file
-		var run = variables.proc.exec( [ "sh", "-c", "umask 077; f=$(readlink -f ""$1""); sed ""s/^\[$2\]\$/[$3]/"" ""$f"" > ""$f.bxos"" && mv -f ""$f.bxos"" ""$f""", "sh", file, arguments.source, arguments.target ], 10 );
 		return run.exitCode == 0 ? "" : variables.proc.why( run );
 	}
 }

@@ -272,7 +272,8 @@ class extends="bxos.core.BaseModel" {
 			if ( !isNumeric( run.exitCode ?: "" ) )
 				return { exitCode: 124, output: "it took too long" };
 			// restic says why it failed on its error stream; an answer that worked stays as it is, because it can be JSON
-			if ( run.exitCode != 0 )
+			// 3 of a save: it is saved, and the summary says what, but a file could not be read
+			if ( run.exitCode != 0 && !( run.exitCode == 3 && rest[ 1 ] == "backup" ) )
 				run.output = messages( trim( ( run.output ?: "" ) & char( 10 ) & ( run.error ?: "" ) ) );
 			return { exitCode: run.exitCode, output: run.output ?: "" };
 		} catch ( any x ) {
@@ -743,7 +744,7 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.fail( "precondition", "this target is not initialized (bxos backup data init " & pt.name & " --yes)" );
 		var r = resticSave( environment, argv, 43200 );
 		if ( r.exitCode == 130 )
-			return variables.out.fail( "failed", "the save was stopped" );
+			return variables.out.fail( "stopped", "the save was stopped" );
 		// 3: it is saved, but a file could not be read, for example one that belongs to root
 		var isSaved = r.exitCode == 0 || r.exitCode == 3;
 		markRun( pt.name, isSaved );
@@ -841,6 +842,8 @@ class extends="bxos.core.BaseModel" {
 	function worstExit( codes ) {
 		var worst = 0;
 		for ( var c in arguments.codes ) {
+			if ( c == new bxos.util.Exit().stopped() )
+				return c;
 			if ( c != 0 && c != 2 )
 				worst = 6;
 			if ( c == 2 && worst == 0 )
@@ -944,7 +947,7 @@ class extends="bxos.core.BaseModel" {
 			try {
 				var j = jsonDeserialize( line );
 				if ( structKeyExists( j, "path" ) )
-					listed.append( { path: j.path, type: j.type ?: "", size: j.size ?: 0, epoch: new bxos.util.Clock().epoch( j.mtime ?: "" ) } );
+					listed.append( { path: j.path, type: j.type ?: "", size: j.size ?: 0, epoch: new bxos.util.Clock().epoch( j.mtime ?: "" ), exact: moments( j ) } );
 			} catch ( any e ) {
 
 			}
@@ -956,6 +959,8 @@ class extends="bxos.core.BaseModel" {
 			} );
 			compareWithDisk( listed );
 		}
+		for ( var row in listed )
+			structDelete( row, "exact" );
 		return variables.out.say(
 			"ok",
 			{ id: arguments.id, files: listed },
@@ -967,16 +972,29 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Adds to each file of a backup how it is on the disk now.
+	 * The moments a file in a backup has: when its content changed, and when anything of it changed, which no program can set back.
 	 *
-	 * @param rows The files: [ { path, type, size, epoch } ]. Each gets a state: same, changed or gone; empty for a folder that is there.
+	 * @param node The file, as `restic ls --json` gives it.
+	 *
+	 * @return "CONTENT ANYTHING", in the way of writing of `stat -c '%.9Y %.9Z'`.
+	 */
+	function moments( node ) {
+		var clock = new bxos.util.Clock();
+		return clock.exact( arguments.node.mtime ?: "" ) & " " & clock.exact( arguments.node.ctime ?: "" );
+	}
+
+	/**
+	 * Adds to each file of a backup how it is on the disk now. The content is not read: the backup can be on the internet.
+	 *
+	 * @param rows The files: [ { path, type, size, exact } ] (see moments()). Each gets a state: same (nothing touched it since), alike (the same size and date, but
+	 *   something touched it, so the content can be another one), changed or gone; empty for a folder that is there.
 	 *
 	 * @return Nothing.
 	 */
 	private function compareWithDisk( rows ) {
 		for ( var start = 1; start <= arguments.rows.len(); start += 500 ) {
 			var part = arraySlice( arguments.rows, start, min( 500, arguments.rows.len() - start + 1 ) );
-			var argv = [ "sh", "-c", "for file in ""$@""; do stat -c '%Y %s' -- ""$file"" 2>/dev/null || echo gone; done", "sh" ];
+			var argv = [ "sh", "-c", "for file in ""$@""; do stat -c '%.9Y %.9Z %s' -- ""$file"" 2>/dev/null || echo gone; done", "sh" ];
 			for ( var row in part )
 				argv.append( row.path );
 			var found = listToArray( variables.proc.exec( argv, 60 ).output & "", char( 10 ) );
@@ -985,11 +1003,26 @@ class extends="bxos.core.BaseModel" {
 				if ( now == "gone" )
 					part[ i ].state = "gone";
 				else if ( part[ i ].type == "file" && len( now ) )
-					part[ i ].state = now == part[ i ].epoch & " " & part[ i ].size ? "same" : "changed";
+					part[ i ].state = stateOf( part[ i ].exact & " " & part[ i ].size, now );
 				else
 					part[ i ].state = "";
 			}
 		}
+	}
+
+	/**
+	 * How a file is now.
+	 *
+	 * @param was "CONTENT ANYTHING SIZE" of the file in the backup (see moments()).
+	 * @param now The same of the file on the disk.
+	 *
+	 * @return same, alike or changed.
+	 */
+	private function stateOf( was, now ) {
+		if ( arguments.was == arguments.now )
+			return "same";
+		var isAlike = listFirst( arguments.was, " " ) == listFirst( arguments.now, " " ) && listLast( arguments.was, " " ) == listLast( arguments.now, " " );
+		return isAlike ? "alike" : "changed";
 	}
 
 	/**
