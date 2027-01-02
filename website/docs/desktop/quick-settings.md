@@ -8,7 +8,7 @@ summary: A grid of round tiles for the switches you reach for, that you choose, 
 
 The sliders icon on the bar opens a grid of round tiles. A tile is **filled while it is on**, so a color always means "on". Click one to flip it.
 
-<video src="../../assets/clips/quick-settings.webm" poster="../../assets/screenshots/quick-tiles.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/quick-settings.webm" poster="/assets/screenshots/quick-tiles.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The tiles: Dark, Do not disturb, Night light, Window gaps, Dock, Screensaver, Zoom, Reduce motion, Share Wi-Fi](../../assets/screenshots/quick-tiles.webp)
 

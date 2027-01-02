@@ -8,7 +8,7 @@ summary: A mini and a big media player with volume and mute for Spotify, browser
 
 See what is playing and control it without leaving what you are doing. The bar shows the title of the current song, a click opens a small player that stays in the top right corner, and one more click makes it big. It works with any player that speaks MPRIS: Spotify, a video or music tab in Firefox or Chrome, mpv, VLC.
 
-<video src="../../assets/clips/media-player.webm" poster="../../assets/screenshots/media-mini.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/media-player.webm" poster="/assets/screenshots/media-mini.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## The bar and the mini player
 

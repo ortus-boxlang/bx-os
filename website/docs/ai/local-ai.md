@@ -18,7 +18,7 @@ bxos ai status                   # hardware, engine, server, active model, model
 
 ![The AI page of the Control Center](../../assets/screenshots/ai-page-model.webp)
 
-<video src="../../assets/clips/ai-cli.webm" poster="../../assets/screenshots/ai-pull.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/ai-cli.webm" poster="/assets/screenshots/ai-pull.webp" autoplay loop muted playsinline width="100%"></video>
 
 ```mermaid
 flowchart LR
@@ -96,7 +96,7 @@ bxos ai models pull hf:bartowski/SmolLM2-1.7B-Instruct-GGUF --yes
 
 **Staff picks** are the models BxOS tested, picked for your hardware. The rest come from Hugging Face and are marked as not tested by BxOS. For each repository BxOS picks one file (a 4-bit quant first), shows its size and whether it fits, and checks the download against the SHA-256 that Hugging Face publishes. Only language models are listed (text, text with images, embeddings).
 
-<video src="../../assets/clips/ai-discover-tui.webm" poster="../../assets/screenshots/ai-page-search.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/ai-discover-tui.webm" poster="/assets/screenshots/ai-page-search.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Download in the background
 

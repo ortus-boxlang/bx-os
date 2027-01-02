@@ -10,7 +10,7 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 
 ## Screens
 
-<video src="../../assets/clips/displays.webm" poster="../../assets/screenshots/displays-screens.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/displays.webm" poster="/assets/screenshots/displays-screens.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Displays window](../../assets/screenshots/displays-screens.webp)
 

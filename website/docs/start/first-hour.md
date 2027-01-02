@@ -52,7 +52,7 @@ bxos theme set tokyo-night
 
 It changes at once: the bar, terminals, window borders and Neovim follow.
 
-<video src="../../assets/clips/theme-switcher.webm" poster="../../assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/theme-switcher.webm" poster="/assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
 
 Read more: [Themes](../customize/themes.md), then [Appearance](../customize/appearance.md).
 

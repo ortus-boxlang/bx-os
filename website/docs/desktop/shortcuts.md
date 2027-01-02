@@ -157,4 +157,4 @@ Next: [The desktop](desktop.md), [The menu](menu.md), [Your own config](../custo
 
 ![Filtered, with the Change bar showing a refused combo](../../assets/screenshots/keys-viewer-change.webp)
 
-<video src="../../assets/clips/keys-viewer.webm" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/keys-viewer.webm" autoplay loop muted playsinline width="100%"></video>

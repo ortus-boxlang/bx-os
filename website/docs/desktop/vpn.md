@@ -8,7 +8,7 @@ summary: One VPN panel for Tailscale, NordVPN, NordLayer, Mullvad and saved Wire
 
 The VPN page of the [Security center](security.md) (the shield on the bar, then VPN) is one list of every VPN you can use: your saved WireGuard and OpenVPN profiles (NetworkManager) and the VPN apps you installed. The shield shows a lock while one is connected. Open it straight with `noctalia msg panel-toggle bxos/security:panel vpn`.
 
-<video src="../../assets/clips/vpn-panel.webm" poster="../../assets/screenshots/vpn-tailscale.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/vpn-panel.webm" poster="/assets/screenshots/vpn-tailscale.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The VPN list](../../assets/screenshots/vpn-list.webp)
 

@@ -18,7 +18,7 @@ bxos tui list              # every page id and title (--json for scripts)
 
 ![The Control Center dashboard](../../assets/screenshots/control-center-dashboard.webp)
 
-<video src="../../assets/clips/control-center.webm" poster="../../assets/screenshots/control-center-dashboard.webp" autoplay loop muted playsinline width="100%"></video>
+<video src="/assets/clips/control-center.webm" poster="/assets/screenshots/control-center-dashboard.webp" autoplay loop muted playsinline width="100%"></video>
 
 ## Dashboard
 
