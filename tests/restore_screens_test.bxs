@@ -1,0 +1,164 @@
+// What the Restore my machine window asks for, with the real restic: backups in a file, what a backup has, the administrator password without a terminal,
+// the last line of a step, apps counted while they install, and going on after a stop.
+// The homes and the fakes are in tests/lib/MachineHomes.bx.
+// Run from src/: (cd src && matchbox ../tests/restore_screens_test.bxs). BXOS_BINARY names the program (default ../dist/bxos).
+testkit = new lib.Check( "restore screens" );
+homes = new lib.MachineHomes( testkit, expandPath( getSystemSetting( "BXOS_BINARY", "../dist/bxos" ) ), expandPath( "../tests/lib/backup-machine" ) );
+work = homes.work();
+newline = char( 10 );
+ana = work & "/home/ana";
+luis = work & "/home/luis";
+self = "BXOS_SELF=" & homes.binary();
+
+/**
+ * Runs bxos on the new computer, where the administrator has a password.
+ *
+ * @param text The command (see MachineHomes.bxos).
+ *
+ * @return { exitCode, output }.
+ */
+function bxos( text ) {
+	return homes.bxos( luis, arguments.text, [ self, "NEEDS_PASSWORD=1" ] );
+}
+
+/**
+ * How far the restore on the new computer is.
+ *
+ * @return The restore in the answer of `backup machine`.
+ */
+function state() {
+	return homes.facts( luis, "backup machine" ).restore;
+}
+
+/**
+ * The step of the restore.
+ *
+ * @param id Its id.
+ *
+ * @return The step, or an empty struct.
+ */
+function step( id ) {
+	for ( var one in state().steps )
+		if ( one.id == arguments.id )
+			return one;
+	return {};
+}
+
+/**
+ * Waits until something is true.
+ *
+ * @param isReady A function that answers true or false.
+ *
+ * @return True when it became true within 30 seconds.
+ */
+function waitFor( isReady ) {
+	for ( var i = 1; i <= 150; i++ ) {
+		if ( isReady() )
+			return true;
+		sleep( 200 );
+	}
+	return false;
+}
+
+testkit.text( ana & "/.bashrc", "alias ll=ls" );
+testkit.text( ana & "/.config/bxos/themes/sunset/colors.toml", "theme = sunset" );
+testkit.text( ana & "/.local/share/bxos/wallpapers/sea.png", "sea" );
+testkit.text( ana & "/.local/share/bxos/wallpapers/hill.png", "hill" );
+testkit.text( ana & "/Documents/report.txt", "report" );
+testkit.text( luis & "/.bashrc", "mine" );
+testkit.text( work & "/packages-ana", [ "git", "firefox", "btop", "neovim", "retired" ].toList( newline ) & newline );
+testkit.text( work & "/packages-luis", "git" & newline );
+testkit.text( work & "/pass", "correct horse battery" & newline );
+homes.checkAnswer( "a backup of the old computer", homes.bxos( ana, "backup machine setup --place=%D --passphrase-file=%P --yes" ).exitCode == 0 && homes.bxos( ana, "backup machine now --yes" ).exitCode == 0 );
+homes.checkAnswer( "and one in a file", homes.bxos( ana, "backup machine now --to=#work#/old.bxos --passphrase-file=%P --yes" ).exitCode == 0 );
+
+// ---- finding it ----
+homes.checkAnswer( "no file yet", !homes.facts( luis, "backup data places" ).files.len() );
+testkit.sh( "mkdir -p '#luis#/Downloads' && cp '#work#/old.bxos' '#luis#/Downloads/'" );
+files = homes.facts( luis, "backup data places" ).files;
+homes.checkAnswer( "a file in Downloads is found", files.len() == 1 && files[ 1 ].path == luis & "/Downloads/old.bxos" && files[ 1 ].label == "old.bxos" && len( files[ 1 ].size_text ) );
+homes.checkAnswer( "the file opens", homes.facts( luis, "backup machine list --from=#luis#/Downloads/old.bxos --passphrase-file=%P" ).backups.len() == 1 );
+homes.checkAnswer( "no restore yet", !state().known && !state().running );
+
+// ---- what it has ----
+plan = homes.facts( luis, "backup machine restore --from=%D --passphrase-file=%P" );
+homes.checkAnswer( "themes and wallpapers are counted", plan.themes == 1 && plan.wallpapers == 2 );
+homes.checkAnswer( "your files and their size", plan.files.paths.len() >= 1 && plan.files.size > 0 && len( plan.files.size_text ) );
+homes.checkAnswer( "apps to install, and the ones that are gone", plan.apps.packages.len() == 4 && plan.apps.gone.toList() == "retired" );
+homes.checkAnswer( "a file has no files of yours", !homes.facts( luis, "backup machine restore --from=#luis#/Downloads/old.bxos --passphrase-file=%P" ).files.paths.len() );
+
+// ---- the administrator password ----
+testkit.text( work & "/wrong", "guess" & newline );
+homes.checkAnswer( "a wrong password changes nothing", bxos( "backup machine restore --from=%D --passphrase-file=%P --password-file=#work#/wrong --yes" ).exitCode == 4 && !fileExists( work & "/wrong" ) && !state().known );
+testkit.text( work & "/right", "letmein" & newline );
+homes.runAs( luis, [ "sh", "-c", "setsid ""$0"" backup machine restore '--from=#homes.disk()#' '--passphrase-file=#work#/pass' '--password-file=#work#/right' --yes --json > ""$HOME/answer"" 2>&1 &", homes.binary() ], [ self, "NEEDS_PASSWORD=1", "SLOW=2" ] );
+homes.checkAnswer(
+	"apps are counted while they install",
+	waitFor( function() {
+		var apps = step( "apps" );
+		return ( apps.status ?: "" ) == "running" && val( apps.total ?: 0 ) == 3 && val( apps.done ?: 0 ) >= 1;
+	} )
+);
+homes.checkAnswer( "it says that it runs, and what it does", state().running && state().unfinished && find( "Installing 3 packages", step( "apps" ).text ) );
+homes.checkAnswer(
+	"it ends",
+	waitFor( function() {
+		return !state().running && fileExists( luis & "/answer" ) && len( fileRead( luis & "/answer" ) );
+	} )
+);
+answer = jsonDeserialize( fileRead( luis & "/answer" ) );
+homes.checkAnswer( "the answer is the one of the restore", answer.ok && answer.data.left.len() && answer.data.left[ 1 ].name == "retired" );
+homes.checkAnswer( "the apps are here, with the password", find( "neovim", fileRead( work & "/packages-luis" ) ) && !fileExists( work & "/right" ) );
+homes.checkAnswer( "the password stays nowhere", testkit.sh( "ls -d '#homes.memory()#'/bxos-sudo-* 2>/dev/null" ).output.len() == 0 && testkit.sh( "grep -rqs letmein '#luis#'" ).exitCode != 0 );
+homes.checkAnswer( "nothing is left to do", !state().unfinished && !state().needs_passphrase );
+
+// ---- going on after a stop ----
+stateFile = luis & "/.local/state/bxos/machine-restore/state.json";
+stopped = jsonDeserialize( fileRead( stateFile ) );
+for ( one in stopped.steps )
+	if ( one.id == "apps" )
+		one.status = "running";
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "stopped in the apps: no passphrase needed", state().unfinished && !state().running && !state().needs_passphrase );
+for ( one in stopped.steps )
+	if ( one.id == "keys" )
+		one.status = "waiting";
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "the keys are read from the backup again, so it is needed", state().needs_passphrase );
+// ---- who works on it ----
+lockFile = luis & "/.local/state/bxos/machine-backup.lock";
+testkit.sh( "sh -c 'true & echo $! > ""$1/dead""; exec sleep 30' sh '#work#' > /dev/null 2>&1 & echo $! > '#work#/parent'; sleep 1" );
+/**
+ * Names a program like the lock and the state do.
+ *
+ * @param file The file in the work folder with its process number.
+ *
+ * @return The number and the start time.
+ */
+function named( file ) {
+	return trim( testkit.sh( "set -- $(cat '#work#/#arguments.file#'); echo ""$1 $(sed 's/.*) //' ""/proc/$1/stat"" | cut -d' ' -f20)""" ).output );
+}
+stopped.owner = named( "parent" );
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "a program that runs works on the restore", state().running );
+stopped.owner = named( "dead" );
+fileWrite( stateFile, jsonSerialize( stopped ) );
+homes.checkAnswer( "a dead one that is not cleaned up yet does not", find( " ", stopped.owner ) && testkit.sh( "grep -q ') Z ' /proc/$(cat '#work#/dead')/stat" ).exitCode == 0 && !state().running );
+fileWrite( lockFile, named( "parent" ) );
+homes.checkAnswer( "a save of this machine is not the restore", !state().running && state().unfinished );
+homes.checkAnswer( "but it waits for the save", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 4 && find( "is running", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).output ) );
+// the lock of a dead program is thrown away by one program at a time; one that gets no turn gives up
+fileWrite( lockFile, named( "dead" ) );
+testkit.sh( "flock '#lockFile#.guard' sleep 8 > /dev/null 2>&1 &" );
+sleep( 300 );
+homes.checkAnswer( "without a turn there is no lock", bxos( "backup machine restore --continue --passphrase-file=%P --yes" ).exitCode == 4 && fileRead( lockFile ) == named( "dead" ) );
+testkit.sh( "kill $(cat '#work#/parent'); rm -f '#lockFile#'" );
+
+testkit.text( work & "/right", "letmein" & newline );
+homes.checkAnswer( "going on", bxos( "backup machine restore --continue --passphrase-file=%P --password-file=#work#/right --yes" ).exitCode == 0 && !state().unfinished );
+
+// ---- words with a space for the administrator ----
+testkit.text( work & "/right", "letmein" & newline );
+last = homes.runAs( luis, [ homes.binary(), "admin", "run", "--password-file=" & work & "/right", "--do=[""nas"",""mount"",""box"",""My Share"",""--yes""]" ], [ self, "NEEDS_PASSWORD=1" ] );
+homes.checkAnswer( "a name with a space stays one word", last.exitCode == 4 && find( "no NAS called box", last.output ) );
+testkit.done();

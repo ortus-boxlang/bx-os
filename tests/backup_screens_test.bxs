@@ -87,6 +87,7 @@ function connect( secret, more = "" ) {
 }
 homes.checkAnswer( "a wrong key is refused in seconds", connect( "wrong" ) == 6 && jsonDeserialize( last.output ).data.cause == "key" );
 homes.checkAnswer( "and nothing is kept: no file, no place, no key", !fileExists( runtime & "/keys" ) && !homes.facts( ana, "backup data places" ).places.len() && !find( "B2_ACCOUNT", bxos( "secrets list" ).output ) );
+homes.checkAnswer( "a service that fails without a word is refused too", connect( "silent" ) == 6 && find( "Backblaze did not answer", last.output ) && !homes.facts( ana, "backup data places" ).places.len() );
 homes.checkAnswer( "--dry-run tries it and keeps nothing", connect( "good", " --dry-run" ) == 0 && !homes.facts( ana, "backup data places" ).places.len() );
 homes.checkAnswer( "a key that works is kept", connect( "good" ) == 0 && !jsonDeserialize( last.output ).data.has_backups && homes.facts( ana, "backup data places" ).places[ 1 ].label == "Backblaze" );
 homes.checkAnswer( "the key is not in the settings", !find( "good", fileRead( ana & "/.config/bxos/backup.json" ) ) );
@@ -124,6 +125,14 @@ homes.checkAnswer( "signing in again leaves one sign-in, and only you can read i
 testkit.sh( "mkdir '#ana#/.config/rclone/rclone.conf.bxos'" );
 homes.checkAnswer( "when the new sign-in cannot be kept, the one that worked is still there", bxos( "backup data sign-in drive --yes" ).exitCode == 6 && fileRead( ana & "/.config/rclone/rclone.conf" ) == text );
 testkit.sh( "rmdir '#ana#/.config/rclone/rclone.conf.bxos'" );
+testkit.sh( "mkdir -p '#runtime#/sign-in'; sleep 30 > /dev/null 2>&1 & echo $! > '#work#/sleeper'" );
+sleeper = trim( fileRead( work & "/sleeper" ) );
+testkit.text( runtime & "/sign-in/pid", sleeper & " 1" );
+homes.checkAnswer( "a program that got the number of an old sign-in is not one, and --cancel leaves it alone", homes.facts( ana, "backup data sign-in --status" ).state == "none" && !homes.facts( ana, "backup data sign-in --cancel" ).stopped && testkit.sh( "kill -0 #sleeper#" ).exitCode == 0 );
+testkit.sh( "set -- #sleeper#; printf '%s' ""$1 $(sed 's/.*) //' /proc/$1/stat | cut -d' ' -f20)"" > '#ana#/.local/state/bxos/sign-in.lock'" );
+homes.checkAnswer( "a sign-in that is still tried in the cloud keeps others out", bxos( "backup data sign-in drive --yes" ).exitCode == 4 && find( "being finished", last.output ) );
+testkit.sh( "kill #sleeper#" );
+homes.checkAnswer( "and when it is gone, the next one works", bxos( "backup data sign-in drive --yes" ).exitCode == 0 );
 homes.checkAnswer( "Google Drive shows only the files of rclone", find( "config create bxos-drive-new drive scope=drive.file", fileRead( homes.logFile() ) ) );
 
 // ---- saving, progress and stop ----
@@ -179,6 +188,7 @@ testkit.sh( "mkdir -p '#runtime#/backup' '#ana#/.local/state/bxos'; echo theirs 
 testkit.text( ana & "/Documents/more.txt", "more" );
 homes.checkAnswer( "two saves do not touch each other's progress", bxos( "backup data run --target=my-disk --yes" ).exitCode == 0 && trim( fileRead( runtime & "/backup/output" ) ) == "theirs" );
 testkit.sh( "kill $(cut -d' ' -f1 '#ana#/.local/state/bxos/backup-progress.lock')" );
+testkit.sh( "ln -s first.conf '#ana#/.config/ghostty/changed'; ln -s first.conf '#ana#/.config/ghostty/removed'; ln -s first.conf '#ana#/.config/ghostty/same'" );
 homes.checkAnswer( "a whole save", bxos( "backup machine now --yes" ).exitCode == 0 && !directoryExists( runtime & "/backup" ) );
 first = homes.facts( ana, "backup machine list" ).backups[ 1 ].id;
 files = homes.facts( ana, "backup data list --target=my-disk" ).snapshots[ 1 ].id;
@@ -194,12 +204,14 @@ testkit.sh( "cp -p '#work#/ghostty' '#ana#/.config/ghostty/config'" );
 homes.checkAnswer( "nothing changed yet", !reFind( """changes"":\[[^\]]", bxos( "backup machine compare " & first & " --json" ).output ) );
 testkit.text( ana & "/.config/bxos/theme.json", "{""name"":""bxos-light"",""mode"":""light""}" );
 testkit.text( ana & "/.config/ghostty/config", "font-size = 14" );
+testkit.sh( "cd '#ana#/.config/ghostty' && rm removed && ln -sfn other.conf changed && ln -sfn first.conf same" );
 testkit.sh( "touch '#ana#/.config/kitty/kitty.conf'; rm '#ana#/.bashrc'" );
 testkit.text( ana & "/.config/bxos/shortcuts.json", "{""a"":1,""b"":2}" );
 testkit.text( work & "/packages-ana", "git" & newline & "obsidian" & newline );
 since = homes.facts( ana, "backup machine compare " & first );
 homes.checkAnswer( "the theme", reFind( "^Went from .+ to .+$", changes( since, "theme" ) ) );
 homes.checkAnswer( "files with the same size too, but not one with only another date", find( "~/.config/ghostty/config", changes( since, "terminal" ) ) && find( "deleted ~/.bashrc", changes( since, "terminal" ) ) && !find( "kitty", changes( since, "terminal" ) ) );
+homes.checkAnswer( "links that point somewhere else or are gone, but not one that was made again", find( "ghostty/changed", changes( since, "terminal" ) ) && find( "deleted ~/.config/ghostty/removed", changes( since, "terminal" ) ) && !find( "ghostty/same", changes( since, "terminal" ) ) );
 homes.checkAnswer( "shortcuts and apps", find( "shortcuts.json", changes( since, "shortcuts" ) ) && changes( since, "apps" ) == "1 added: obsidian; 1 removed: htop" );
 bxos( "backup machine now --yes" );
 second = homes.facts( ana, "backup machine list" ).backups[ 1 ].id;

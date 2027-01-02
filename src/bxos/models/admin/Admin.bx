@@ -70,13 +70,13 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Runs one bxos command with the administrator password available to its sudo calls.
 	 *
-	 * @param doText The command words after `bxos`, for example "power charge-limit 80 --yes".
+	 * @param doText The command words after `bxos`, for example "power charge-limit 80 --yes", or a JSON array of them when one has a space.
 	 * @param passwordFile The file holding the password ("" when sudo needs none).
 	 *
 	 * @return The result struct: usage (no command, or admin itself), precondition (wrong password, none given when needed), or the command result with `exit` set on failure.
 	 */
 	function run( doText, passwordFile ) {
-		var words = listToArray( trim( arguments.doText ), " ", false );
+		var words = left( trim( arguments.doText ), 1 ) == "[" && isJSON( arguments.doText ) ? jsonDeserialize( arguments.doText ) : listToArray( trim( arguments.doText ), " ", false );
 		if ( !words.len() || words[ 1 ] == "admin" )
 			return variables.out.usage( "admin run --do=""COMMAND"": a bxos command such as ""power charge-limit 80 --yes"" (not admin)" );
 		var pw = takePassword( arguments.passwordFile );
@@ -95,6 +95,31 @@ class extends="bxos.core.BaseModel" {
 		var r = variables.proc.exec( variables.sudo.wrap( v.askpass, argv ), 600 );
 		variables.sudo.cleanup();
 		return finish( r );
+	}
+
+	/**
+	 * Runs a long bxos command again with the administrator password available to its sudo calls, and gives back exactly what it said.
+	 *
+	 * @param words The words after `bxos`, without the password file.
+	 * @param passwordFile The file holding the password. It is deleted at once.
+	 *
+	 * @return { exitCode, output }. Throws BxOS.Precondition for a wrong password.
+	 */
+	function relay( words, passwordFile ) {
+		var password = takePassword( arguments.passwordFile );
+		if ( !len( password ) )
+			preconditionError( "the password file " & arguments.passwordFile & " is missing or empty" );
+		var checked = variables.sudo.verify( password );
+		if ( !checked.ok )
+			preconditionError( checked.error );
+		try {
+			var line = [ variables.env.self() ];
+			line.append( arguments.words, true );
+			// two days: a big backup over a slow connection
+			return variables.proc.exec( variables.sudo.wrap( checked.askpass, line ), 172800 );
+		} finally {
+			variables.sudo.cleanup();
+		}
 	}
 
 	/**

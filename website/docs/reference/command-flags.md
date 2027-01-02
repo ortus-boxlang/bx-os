@@ -224,6 +224,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--only` | value | `.config` | Only this path under your home, or these parts of the machine |
 | `backup` | `--packages` | bool |  | Also install packages from the snapshot that are missing |
 | `backup` | `--passphrase-file` | value |  | File whose first line is the passphrase of a machine backup |
+| `backup` | `--password-file` | value |  | File with the administrator password, for a screen |
 | `backup` | `--path` | value |  | Folder of a local or sftp target; with export, path inside the backup |
 | `backup` | `--place` | value |  | Where the machine is saved: a folder, a disk, or the name of a target |
 | `backup` | `--port` | value |  | Port of an ssh server |

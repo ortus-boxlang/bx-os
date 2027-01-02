@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Restore my machine**: a window that brings your machine back on a new computer, without a terminal. Say where the backup is (a NAS, the cloud, a file or a USB drive), pick the day and what comes back, and see how far it is. It goes on after a stop, lists what could not come back, and has an Undo. Open it from the first page of Setup or the Backups tab.
 - **Backups in the System panel**: set up, choose folders, see how far a save is, stop it, change how long old backups stay, run checks and repair, without a terminal. A save that failed says why and has the button to fix it.
 - **Cloud backups with a few clicks**: sign in with your browser (Google Drive, OneDrive, Dropbox, pCloud, Box) or paste a key (Backblaze, Amazon S3, DigitalOcean, Wasabi, Microsoft Azure, Google Cloud, your own SSH or S3 server). A key is tried before it is kept. In a terminal: `bxos backup data places`, `connect` and `sign-in`.
 - **BxTimeMachine window**: every backup on a line of time. See what changed, look inside a day, go back to it, undo that, and bring single files back. In a terminal: `bxos backup machine compare` and `bxos backup data bring-back`.

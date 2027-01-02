@@ -10,7 +10,7 @@ class extends="bxos.core.BaseCommand" {
 	 * @return The command description (see bxos.core.CommandSchema).
 	 */
 	function describe() {
-		return { summary: "Brings a saved machine back, here or on a new computer. What you have now is saved first.", mutates: true, arguments: [ { name: "id", required: false } ], flags: [ { name: "from", type: "value", desc: "A backup place, a folder or a file (default: the place of this machine)" }, { name: "only", type: "value", desc: "Only these parts: settings, themes, plugins, apps, shortcuts, files ..." }, { name: "files", type: "bool", desc: "Copy your own files back too" }, { name: "models", type: "value", desc: "AI models to download again: all, or ids (default: none)" }, { name: "existing", type: "value", desc: "A file that is here already: both (default), replace or skip" }, { name: "continue", type: "bool", desc: "Go on with a restore that was stopped" }, { name: "passphrase-file", type: "value", desc: "File whose first line is the passphrase (default: it asks)" } ], examples: [ "bxos backup machine restore --from=/run/media/me/disk", "bxos backup machine restore --only=plugins,themes --yes", "bxos backup machine restore --from=nas --files --yes", "bxos backup machine restore --continue --yes" ] };
+		return { summary: "Brings a saved machine back, here or on a new computer. What you have now is saved first.", mutates: true, arguments: [ { name: "id", required: false } ], flags: [ { name: "from", type: "value", desc: "A backup place, a folder or a file (default: the place of this machine)" }, { name: "only", type: "value", desc: "Only these parts: settings, themes, plugins, apps, shortcuts, files ..." }, { name: "files", type: "bool", desc: "Copy your own files back too" }, { name: "models", type: "value", desc: "AI models to download again: all, or ids (default: none)" }, { name: "existing", type: "value", desc: "A file that is here already: both (default), replace or skip" }, { name: "continue", type: "bool", desc: "Go on with a restore that was stopped" }, { name: "passphrase-file", type: "value", desc: "File whose first line is the passphrase (default: it asks)" }, { name: "password-file", type: "value", desc: "File with the administrator password, for a screen" } ], examples: [ "bxos backup machine restore --from=/run/media/me/disk", "bxos backup machine restore --only=plugins,themes --yes", "bxos backup machine restore --from=nas --files --yes", "bxos backup machine restore --continue --yes" ] };
 	}
 
 	/**
@@ -21,6 +21,20 @@ class extends="bxos.core.BaseCommand" {
 	 * @return The exit code.
 	 */
 	function run( input ) {
+		if ( len( input.option( "password-file" ) ) && input.isYes() && !input.isDryRun() ) {
+			var words = [ "backup", "machine", "restore" ];
+			if ( len( input.argument( "id" ) ) )
+				words.append( input.argument( "id" ) );
+			for ( var name in [ "from", "only", "models", "existing", "passphrase-file" ] )
+				if ( len( input.option( name ) ) )
+					words.append( "--" & name & "=" & input.option( name ) );
+			for ( var name in [ "files", "continue", "json", "yes" ] )
+				if ( input.flag( name ) )
+					words.append( "--" & name );
+			var answer = new bxos.models.admin.Admin().relay( words, input.option( "password-file" ) );
+			print( answer.output );
+			return answer.exitCode;
+		}
 		var model = new bxos.models.backup.MachineRestore();
 		if ( !input.isJson() )
 			model.onProgress( function( line ) {
