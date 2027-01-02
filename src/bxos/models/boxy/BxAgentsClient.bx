@@ -1,0 +1,134 @@
+/**
+ * The one place BxOS calls bx-agents for Boxy's settings: `bxAgents VERB ... --projectRoot=BOXY --json`.
+ *
+ * Every call is an argument array (never a shell string) run through bxos.util.Proc, so a test gives a fake runner `function( argv, timeout )`
+ * and nothing real starts. The answer is parsed from JSON; a bx-agents error is the JSON `{ error, hint }` with exit code 2 (refused) or 1 (usage).
+ * A value, and above all a secret, never goes on the command line from here: the callers only pass names, keys and non-secret settings.
+ * Used by bxos.models.boxy.BoxySettings.
+ */
+class {
+
+	/**
+	 * Creates the client.
+	 *
+	 * @param runner A function( argv, timeout ) that replaces the real process (tests), or "" to run bx-agents for real.
+	 * @param launcher The bxAgents program, or "" to find it (BXOS_BXAGENTS, then the BoxLang home, then the PATH).
+	 * @param projectRoot Boxy's project folder, or "" to look it up among the bx-agents projects of this machine.
+	 * @param agentName The agent name handed to `--agent=`. Default "Boxy".
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", launcher = "", projectRoot = "", agentName = "Boxy" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.launcherPath = arguments.launcher;
+		variables.projectPath = arguments.projectRoot;
+		variables.agentName = arguments.agentName;
+		return this;
+	}
+
+	/**
+	 * Gives the bxAgents program.
+	 *
+	 * @return The path or command name to run.
+	 */
+	string function launcher() {
+		if ( !len( variables.launcherPath ) )
+			variables.launcherPath = new bxos.models.ai.AiAgentHub().launcher();
+		return variables.launcherPath;
+	}
+
+	/**
+	 * Gives Boxy's project folder.
+	 *
+	 * @return The folder, or "" when Boxy is not made on this machine.
+	 */
+	string function projectRoot() {
+		if ( !len( variables.projectPath ) ) {
+			var hub = new bxos.models.ai.AiAgentHub();
+			var have = hub.byName( hub.projects( hub.load() ), variables.agentName );
+			variables.projectPath = structIsEmpty( have ) ? "" : have.path;
+		}
+		return variables.projectPath;
+	}
+
+	/**
+	 * Builds the argument array for one call (pure once the launcher and project are known).
+	 *
+	 * @param words The verb and its words, for example [ "settings", "get", "params.temperature" ]. A value goes as `--value=VALUE`, so one that starts with a dash works.
+	 * @param scope "" for Boxy's own settings (`--agent=NAME`) or "global" for the file of every agent (`--global`). Only the settings verb takes either.
+	 *
+	 * @return [ launcher, verb, --projectRoot=..., rest..., --agent=NAME or --global for settings, --json ]. The project root is left out when there is none.
+	 */
+	array function argv( required array words, string scope = "" ) {
+		var result = [ launcher(), arguments.words[ 1 ] ];
+		var root = projectRoot();
+		if ( len( root ) )
+			result.append( "--projectRoot=" & root );
+		for ( var i = 2; i <= arguments.words.len(); i++ )
+			result.append( arguments.words[ i ] );
+		if ( arguments.words[ 1 ] == "settings" )
+			result.append( arguments.scope == "global" ? "--global" : "--agent=" & variables.agentName );
+		result.append( "--json" );
+		return result;
+	}
+
+	/**
+	 * Runs one bx-agents call and reads its JSON answer. Never throws.
+	 *
+	 * @param words The verb and its words (see argv()).
+	 * @param scope "" or "global" (see argv()).
+	 * @param timeout Seconds to wait. Default 60.
+	 *
+	 * @return A struct { ok, exitCode, data, error, hint }: data is the parsed JSON (an empty struct when there is none), error and hint
+	 *         come from the bx-agents error JSON or the first line of its output, and are "" when ok. Exit code 4 and no program run when Boxy's project is not found.
+	 */
+	struct function call( required array words, string scope = "", numeric timeout = 60 ) {
+		// never run without Boxy's project: bx-agents would use the folder it is started in, which may be another agent's
+		if ( !len( projectRoot() ) )
+			return { ok: false, exitCode: 4, data: {}, error: "Boxy is not made on this machine", hint: "bxos ai agents setup --yes" };
+		var ran = variables.proc.exec( argv( arguments.words, arguments.scope ), arguments.timeout );
+		return parse( ran.exitCode ?: 1, ran.output ?: "" );
+	}
+
+	/**
+	 * Turns an exit code and the output of a bx-agents call into the result of call() (pure).
+	 *
+	 * @param exitCode The exit code: 0 ok, 1 usage, 2 refused, anything else a failure.
+	 * @param output What the program printed.
+	 *
+	 * @return The struct { ok, exitCode, data, error, hint } described in call().
+	 */
+	struct function parse( required numeric exitCode, required string output ) {
+		var text = trim( arguments.output );
+		var data = {};
+		var parsed = false;
+		// bx-agents may print a line of text before the JSON: read from the first brace or bracket
+		var start = 0;
+		for ( var i = 1; i <= len( text ); i++ ) {
+			var letter = mid( text, i, 1 );
+			if ( letter == "{" || letter == "[" ) {
+				start = i;
+				break;
+			}
+		}
+		if ( start > 0 ) {
+			try {
+				data = jsonDeserialize( mid( text, start, len( text ) - start + 1 ) );
+				parsed = true;
+			} catch ( any e ) {
+				parsed = false;
+			}
+		}
+		var result = { ok: arguments.exitCode == 0, exitCode: arguments.exitCode, data: parsed ? data : {}, error: "", hint: "" };
+		if ( result.ok )
+			return result;
+		if ( parsed && isStruct( data ) && structKeyExists( data, "error" ) ) {
+			result.error = toString( data.error );
+			result.hint = toString( data.hint ?: "" );
+		} else if ( arguments.exitCode == 127 )
+			result.error = "bxAgents is not installed: bxos ai agents install";
+		else
+			result.error = len( text ) ? listFirst( text, char( 10 ) ) : "bxAgents failed with exit " & arguments.exitCode;
+		return result;
+	}
+}

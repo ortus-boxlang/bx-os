@@ -1969,6 +1969,7 @@ bxos boxy icon show|hide|toggle|status [--dry-run] [--yes] [--json]
 bxos boxy voice [on|off|set] [--url=URL] [--model=M] [--voice=V] [--key=SECRET_NAME] [--format=wav|mp3|opus|flac] [--json]
 bxos boxy voice local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] [--yes] | list [--lang=en|es] | test [--lang=en|es]
 bxos boxy model [status] | local | cloud PROVIDER [--model=ID] [--url=URL] [--yes] [--dry-run] [--json]
+bxos boxy settings AREA [get|set|restore] [--key=K --value=V] [--file=NAME] [--source=A] [--level=L] [--tail=N] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1981,6 +1982,8 @@ bxos boxy voice local --lang=auto --accent=latam --hear=auto --yes
 bxos boxy voice test --lang=es
 bxos boxy listen toggle
 bxos boxy model cloud openrouter --yes
+bxos boxy settings model get --json
+bxos boxy settings model set --key=params.temperature --value=0.3 --yes --json
 ```
 
 ### `bxos ai` {#bxos-ai}
