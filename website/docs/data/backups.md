@@ -122,6 +122,28 @@ The place is a folder, a disk, or the name of a place you added (see [Back up yo
 
 ## Restore your machine
 
+On a new computer, press **Restore my machine** on the first page of Setup. Later, press **Restore a machine from another place** in the Backups tab.
+
+![The first page of Setup, with the buttons Get started, Restore my machine and Skip setup](../../assets/screenshots/welcome-restore.webp)
+
+1. Say where your backup is: a NAS, the cloud, a file or a USB drive. Type the passphrase of the backup and press **Find my backups**.
+2. Pick the day, and turn off what you do not want. Your files and AI models come back only when you choose them.
+3. Type your administrator password when the window asks for it. It is needed to install your apps, and is not kept.
+
+![Choosing the backup: a USB drive that was found, and the passphrase](../../assets/screenshots/restore-where.webp)
+
+![What the backup has, with a switch for each part](../../assets/screenshots/restore-choose.webp)
+
+You can keep using the desktop while it works. When the computer stops halfway, open the window again and press **Go on**. It may ask for the passphrase again.
+
+![A restore that is running: each step, and how many apps are installed](../../assets/screenshots/restore-progress.webp)
+
+At the end it lists what could not come back. **Undo** brings your settings of before back.
+
+![The end of a restore, with two apps that are no longer in the repositories](../../assets/screenshots/restore-done.webp)
+
+### In a terminal
+
 ```bash
 bxos backup machine restore --from=/run/media/me/disk                # shows the plan, changes nothing
 bxos backup machine restore --from=/run/media/me/disk --files --yes  # with your files

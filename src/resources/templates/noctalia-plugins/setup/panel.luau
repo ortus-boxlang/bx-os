@@ -931,7 +931,7 @@ local function introView()
 			ui.glyph({ name = "robot", size = 44, color = "on_primary" }),
 		}),
 		ui.label({ text = "Welcome to BxOS", fontSize = 30, fontWeight = "bold", color = "on_surface", opacity = introTick >= 1 and 1 or 0 }),
-		ui.label({ text = "A developer OS built around BoxLang. A few quick choices and it is yours.", fontSize = 14, color = "on_surface_variant", opacity = introTick >= 2 and 1 or 0, maxLines = 2 }),
+		ui.label({ text = "A developer OS built around BoxLang. Start fresh, or bring back a machine you already set up.", fontSize = 14, color = "on_surface_variant", opacity = introTick >= 2 and 1 or 0, maxLines = 2 }),
 		ui.column({ gap = 10, align = "start" }, {
 			introLine(3, "palette", "Pick a theme and how the desktop feels"),
 			introLine(4, "code", "Set up your tools and apps"),
@@ -944,6 +944,9 @@ local function introView()
 			end
 			render()
 		end, "primary") or ui.spacer({ height = 36 }),
+		ready and kit.pill("restore-machine", "device-laptop", "Restore my machine", function()
+			noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/system:restore", "setup" })
+		end) or ui.spacer({ height = 36 }),
 		ready and kit.pill("skip-intro", "player-skip-forward", "Skip setup", function() skipAll() end) or ui.spacer({ height = 36 }),
 	}))
 end

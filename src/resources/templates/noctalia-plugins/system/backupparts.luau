@@ -86,7 +86,7 @@ function M.work(name, args, callback, after)
 	local words = table.clone(args)
 	table.insert(words, "--json")
 	local part = M.quoted(file .. ".part")
-	local script = "(" .. M.commandLine(words) .. " > " .. part .. " 2>/dev/null; mv " .. part .. " " .. M.quoted(file) .. "; " .. (after or ":") .. ") < /dev/null &"
+	local script = "(" .. M.commandLine(words) .. " > " .. part .. " 2>/dev/null; code=$?; mv " .. part .. " " .. M.quoted(file) .. "; " .. (after or ":") .. ") < /dev/null &"
 	if not noctalia.runAsync({ "setsid", "sh", "-c", script }) then
 		running[name] = nil
 		callback(nil, "could not start " .. bxos.command())

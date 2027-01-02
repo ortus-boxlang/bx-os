@@ -125,6 +125,16 @@ for ( one in stopped.steps )
 		one.status = "waiting";
 fileWrite( stateFile, jsonSerialize( stopped ) );
 homes.checkAnswer( "the keys are read from the backup again, so it is needed", state().needs_passphrase );
+// ---- a program that is dead but not cleaned up yet does not hold the lock ----
+lockFile = luis & "/.local/state/bxos/machine-backup.lock";
+testkit.sh( "sh -c 'true & echo $! > ""$1/dead""; exec sleep 20' sh '#work#' > /dev/null 2>&1 & echo $! > '#work#/parent'; sleep 1" );
+holder = "$1 $(sed 's/.*) //' ""/proc/$1/stat"" | cut -d' ' -f20)";
+testkit.sh( "set -- $(cat '#work#/parent'); printf '%s' ""#holder#"" > '#lockFile#'" );
+homes.checkAnswer( "a program that runs holds the lock", state().running );
+testkit.sh( "set -- $(cat '#work#/dead'); printf '%s' ""#holder#"" > '#lockFile#'" );
+homes.checkAnswer( "a dead one does not", find( " ", fileRead( lockFile ) ) && testkit.sh( "grep -q ') Z ' /proc/$(cat '#work#/dead')/stat" ).exitCode == 0 && !state().running );
+testkit.sh( "kill $(cat '#work#/parent'); rm -f '#lockFile#'" );
+
 testkit.text( work & "/right", "letmein" & newline );
 homes.checkAnswer( "going on", bxos( "backup machine restore --continue --passphrase-file=%P --password-file=#work#/right --yes" ).exitCode == 0 && !state().unfinished );
 
