@@ -42,23 +42,52 @@ class extends="bxos.core.BaseModel" {
 		if ( !len( wanted ) )
 			wanted = ( settings.machine ?: {} ).place ?: "";
 		if ( left( wanted, 1 ) == "~" )
-			wanted = variables.environ.home() & mid( wanted, 2, len( wanted ) );
+			wanted = variables.environ.home() & mid(
+				wanted,
+				2,
+				len( wanted )
+			);
 		if ( left( wanted, 1 ) != "/" ) {
 			var picked = variables.data.pickTarget( settings, wanted );
 			if ( structKeyExists( picked, "error" ) )
-				preconditionError( len( wanted ) ? picked.error : "choose a place: --place=FOLDER, or the name of one from bxos backup data targets" );
-			return { name: picked.name, target: picked.target, isNew: false };
+				preconditionError(
+					len( wanted )
+						? picked.error
+						: "choose a place: --place=FOLDER, or the name of one from bxos backup data targets"
+				);
+			return {
+				name: picked.name,
+				target: picked.target,
+				isNew: false
+			};
 		}
 		if ( find( "/../", wanted & "/" ) || find( char( 10 ), wanted ) )
 			usageError( "a folder without .. is needed" );
 		if ( !directoryExists( wanted ) )
-			preconditionError( "there is no folder " & wanted & ". Is the disk connected?" );
-		wanted = reReplace( wanted, "/+$", "" );
+			preconditionError(
+				"there is no folder " & wanted & ". Is the disk connected?"
+			);
+		wanted = reReplace(
+			wanted,
+			"/+$",
+			""
+		);
 		var path = isRepository( wanted ) ? wanted : wanted & "/bxos-backup";
 		for ( var known in structKeyArray( settings.targets ) )
 			if ( settings.targets[ known ].type == "local" && ( settings.targets[ known ].path ?: "" ) == path )
-				return { name: known, target: settings.targets[ known ], isNew: false };
-		return { name: newName( listLast( wanted, "/" ), settings.targets ), target: { "type": "local", "path": path }, isNew: true };
+				return {
+					name: known,
+					target: settings.targets[ known ],
+					isNew: false
+				};
+		return {
+			name: newName( listLast( wanted, "/" ), settings.targets ),
+			target: {
+				"type": "local",
+				"path": path
+			},
+			isNew: true
+		};
 	}
 
 	/**
@@ -69,7 +98,8 @@ class extends="bxos.core.BaseModel" {
 	 * @return True when it has the files of one.
 	 */
 	private function isRepository( folder ) {
-		return fileExists( arguments.folder & "/config" ) && directoryExists( arguments.folder & "/keys" ) && directoryExists( arguments.folder & "/snapshots" );
+		return fileExists( arguments.folder & "/config" ) && directoryExists( arguments.folder & "/keys" ) &&
+			directoryExists( arguments.folder & "/snapshots" );
 	}
 
 	/**
@@ -81,7 +111,20 @@ class extends="bxos.core.BaseModel" {
 	 * @return A name that is free.
 	 */
 	private function newName( text, targets ) {
-		var base = left( reReplace( reReplace( lCase( arguments.text ), "[^a-z0-9]+", "-", "all" ), "^[^a-z]+|-+$", "", "all" ), 24 );
+		var base = left(
+			reReplace(
+				reReplace(
+					lCase( arguments.text ),
+					"[^a-z0-9]+",
+					"-",
+					"all"
+				),
+				"^[^a-z]+|-+$",
+				"",
+				"all"
+			),
+			24
+		);
 		if ( !len( base ) )
 			base = "disk";
 		var name = base;
@@ -121,7 +164,15 @@ class extends="bxos.core.BaseModel" {
 	function environment( place, passphrase = "" ) {
 		var found = variables.data.envFor( arguments.place.name, arguments.place.target );
 		if ( structKeyExists( found, "__unmounted" ) )
-			preconditionError( "the NAS share is not connected (bxos nas mount " & arguments.place.target.nas & " " & arguments.place.target.share & " --yes)" );
+			preconditionError(
+				"the NAS share is not connected (bxos nas mount " & arguments
+					.place
+					.target
+					.nas & " " & arguments
+					.place
+					.target
+					.share & " --yes)"
+			);
 		if ( len( arguments.passphrase ) )
 			found.RESTIC_PASSWORD = arguments.passphrase;
 		// one line of progress a minute, or a long save answers with megabytes of text
@@ -138,27 +189,64 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { state, why, cause }: state is open, locked (another password), empty (nothing there yet) or unreachable; cause is the one of BackupReason.
 	 */
-	function look( environment, label = "the place", isTrying = false ) {
+	function look(
+		environment,
+		label = "the place",
+		isTrying = false
+	) {
 		if ( !len( arguments.environment.RESTIC_PASSWORD ) )
-			return { state: "locked", why: "no password is stored for it", cause: "" };
-		var run = arguments.isTrying ? variables.data.tryRestic( arguments.environment, [ "cat", "config" ] ) : variables.data.restic( arguments.environment, [ "cat", "config" ], 120 );
+			return {
+				state: "locked",
+				why: "no password is stored for it",
+				cause: ""
+			};
+		var run = arguments.isTrying
+			? variables.data.tryRestic( arguments.environment, [ "cat", "config" ] )
+			: variables.data.restic(
+				arguments.environment,
+				[ "cat", "config" ],
+				120
+			);
 		if ( run.exitCode == 0 )
-			return { state: "open", why: "", cause: "" };
+			return {
+				state: "open",
+				why: "",
+				cause: ""
+			};
 		var text = trim( run.output & "" );
 		if ( run.exitCode == 12 || findNoCase( "wrong password", text ) )
-			return { state: "locked", why: "another password opens it", cause: "" };
+			return {
+				state: "locked",
+				why: "another password opens it",
+				cause: ""
+			};
 		// this question follows every error, also a refused key, so it says nothing. The address after it can hold any word
 		var question = findNoCase( "Is there a repository at", text );
 		if ( question > 1 )
 			text = trim( left( text, question - 1 ) );
 		var reason = new bxos.models.backup.BackupReason().explain( text, arguments.label );
 		if ( len( reason.cause ) )
-			return { state: "unreachable", why: reason.text, cause: reason.cause };
-		if ( run.exitCode == 10 || findNoCase( "does not exist", text ) || findNoCase( "no such file", text ) || findNoCase( "not found", text ) )
-			return { state: "empty", why: listFirst( text, char( 10 ) ), cause: "" };
+			return {
+				state: "unreachable",
+				why: reason.text,
+				cause: reason.cause
+			};
+		if (
+			run.exitCode == 10 || findNoCase( "does not exist", text ) || findNoCase( "no such file", text ) ||
+				findNoCase( "not found", text )
+		)
+			return {
+				state: "empty",
+				why: listFirst( text, char( 10 ) ),
+				cause: ""
+			};
 		var said = new bxos.util.Text().tail( text );
 		// a program that was stopped because it took too long may have said nothing, and an empty reason reads as "it works"
-		return { state: "unreachable", why: len( said ) ? said : arguments.label & " did not answer", cause: "" };
+		return {
+			state: "unreachable",
+			why: len( said ) ? said : arguments.label & " did not answer",
+			cause: ""
+		};
 	}
 
 	/**
@@ -170,8 +258,24 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return An empty string, or why it failed.
 	 */
-	function addKey( environment, password, isPassphrase ) {
-		var run = variables.data.restic( arguments.environment, [ "key", "add", "--host", arguments.isPassphrase ? passphraseLabel() : "bxos", "--new-password-file", "/dev/stdin" ], 300, arguments.password & char( 10 ) );
+	function addKey(
+		environment,
+		password,
+		isPassphrase
+	) {
+		var run = variables.data.restic(
+			arguments.environment,
+			[
+				"key",
+				"add",
+				"--host",
+				arguments.isPassphrase ? passphraseLabel() : "bxos",
+				"--new-password-file",
+				"/dev/stdin"
+			],
+			300,
+			arguments.password & char( 10 )
+		);
 		return run.exitCode == 0 ? "" : variables.proc.why( run );
 	}
 
@@ -186,9 +290,27 @@ class extends="bxos.core.BaseModel" {
 	function removeOldPassphrases( environment, passphrase ) {
 		var now = duplicate( arguments.environment );
 		now.RESTIC_PASSWORD = arguments.passphrase;
-		for ( var key in readList( variables.data.restic( now, [ "key", "list", "--json" ], 120 ) ) )
+		for ( var key in readList(
+			variables.data.restic(
+				now,
+				[
+					"key",
+					"list",
+					"--json"
+				],
+				120
+			)
+		) )
 			if ( ( key.hostName ?: "" ) == passphraseLabel() && !( key.current ?: false ) ) {
-				var run = variables.data.restic( now, [ "key", "remove", key.id ], 120 );
+				var run = variables.data.restic(
+					now,
+					[
+						"key",
+						"remove",
+						key.id
+					],
+					120
+				);
 				if ( run.exitCode != 0 )
 					return variables.proc.why( run );
 			}
@@ -216,7 +338,13 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.run.exitCode != 0 || !start )
 			return [];
 		try {
-			var list = jsonDeserialize( mid( arguments.run.output, start, len( arguments.run.output ) ) );
+			var list = jsonDeserialize(
+				mid(
+					arguments.run.output,
+					start,
+					len( arguments.run.output )
+				)
+			);
 			return isArray( list ) ? list : [];
 		} catch ( any e ) {
 			return [];
@@ -232,23 +360,48 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of { id, time, epoch, computer, paths, notes, size }: notes is the folder of the notes in it, paths what was saved, size its bytes (0 when restic did not write it down).
 	 */
 	function snapshots( environment, tag = "bxos-machine" ) {
-		var run = variables.data.restic( arguments.environment, [ "snapshots", "--tag", arguments.tag, "--json" ], 300 );
+		var run = variables.data.restic(
+			arguments.environment,
+			[
+				"snapshots",
+				"--tag",
+				arguments.tag,
+				"--json"
+			],
+			300
+		);
 		if ( run.exitCode != 0 )
-			preconditionError( "could not read the place: " & variables.proc.why( run ) );
+			preconditionError(
+				"could not read the place: " & variables.proc.why( run )
+			);
 		var clock = new bxos.util.Clock();
 		var notesName = new bxos.models.backup.MachineContents().notesName();
 		var rows = [];
 		for ( var one in readList( run ) ) {
 			var time = left( one.time ?: "", 19 );
-			var row = { "id": left( one.id, 8 ), "time": time, "epoch": clock.epoch( one.time ?: "" ), "computer": one.hostname ?: "", "paths": one.paths ?: [], "tags": one.tags ?: [], "notes": "", "size": val( ( one.summary ?: {} ).total_bytes_processed ?: 0 ) };
+			var row = {
+				"id": left( one.id, 8 ),
+				"time": time,
+				"epoch": clock.epoch( one.time ?: "" ),
+				"computer": one.hostname ?: "",
+				"paths": one.paths ?: [],
+				"tags": one.tags ?: [],
+				"notes": "",
+				"size": val(
+					( one.summary ?: {} ).total_bytes_processed ?: 0
+				)
+			};
 			for ( var path in row.paths )
 				if ( listLast( path, "/" ) == notesName )
 					row.notes = path;
 			rows.append( row );
 		}
-		arraySort( rows, function( a, b ) {
-			return b.epoch - a.epoch;
-		} );
+		arraySort(
+			rows,
+			function( a, b ) {
+				return b.epoch - a.epoch;
+			}
+		);
 		return rows;
 	}
 
@@ -270,7 +423,9 @@ class extends="bxos.core.BaseModel" {
 		for ( var row in arguments.rows )
 			if ( left( row.id, min( 8, len( arguments.id ) ) ) == left( arguments.id, 8 ) )
 				return row;
-		preconditionError( "there is no backup " & arguments.id & " (bxos backup machine list)" );
+		preconditionError(
+			"there is no backup " & arguments.id & " (bxos backup machine list)"
+		);
 	}
 
 	/**
@@ -282,10 +437,23 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return Its text, or an empty string when it is not there.
 	 */
-	function note( environment, row, name ) {
+	function note(
+		environment,
+		row,
+		name
+	) {
 		if ( !len( arguments.row.notes ) )
 			return "";
-		var run = variables.data.restic( arguments.environment, [ "--quiet", "dump", arguments.row.id, arguments.row.notes & "/" & arguments.name ], 300 );
+		var run = variables.data.restic(
+			arguments.environment,
+			[
+				"--quiet",
+				"dump",
+				arguments.row.id,
+				arguments.row.notes & "/" & arguments.name
+			],
+			300
+		);
 		return run.exitCode == 0 ? run.output : "";
 	}
 
@@ -300,14 +468,26 @@ class extends="bxos.core.BaseModel" {
 	function about( environment, row ) {
 		var found = {};
 		try {
-			found = jsonDeserialize( note( arguments.environment, arguments.row, "machine.json" ) );
+			found = jsonDeserialize(
+				note(
+					arguments.environment,
+					arguments.row,
+					"machine.json"
+				)
+			);
 		} catch ( any e ) {
-			preconditionError( "the backup " & arguments.row.id & " cannot be read" );
+			preconditionError(
+				"the backup " & arguments.row.id & " cannot be read"
+			);
 		}
 		if ( !isStruct( found ) || !reFind( "^/[^" & char( 10 ) & "]+$", found.home ?: "" ) )
-			preconditionError( "the backup " & arguments.row.id & " cannot be read" );
+			preconditionError(
+				"the backup " & arguments.row.id & " cannot be read"
+			);
 		if ( val( found.format ?: 0 ) > 1 )
-			preconditionError( "a newer BxOS made this backup. Update BxOS first: bxos update apply" );
+			preconditionError(
+				"a newer BxOS made this backup. Update BxOS first: bxos update apply"
+			);
 		return found;
 	}
 
@@ -320,14 +500,53 @@ class extends="bxos.core.BaseModel" {
 	 * @return A place for environment(), which needs the passphrase.
 	 */
 	function unpack( file, folder ) {
-		variables.proc.exec( [ "rm", "-rf", "--", arguments.folder ], 60 );
-		directoryCreate( arguments.folder, true, true );
-		var run = variables.proc.exec( [ "tar", "-xf", arguments.file, "-C", arguments.folder, "--no-same-owner" ], 3600 );
+		variables.proc.exec(
+			[
+				"rm",
+				"-rf",
+				"--",
+				arguments.folder
+			],
+			60
+		);
+		directoryCreate(
+			arguments.folder,
+			true,
+			true
+		);
+		var run = variables.proc.exec(
+			[
+				"tar",
+				"-xf",
+				arguments.file,
+				"-C",
+				arguments.folder,
+				"--no-same-owner"
+			],
+			3600
+		);
 		if ( run.exitCode != 0 || !isRepository( arguments.folder ) ) {
-			variables.proc.exec( [ "rm", "-rf", "--", arguments.folder ], 60 );
-			preconditionError( arguments.file & " is not a backup of a machine" );
+			variables.proc.exec(
+				[
+					"rm",
+					"-rf",
+					"--",
+					arguments.folder
+				],
+				60
+			);
+			preconditionError(
+				arguments.file & " is not a backup of a machine"
+			);
 		}
-		return { name: "file", target: { "type": "local", "path": arguments.folder }, isNew: true };
+		return {
+			name: "file",
+			target: {
+				"type": "local",
+				"path": arguments.folder
+			},
+			isNew: true
+		};
 	}
 
 	/**
@@ -339,7 +558,17 @@ class extends="bxos.core.BaseModel" {
 	 * @return An empty string, or why it failed.
 	 */
 	function pack( folder, file ) {
-		var run = variables.proc.exec( [ "sh", "-c", "umask 077; tar -cf ""$2"" -C ""$1"" .", "sh", arguments.folder, arguments.file ], 3600 );
+		var run = variables.proc.exec(
+			[
+				"sh",
+				"-c",
+				"umask 077; tar -cf ""$2"" -C ""$1"" .",
+				"sh",
+				arguments.folder,
+				arguments.file
+			],
+			3600
+		);
 		return run.exitCode == 0 ? "" : variables.proc.why( run );
 	}
 }

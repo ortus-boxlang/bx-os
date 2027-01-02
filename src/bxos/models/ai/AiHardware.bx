@@ -52,10 +52,21 @@ class AiHardware {
 				flags = " " & value & " ";
 		}
 		var features = [];
-		for ( var f in [ "avx2", "avx512f", "avx_vnni", "asimd", "sve" ] )
+		for ( var f in [
+			"avx2",
+			"avx512f",
+			"avx_vnni",
+			"asimd",
+			"sve"
+		] )
 			if ( find( " " & f & " ", flags ) )
 				features.append( f == "asimd" ? "neon" : f );
-		return { model: model, threads: threads, cores: pairs.count() ? pairs.count() : threads, features: features };
+		return {
+			model: model,
+			threads: threads,
+			cores: pairs.count() ? pairs.count() : threads,
+			features: features
+		};
 	}
 
 	/**
@@ -66,8 +77,22 @@ class AiHardware {
 	 * @return The MemTotal in MB, 0 when it is not there.
 	 */
 	numeric function parseRamMb( required string text ) {
-		var m = reFind( "MemTotal:\s+([0-9]+)\s*kB", arguments.text, 1, true );
-		return m.pos[ 1 ] ? int( mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ) / 1024 ) : 0;
+		var m = reFind(
+			"MemTotal:\s+([0-9]+)\s*kB",
+			arguments.text,
+			1,
+			true
+		);
+		return m.pos[ 1 ]
+			? int(
+				mid(
+						arguments.text,
+						m.pos[ 2 ],
+						m.len[ 2 ]
+					) /
+					1024
+			)
+			: 0;
 	}
 
 	/**
@@ -80,14 +105,30 @@ class AiHardware {
 	array function parseLspci( required string text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			var parts = reMatch( """[^""]*""", line ).map( function( s ) {
-				return replace( s, """", "", "all" );
-			} );
+			var parts = reMatch( """[^""]*""", line ).map(
+				function( s ) {
+					return replace(
+						s,
+						"""",
+						"",
+						"all"
+					);
+				}
+			);
 			if ( parts.len() < 3 || !reFindNoCase( "VGA|3D|Display", parts[ 1 ] ) )
 				continue;
 			var vendorName = parts[ 2 ];
-			var vendor = reFindNoCase( "nvidia", vendorName ) ? "nvidia" : ( reFindNoCase( "\bAMD\b|\bATI\b|Advanced Micro", vendorName ) ? "amd" : ( reFindNoCase( "intel", vendorName ) ? "intel" : "other" ) );
-			out.append( { vendor: vendor, name: parts[ 3 ] } );
+			var vendor = reFindNoCase( "nvidia", vendorName )
+				? "nvidia"
+				: (
+					reFindNoCase( "\bAMD\b|\bATI\b|Advanced Micro", vendorName )
+						? "amd"
+						: ( reFindNoCase( "intel", vendorName ) ? "intel" : "other" )
+				);
+			out.append( {
+				vendor: vendor,
+				name: parts[ 3 ]
+			} );
 		}
 		return out;
 	}
@@ -104,7 +145,12 @@ class AiHardware {
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
 			if ( listLen( line ) < 2 )
 				continue;
-			out.append( { name: trim( listFirst( line ) ), vram_mb: int( val( trim( listLast( line ) ) ) ) } );
+			out.append(
+				{
+					name: trim( listFirst( line ) ),
+					vram_mb: int( val( trim( listLast( line ) ) ) )
+				}
+			);
 		}
 		return out;
 	}
@@ -118,9 +164,11 @@ class AiHardware {
 	 * @return A struct { budget_mb, class, backends, backend }: backend is cuda, else vulkan, else cpu.
 	 */
 	struct function summarize( required numeric ramMb, required array gpus ) {
-		var dedicated = arguments.gpus.filter( function( g ) {
-			return !g.shared && g.vram_mb > 0;
-		} );
+		var dedicated = arguments.gpus.filter(
+			function( g ) {
+				return !g.shared && g.vram_mb > 0;
+			}
+		);
 		var vram = 0;
 		for ( var g in dedicated )
 			vram = max( vram, g.vram_mb );
@@ -129,9 +177,12 @@ class AiHardware {
 		if ( arguments.gpus.len() )
 			backends.append( "vulkan" );
 		if (
-			arguments.gpus.filter( function( g ) {
-				return g.vendor == "nvidia";
-			} ).len()
+			arguments
+				.gpus
+				.filter( function( g ) {
+					return g.vendor == "nvidia";
+				} )
+				.len()
 		)
 			backends.append( "cuda" );
 		if (
@@ -140,7 +191,14 @@ class AiHardware {
 			} ).len()
 		)
 			backends.append( "rocm" );
-		return { budget_mb: budget, class: budget < 6000 ? "tiny" : ( budget <= 14000 ? "medium" : "high" ), backends: backends, backend: arrayFind( backends, "cuda" ) ? "cuda" : ( arrayFind( backends, "vulkan" ) ? "vulkan" : "cpu" ) };
+		return {
+			budget_mb: budget,
+			class: budget < 6000 ? "tiny" : ( budget <= 14000 ? "medium" : "high" ),
+			backends: backends,
+			backend: arrayFind( backends, "cuda" )
+				? "cuda"
+				: ( arrayFind( backends, "vulkan" ) ? "vulkan" : "cpu" )
+		};
 	}
 
 	// ---- this machine ----
@@ -163,10 +221,30 @@ class AiHardware {
 	 * @return An array of { vendor, name, vram_mb, shared }.
 	 */
 	array function gpus() {
-		var found = parseLspci( variables.proc.has( "lspci" ) ? variables.proc.exec( [ "lspci", "-mm" ], 10 ).output : "" );
-		var nv = variables.proc.has( "nvidia-smi" ) ? parseNvidiaSmi( variables.proc.exec( [ "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits" ], 10 ).output ) : [];
+		var found = parseLspci(
+			variables.proc.has( "lspci" ) ? variables.proc.exec( [ "lspci", "-mm" ], 10 ).output : ""
+		);
+		var nv = variables.proc.has( "nvidia-smi" )
+			? parseNvidiaSmi(
+				variables.proc.exec(
+					[
+						"nvidia-smi",
+						"--query-gpu=name,memory.total",
+						"--format=csv,noheader,nounits"
+					],
+					10
+				).output
+			)
+			: [];
 		var amdVram = 0;
-		for ( var f in directoryExists( "/sys/class/drm" ) ? directoryList( "/sys/class/drm", false, "path", "card*" ) : [] ) {
+		for ( var f in directoryExists( "/sys/class/drm" )
+			? directoryList(
+				"/sys/class/drm",
+				false,
+				"path",
+				"card*"
+			)
+			: [] ) {
 			var t = trim( readText( f & "/device/mem_info_vram_total" ) );
 			if ( isNumeric( t ) )
 				amdVram = max( amdVram, int( t / 1048576 ) );
@@ -174,7 +252,12 @@ class AiHardware {
 		var nvIndex = 0;
 		var out = [];
 		for ( var g in found ) {
-			var r = { vendor: g.vendor, name: g.name, vram_mb: 0, shared: true };
+			var r = {
+				vendor: g.vendor,
+				name: g.name,
+				vram_mb: 0,
+				shared: true
+			};
 			if ( g.vendor == "nvidia" ) {
 				nvIndex++;
 				if ( nv.len() >= nvIndex ) {
@@ -201,10 +284,38 @@ class AiHardware {
 	numeric function diskFreeMb( required string path ) {
 		var p = arguments.path;
 		while ( len( p ) > 1 && !directoryExists( p ) )
-			p = getDirectoryFromPath( reReplace( p, "/+$", "" ) );
-		var r = variables.proc.exec( [ "df", "-Pm", len( p ) ? p : "/" ], 10 );
+			p = getDirectoryFromPath(
+				reReplace(
+					p,
+					"/+$",
+					""
+				)
+			);
+		var r = variables.proc.exec(
+			[
+				"df",
+				"-Pm",
+				len( p ) ? p : "/"
+			],
+			10
+		);
 		var lines = listToArray( r.output, char( 10 ) );
-		return lines.len() >= 2 ? int( val( listGetAt( reReplace( lines[ 2 ], "\s+", " ", "all" ), 4, " " ) ) ) : 0;
+		return lines.len() >= 2
+			? int(
+				val(
+					listGetAt(
+						reReplace(
+							lines[ 2 ],
+							"\s+",
+							" ",
+							"all"
+						),
+						4,
+						" "
+					)
+				)
+			)
+			: 0;
 	}
 
 	/**
@@ -216,10 +327,17 @@ class AiHardware {
 	 */
 	struct function detect( string modelsDir = "" ) {
 		var cpu = parseCpu( readText( "/proc/cpuinfo" ) );
-		cpu.arch = trim( variables.proc.exec( [ "uname", "-m" ], 5 ).output );
+		cpu.arch = trim(
+			variables.proc.exec( [ "uname", "-m" ], 5 ).output
+		);
 		var ram = parseRamMb( readText( "/proc/meminfo" ) );
 		var g = gpus();
-		var out = { cpu: cpu, ram_mb: ram, gpus: g, disk_free_mb: len( arguments.modelsDir ) ? diskFreeMb( arguments.modelsDir ) : 0 };
+		var out = {
+			cpu: cpu,
+			ram_mb: ram,
+			gpus: g,
+			disk_free_mb: len( arguments.modelsDir ) ? diskFreeMb( arguments.modelsDir ) : 0
+		};
 		out.append( summarize( ram, g ) );
 		return out;
 	}
@@ -232,9 +350,22 @@ class AiHardware {
 	 * @return The line.
 	 */
 	string function describe( required struct hw ) {
-		var g = arguments.hw.gpus.map( function( x ) {
-			return x.name & ( x.shared ? " (shared)" : " (" & round( x.vram_mb / 1024 ) & " GB)" );
-		} );
-		return arguments.hw.cpu.model & ", " & arguments.hw.cpu.cores & " cores · " & round( arguments.hw.ram_mb / 1024 ) & " GB RAM" & ( g.len() ? " · " & g.toList( ", " ) : " · no graphics card" );
+		var g = arguments
+			.hw
+			.gpus
+			.map(
+				function( x ) {
+					return x.name & ( x.shared ? " (shared)" : " (" & round( x.vram_mb / 1024 ) & " GB)" );
+				}
+			);
+		return arguments
+			.hw
+			.cpu
+			.model & ", " & arguments
+			.hw
+			.cpu
+			.cores & " cores · " & round( arguments.hw.ram_mb / 1024 ) & " GB RAM" & (
+			g.len() ? " · " & g.toList( ", " ) : " · no graphics card"
+		);
 	}
 }

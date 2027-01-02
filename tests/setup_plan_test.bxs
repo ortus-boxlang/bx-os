@@ -2,134 +2,613 @@
 testkit = new lib.Check( "setup plan" );
 plan = new bxos.models.setup.SetupPlan();
 function facts( over = {} ) {
-	f = { isRoot: false, hasSudo: true, desktop: "Hyprland", sessionType: "wayland", installed: {}, workDir: "/tmp/hk", os: "cachyos", arch: "x86_64", hasPacman: true, hyprlandAdded: [], bluetoothEnabled: true };
+	f = {
+		isRoot: false,
+		hasSudo: true,
+		desktop: "Hyprland",
+		sessionType: "wayland",
+		installed: {},
+		workDir: "/tmp/hk",
+		os: "cachyos",
+		arch: "x86_64",
+		hasPacman: true,
+		hyprlandAdded: [],
+		bluetoothEnabled: true
+	};
 	for ( k in over )
 		f[ k ] = over[ k ];
 	return f;
 }
 ids = function( p ) {
-	return p.steps.map( function( s ) {
-		return s.id;
-	} ).toList( "," );
+	return p
+		.steps
+		.map( function( s ) {
+			return s.id;
+		} )
+		.toList( "," );
 };
 
 // ---- hyprland
 pk = plan.hyprlandPackages();
-testkit.check( "hyprland packages: native noctalia, no meta-package, no quickshell variant", arrayFind( pk, "noctalia" ) > 0 && !arrayFind( pk, "cachyos-hypr-noctalia" ) && !arrayFind( pk, "noctalia-shell" ) && !arrayFind( pk, "noctalia-qs" ) && arrayFind( pk, "hyprland" ) > 0 && arrayFind( pk, "uwsm" ) > 0 );
+testkit.check(
+	"hyprland packages: native noctalia, no meta-package, no quickshell variant",
+	arrayFind( pk, "noctalia" ) > 0 && !arrayFind( pk, "cachyos-hypr-noctalia" ) &&
+					!arrayFind( pk, "noctalia-shell" ) &&
+				!arrayFind( pk, "noctalia-qs" ) &&
+			arrayFind( pk, "hyprland" ) > 0 &&
+		arrayFind( pk, "uwsm" ) > 0
+);
 p = plan.hyprland( facts( { installed: {} } ), {} );
-testkit.check( "hyprland: one sudo pacman call with every package", p.errors.len() == 0 && ids( p ) == "packages,images,starter,session-file,keys" && p.steps[ 1 ].commands[ 1 ].len() == 5 + pk.len() && p.steps[ 1 ].commands[ 1 ][ 1 ] == "sudo" && p.steps[ 1 ].commands[ 1 ][ 2 ] == "pacman" && p.added.len() == pk.len() );
+testkit.check(
+	"hyprland: one sudo pacman call with every package",
+	p.errors.len() == 0 && ids( p ) == "packages,images,starter,session-file,keys" &&
+					p.steps[ 1 ].commands[ 1 ].len() == 5 + pk.len() &&
+				p.steps[ 1 ].commands[ 1 ][ 1 ] == "sudo" &&
+			p.steps[ 1 ].commands[ 1 ][ 2 ] == "pacman" &&
+		p.added.len() == pk.len()
+);
 have = {};
 for ( x in pk )
 	have[ x ] = true;
 p = plan.hyprland( facts( { installed: have } ), {} );
-testkit.check( "hyprland: everything installed means no package step, a note, and still the config steps", ids( p ) == "images,starter,session-file,keys" && p.errors.len() == 0 && find( "already installed", p.notes[ 1 ] ) > 0 && p.added.len() == 0 );
-testkit.check( "hyprland: the config steps run no commands (they are executed in process)", p.steps[ 1 ].kind == "assets" && p.steps[ 2 ].kind == "starter" && p.steps[ 4 ].kind == "keys" && p.steps[ 2 ].commands.len() == 0 );
+testkit.check(
+	"hyprland: everything installed means no package step, a note, and still the config steps",
+	ids( p ) == "images,starter,session-file,keys" && p.errors.len() == 0 &&
+			find( "already installed", p.notes[ 1 ] ) > 0 &&
+		p.added.len() == 0
+);
+testkit.check(
+	"hyprland: the config steps run no commands (they are executed in process)",
+	p.steps[ 1 ].kind == "assets" && p.steps[ 2 ].kind == "starter" && p.steps[ 4 ].kind == "keys" &&
+		p.steps[ 2 ].commands.len() == 0
+);
 part = {};
 part[ "hyprland" ] = true;
 part[ "ghostty" ] = true;
 p = plan.hyprland( facts( { installed: part } ), {} );
-testkit.check( "hyprland: only the missing packages are installed", p.added.len() == pk.len() - 2 && !arrayFind( p.added, "hyprland" ) && !arrayFind( p.added, "ghostty" ) && arrayFind( p.added, "noctalia" ) > 0 );
-plHave = { git: true, kpackage: true, "python-dbus": true, "python-gobject": true, "qt6-tools": true, swayidle: true };
+testkit.check(
+	"hyprland: only the missing packages are installed",
+	p.added.len() == pk.len() - 2 && !arrayFind( p.added, "hyprland" ) && !arrayFind( p.added, "ghostty" ) &&
+		arrayFind( p.added, "noctalia" ) > 0
+);
+plHave = {
+	git: true,
+	kpackage: true,
+	"python-dbus": true,
+	"python-gobject": true,
+	"qt6-tools": true,
+	swayidle: true
+};
 nf = facts( {} );
 nf.delete( "bluetoothEnabled" );
 
-p = plan.hyprland( facts( { installed: {}, bluetoothEnabled: false } ), {} );
-testkit.check( "hyprland: bluez is installed and bluetooth.service enabled after the packages (sudo systemctl, as a plan step)", ids( p ) == "packages,bluetooth,images,starter,session-file,keys" && p.steps[ 2 ].kind == "systemd" && p.steps[ 2 ].commands[ 1 ].toList( " " ) == "sudo systemctl enable --now bluetooth.service" && arrayFind( p.steps[ 1 ].commands[ 1 ], "bluez" ) > 0 && arrayFind( p.steps[ 1 ].commands[ 1 ], "bluez-utils" ) > 0 );
-p = plan.hyprland( facts( { installed: have, bluetoothEnabled: false } ), {} );
-testkit.check( "hyprland: everything installed but the service off still gets the one service step", ids( p ) == "bluetooth,images,starter,session-file,keys" );
+p = plan.hyprland(
+	facts( {
+		installed: {},
+		bluetoothEnabled: false
+	} ),
+	{}
+);
+testkit.check(
+	"hyprland: bluez is installed and bluetooth.service enabled after the packages (sudo systemctl, as a plan step)",
+	ids( p ) == "packages,bluetooth,images,starter,session-file,keys" && p.steps[ 2 ].kind == "systemd" &&
+				p.steps[ 2 ].commands[ 1 ].toList( " " ) == "sudo systemctl enable --now bluetooth.service" &&
+			arrayFind( p.steps[ 1 ].commands[ 1 ], "bluez" ) > 0 &&
+		arrayFind( p.steps[ 1 ].commands[ 1 ], "bluez-utils" ) > 0
+);
+p = plan.hyprland(
+	facts( {
+		installed: have,
+		bluetoothEnabled: false
+	} ),
+	{}
+);
+testkit.check(
+	"hyprland: everything installed but the service off still gets the one service step",
+	ids( p ) == "bluetooth,images,starter,session-file,keys"
+);
 p = plan.hyprland( facts( { installed: have } ), {} );
-testkit.check( "hyprland: an enabled service adds no step", ids( p ) == "images,starter,session-file,keys" );
+testkit.check(
+	"hyprland: an enabled service adds no step",
+	ids( p ) == "images,starter,session-file,keys"
+);
 p = {};
-p = plan.hyprland( { isRoot: false, hasSudo: true, installed: have, os: "cachyos", arch: "x86_64", hasPacman: true }, {} );
-testkit.check( "hyprland: facts without bluetoothEnabled count as not enabled", ids( p ) == "bluetooth,images,starter,session-file,keys" );
-testkit.check( "hyprland: the service step needs sudo even when every package is there", plan.hyprland( facts( { installed: have, hasSudo: false, bluetoothEnabled: false } ), {} ).errors.len() == 1 );
-testkit.check( "hyprland: root, no pacman, other OS, other CPU and no sudo are refused", plan.hyprland( facts( { isRoot: true } ), {} ).errors.len() == 1 && plan.hyprland( facts( { hasPacman: false } ), {} ).errors.len() == 1 && find( "Unsupported OS", plan.hyprland( facts( { os: "fedora" } ), {} ).errors[ 1 ] ) > 0 && find( "x86_64 and aarch64", plan.hyprland( facts( { arch: "armv7l" } ), {} ).errors[ 1 ] ) > 0 && plan.hyprland( facts( { arch: "aarch64" } ), {} ).errors.len() == 0 && plan.hyprland( facts( { hasSudo: false, installed: {} } ), {} ).errors.len() == 1 );
-testkit.check( "hyprland: Arch is accepted like CachyOS", plan.hyprland( facts( { os: "arch", installed: {} } ), {} ).errors.len() == 0 );
+p = plan.hyprland(
+	{
+		isRoot: false,
+		hasSudo: true,
+		installed: have,
+		os: "cachyos",
+		arch: "x86_64",
+		hasPacman: true
+	},
+	{}
+);
+testkit.check(
+	"hyprland: facts without bluetoothEnabled count as not enabled",
+	ids( p ) == "bluetooth,images,starter,session-file,keys"
+);
+testkit.check(
+	"hyprland: the service step needs sudo even when every package is there",
+	plan
+			.hyprland(
+				facts(
+					{
+						installed: have,
+						hasSudo: false,
+						bluetoothEnabled: false
+					}
+				),
+				{}
+			)
+			.errors
+			.len() ==
+		1
+);
+testkit.check(
+	"hyprland: root, no pacman, other OS, other CPU and no sudo are refused",
+	plan
+								.hyprland( facts( { isRoot: true } ), {} )
+								.errors
+								.len() ==
+							1 &&
+						plan
+								.hyprland( facts( { hasPacman: false } ), {} )
+								.errors
+								.len() ==
+							1 &&
+					find(
+							"Unsupported OS",
+							plan.hyprland( facts( { os: "fedora" } ), {} ).errors[ 1 ]
+						) >
+						0 &&
+				find(
+						"x86_64 and aarch64",
+						plan.hyprland( facts( { arch: "armv7l" } ), {} ).errors[ 1 ]
+					) >
+					0 &&
+			plan
+					.hyprland( facts( { arch: "aarch64" } ), {} )
+					.errors
+					.len() ==
+				0 &&
+		plan
+				.hyprland(
+					facts( {
+						hasSudo: false,
+						installed: {}
+					} ),
+					{}
+				)
+				.errors
+				.len() ==
+			1
+);
+testkit.check(
+	"hyprland: Arch is accepted like CachyOS",
+	plan
+			.hyprland(
+				facts( {
+					os: "arch",
+					installed: {}
+				} ),
+				{}
+			)
+			.errors
+			.len() ==
+		0
+);
 w = {};
 w[ "noctalia-qs" ] = true;
-testkit.check( "hyprland: the Quickshell variant installed gives a warning, not an error", plan.hyprland( facts( { installed: w } ), {} ).warnings.len() == 1 && plan.hyprland( facts( { installed: w } ), {} ).errors.len() == 0 );
+testkit.check(
+	"hyprland: the Quickshell variant installed gives a warning, not an error",
+	plan
+				.hyprland( facts( { installed: w } ), {} )
+				.warnings
+				.len() ==
+			1 &&
+		plan
+				.hyprland( facts( { installed: w } ), {} )
+				.errors
+				.len() ==
+			0
+);
 // ---- stale package database (facts.syncStale and friends; missing keys mean fine)
-stale = { syncStale: true, syncWarnOnly: false, syncReason: "The package database is 30 hours old and 12 updates are pending", syncFix: "sudo pacman -Syu" };
+stale = {
+	syncStale: true,
+	syncWarnOnly: false,
+	syncReason: "The package database is 30 hours old and 12 updates are pending",
+	syncFix: "sudo pacman -Syu"
+};
 p = plan.hyprland( facts( stale ), {} );
-testkit.check( "hyprland: a stale database stops with the command to run", p.errors.len() == 1 && find( "sudo pacman -Syu", p.errors[ 1 ] ) > 0 && find( "30 hours", p.errors[ 1 ] ) > 0 && p.steps.len() == 0 );
-testkit.check( "hyprland: a fresh or unknown database adds nothing", plan.hyprland( facts( { syncStale: false } ), {} ).errors.len() == 0 && plan.hyprland( facts(), {} ).errors.len() == 0 );
+testkit.check(
+	"hyprland: a stale database stops with the command to run",
+	p.errors.len() == 1 && find( "sudo pacman -Syu", p.errors[ 1 ] ) > 0 &&
+			find( "30 hours", p.errors[ 1 ] ) > 0 &&
+		p.steps.len() == 0
+);
+testkit.check(
+	"hyprland: a fresh or unknown database adds nothing",
+	plan
+				.hyprland( facts( { syncStale: false } ), {} )
+				.errors
+				.len() ==
+			0 &&
+		plan
+				.hyprland( facts(), {} )
+				.errors
+				.len() ==
+			0
+);
 w2 = {};
 for ( k in stale )
 	w2[ k ] = stale[ k ];
 w2.syncWarnOnly = true;
 p = plan.hyprland( facts( w2 ), {} );
-testkit.check( "hyprland: when only the age is known it is a warning, not an error", p.errors.len() == 0 && p.warnings.len() == 1 && find( "sudo pacman -Syu", p.warnings[ 1 ] ) > 0 );
+testkit.check(
+	"hyprland: when only the age is known it is a warning, not an error",
+	p.errors.len() == 0 && p.warnings.len() == 1 && find( "sudo pacman -Syu", p.warnings[ 1 ] ) > 0
+);
 allHave = {};
 for ( n in plan.hyprlandPackages() )
 	allHave[ n ] = true;
-testkit.check( "hyprland: nothing to install, a stale database does not matter", plan.hyprland( facts( { syncStale: true, installed: allHave } ), {} ).errors.len() == 0 );
-testkit.check( "shell and terminal stop on a stale database too", plan.shell( facts( stale ), {} ).errors.len() == 1 && plan.terminal( facts( stale ), {} ).errors.len() == 1 );
-testkit.check( "syncPreflight: not stale is empty", plan.syncPreflight( {} ).errors.len() == 0 && plan.syncPreflight( {} ).warnings.len() == 0 );
+testkit.check(
+	"hyprland: nothing to install, a stale database does not matter",
+	plan
+			.hyprland(
+				facts( {
+					syncStale: true,
+					installed: allHave
+				} ),
+				{}
+			)
+			.errors
+			.len() ==
+		0
+);
+testkit.check(
+	"shell and terminal stop on a stale database too",
+	plan
+				.shell( facts( stale ), {} )
+				.errors
+				.len() ==
+			1 &&
+		plan
+				.terminal( facts( stale ), {} )
+				.errors
+				.len() ==
+			1
+);
+testkit.check(
+	"syncPreflight: not stale is empty",
+	plan
+				.syncPreflight( {} )
+				.errors
+				.len() ==
+			0 &&
+		plan
+				.syncPreflight( {} )
+				.warnings
+				.len() ==
+			0
+);
 
 // ---- the Bluetooth resume hook (facts.bluetoothResume; a missing fact counts as already there)
 have2 = {};
 for ( n in plan.hyprlandPackages() )
 	have2[ n ] = true;
-p = plan.hyprland( facts( { installed: have2, bluetoothEnabled: true, bluetoothResume: false } ), {} );
-rs = p.steps.filter( function( s ) {
-	return s.id == "bluetooth-resume";
-} );
-testkit.check( "hyprland: the resume hook is installed with sudo from a prepared copy", rs.len() == 1 && rs[ 1 ].commands[ 1 ].toList( " " ) == "sudo install -m 755 /tmp/hk/bluetooth-resume /usr/lib/systemd/system-sleep/bluetooth-resume" && rs[ 1 ].writeFirst.path == "/tmp/hk/bluetooth-resume" && find( "systemctl restart bluetooth.service", rs[ 1 ].writeFirst.content ) > 0 && p.resumeAdded );
-testkit.check( "hyprland: it comes after the Bluetooth service step", ids( plan.hyprland( facts( { installed: have2, bluetoothEnabled: false, bluetoothResume: false } ), {} ) ) contains "bluetooth,bluetooth-resume" );
+p = plan.hyprland(
+	facts(
+		{
+			installed: have2,
+			bluetoothEnabled: true,
+			bluetoothResume: false
+		}
+	),
+	{}
+);
+rs = p.steps.filter(
+	function( s ) {
+		return s.id == "bluetooth-resume";
+	}
+);
+testkit.check(
+	"hyprland: the resume hook is installed with sudo from a prepared copy",
+	rs.len() == 1 &&
+					rs[ 1 ].commands[ 1 ].toList( " " ) ==
+						"sudo install -m 755 /tmp/hk/bluetooth-resume /usr/lib/systemd/system-sleep/bluetooth-resume" &&
+				rs[ 1 ].writeFirst.path == "/tmp/hk/bluetooth-resume" &&
+			find(
+					"systemctl restart bluetooth.service",
+					rs[ 1 ].writeFirst.content
+				) >
+				0 &&
+		p.resumeAdded
+);
+testkit.check(
+	"hyprland: it comes after the Bluetooth service step",
+	ids(
+			plan.hyprland(
+				facts(
+					{
+						installed: have2,
+						bluetoothEnabled: false,
+						bluetoothResume: false
+					}
+				),
+				{}
+			)
+		) contains
+		"bluetooth,bluetooth-resume"
+);
 testkit.check(
 	"hyprland: already there, or no fact (older callers): no step",
-	plan.hyprland( facts( { installed: have2, bluetoothResume: true } ), {} ).steps.filter( function( s ) {
-					return s.id == "bluetooth-resume";
-				} ).len() ==
+	plan
+					.hyprland(
+						facts( {
+							installed: have2,
+							bluetoothResume: true
+						} ),
+						{}
+					)
+					.steps
+					.filter(
+						function( s ) {
+							return s.id == "bluetooth-resume";
+						}
+					)
+					.len() ==
 				0 &&
-			plan.hyprland( facts( { installed: have2 } ), {} ).steps.filter( function( s ) {
-					return s.id == "bluetooth-resume";
-				} ).len() ==
+			plan
+					.hyprland( facts( { installed: have2 } ), {} )
+					.steps
+					.filter(
+						function( s ) {
+							return s.id == "bluetooth-resume";
+						}
+					)
+					.len() ==
 				0 &&
-		!plan.hyprland( facts( { installed: have2, bluetoothResume: true } ), {} ).resumeAdded
+		!plan.hyprland(
+			facts( {
+				installed: have2,
+				bluetoothResume: true
+			} ),
+			{}
+		).resumeAdded
 );
-testkit.check( "hyprland: the hook alone needs sudo", plan.hyprland( facts( { installed: have2, hasSudo: false, bluetoothResume: false } ), {} ).errors.len() == 1 );
+testkit.check(
+	"hyprland: the hook alone needs sudo",
+	plan
+			.hyprland(
+				facts(
+					{
+						installed: have2,
+						hasSudo: false,
+						bluetoothResume: false
+					}
+				),
+				{}
+			)
+			.errors
+			.len() ==
+		1
+);
 // undo: only a hook that setup added and that is still BxOS's own
-u = plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: true, bluetoothResumeOurs: true } ) );
-testkit.check( "undo hyprland: a hook that setup added is removed, even when no package was added", u.errors.len() == 0 && ids( u ) == "bluetooth-resume" && u.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo rm -f /usr/lib/systemd/system-sleep/bluetooth-resume" );
-testkit.check( "undo hyprland: not added by setup, or not ours any more: left alone", plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: false, bluetoothResumeOurs: true } ) ).errors.len() == 1 && plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: true, bluetoothResumeOurs: false } ) ).errors.len() == 1 );
-u = plan.undoHyprland( facts( { hyprlandAdded: [ "noctalia" ], installed: { noctalia: true }, hyprlandResumeAdded: true, bluetoothResumeOurs: true } ) );
-testkit.check( "undo hyprland: the hook and the packages together", ids( u ) == "bluetooth-resume,remove" );
+u = plan.undoHyprland(
+	facts(
+		{
+			hyprlandAdded: [],
+			hyprlandResumeAdded: true,
+			bluetoothResumeOurs: true
+		}
+	)
+);
+testkit.check(
+	"undo hyprland: a hook that setup added is removed, even when no package was added",
+	u.errors.len() == 0 && ids( u ) == "bluetooth-resume" &&
+		u.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo rm -f /usr/lib/systemd/system-sleep/bluetooth-resume"
+);
+testkit.check(
+	"undo hyprland: not added by setup, or not ours any more: left alone",
+	plan
+				.undoHyprland(
+					facts(
+						{
+							hyprlandAdded: [],
+							hyprlandResumeAdded: false,
+							bluetoothResumeOurs: true
+						}
+					)
+				)
+				.errors
+				.len() ==
+			1 &&
+		plan
+				.undoHyprland(
+					facts(
+						{
+							hyprlandAdded: [],
+							hyprlandResumeAdded: true,
+							bluetoothResumeOurs: false
+						}
+					)
+				)
+				.errors
+				.len() ==
+			1
+);
+u = plan.undoHyprland(
+	facts(
+		{
+			hyprlandAdded: [ "noctalia" ],
+			installed: { noctalia: true },
+			hyprlandResumeAdded: true,
+			bluetoothResumeOurs: true
+		}
+	)
+);
+testkit.check(
+	"undo hyprland: the hook and the packages together",
+	ids( u ) == "bluetooth-resume,remove"
+);
 added = [ "noctalia", "ghostty" ];
-haveAdded = { noctalia: true, ghostty: true, hyprland: true };
-p = plan.undoHyprland( facts( { hyprlandAdded: added, installed: haveAdded } ) );
-testkit.check( "undo hyprland: removes only what setup installed", p.steps.len() == 1 && p.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo pacman -Rs --noconfirm noctalia ghostty" );
-p = plan.undoHyprland( facts( { hyprlandAdded: [ "bluez", "noctalia" ], installed: { bluez: true, noctalia: true } } ) );
-testkit.check( "undo hyprland: bluez added by setup means the service is turned off before the removal", p.steps.len() == 2 && p.steps[ 1 ].id == "bluetooth" && p.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo systemctl disable --now bluetooth.service" && p.steps[ 2 ].id == "remove" );
-testkit.check( "undo hyprland: nothing recorded is an error", plan.undoHyprland( facts( { hyprlandAdded: [] } ) ).errors.len() == 1 );
-testkit.check( "undo hyprland: already removed is an error", plan.undoHyprland( facts( { hyprlandAdded: added, installed: {} } ) ).errors.len() == 1 );
+haveAdded = {
+	noctalia: true,
+	ghostty: true,
+	hyprland: true
+};
+p = plan.undoHyprland(
+	facts( {
+		hyprlandAdded: added,
+		installed: haveAdded
+	} )
+);
+testkit.check(
+	"undo hyprland: removes only what setup installed",
+	p.steps.len() == 1 &&
+		p.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo pacman -Rs --noconfirm noctalia ghostty"
+);
+p = plan.undoHyprland(
+	facts(
+		{
+			hyprlandAdded: [ "bluez", "noctalia" ],
+			installed: {
+				bluez: true,
+				noctalia: true
+			}
+		}
+	)
+);
+testkit.check(
+	"undo hyprland: bluez added by setup means the service is turned off before the removal",
+	p.steps.len() == 2 && p.steps[ 1 ].id == "bluetooth" &&
+			p.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo systemctl disable --now bluetooth.service" &&
+		p.steps[ 2 ].id == "remove"
+);
+testkit.check(
+	"undo hyprland: nothing recorded is an error",
+	plan
+			.undoHyprland( facts( { hyprlandAdded: [] } ) )
+			.errors
+			.len() ==
+		1
+);
+testkit.check(
+	"undo hyprland: already removed is an error",
+	plan
+			.undoHyprland(
+				facts( {
+					hyprlandAdded: added,
+					installed: {}
+				} )
+			)
+			.errors
+			.len() ==
+		1
+);
 
 // setup xremap
 function xfacts( over = {} ) {
-	f = facts( { desktop: "Hyprland", installed: {}, hasYay: true, user: "dev", groups: [ "dev", "wheel" ], udevRule: false } );
+	f = facts(
+		{
+			desktop: "Hyprland",
+			installed: {},
+			hasYay: true,
+			user: "dev",
+			groups: [ "dev", "wheel" ],
+			udevRule: false
+		}
+	);
 	for ( k in over )
 		f[ k ] = over[ k ];
 	return f;
 }
 x = plan.xremap( xfacts(), {} );
-testkit.check( "xremap: package, udev, group, config, service", ids( x ) == "package,udev,group,config,service" && x.steps[ 1 ].commands[ 1 ][ 6 ] == "xremap-hypr-bin" );
-testkit.check( "xremap udev step writes one rule line and reloads udev", x.steps[ 2 ].commands.len() == 2 && x.steps[ 2 ].commands[ 2 ][ 4 ] contains "reload-rules" && x.steps[ 2 ].commands[ 2 ][ 4 ] contains "|| echo" && find( "KERNEL==""uinput""", x.steps[ 2 ].commands[ 1 ][ 4 ] ) > 0 && x.steps[ 2 ].commands[ 1 ][ 4 ] contains "99-bxos-input.rules" );
-testkit.check( "xremap remembers what it added", x.added.package == "xremap-hypr-bin" && x.added.group && x.added.udev );
-x = plan.xremap( xfacts( { installed: { "xremap-hypr-bin": true }, udevRule: true, groups: [ "dev", "input" ] } ), {} );
-testkit.check( "xremap already set up: only config and service", ids( x ) == "config,service" && x.added.package == "" && !x.added.group && !x.added.udev );
-xs = { syncStale: true, syncWarnOnly: false, syncReason: "The package database is 30 hours old and 12 updates are pending", syncFix: "sudo pacman -Syu" };
+testkit.check(
+	"xremap: package, udev, group, config, service",
+	ids( x ) == "package,udev,group,config,service" && x.steps[ 1 ].commands[ 1 ][ 6 ] == "xremap-hypr-bin"
+);
+testkit.check(
+	"xremap udev step writes one rule line and reloads udev",
+	x.steps[ 2 ].commands.len() == 2 && x.steps[ 2 ].commands[ 2 ][ 4 ] contains "reload-rules" &&
+				x.steps[ 2 ].commands[ 2 ][ 4 ] contains "|| echo" &&
+			find(
+					"KERNEL==""uinput""",
+					x.steps[ 2 ].commands[ 1 ][ 4 ]
+				) >
+				0 &&
+		x.steps[ 2 ].commands[ 1 ][ 4 ] contains "99-bxos-input.rules"
+);
+testkit.check(
+	"xremap remembers what it added",
+	x.added.package == "xremap-hypr-bin" && x.added.group && x.added.udev
+);
+x = plan.xremap(
+	xfacts(
+		{
+			installed: { "xremap-hypr-bin": true },
+			udevRule: true,
+			groups: [ "dev", "input" ]
+		}
+	),
+	{}
+);
+testkit.check(
+	"xremap already set up: only config and service",
+	ids( x ) == "config,service" && x.added.package == "" && !x.added.group && !x.added.udev
+);
+xs = {
+	syncStale: true,
+	syncWarnOnly: false,
+	syncReason: "The package database is 30 hours old and 12 updates are pending",
+	syncFix: "sudo pacman -Syu"
+};
 x = plan.xremap( xfacts( xs ), {} );
-testkit.check( "xremap: a stale database stops the install with the command to run", x.errors.len() == 1 && find( "sudo pacman -Syu", x.errors[ 1 ] ) > 0 && x.steps.len() == 0 );
+testkit.check(
+	"xremap: a stale database stops the install with the command to run",
+	x.errors.len() == 1 && find( "sudo pacman -Syu", x.errors[ 1 ] ) > 0 && x.steps.len() == 0
+);
 xs2 = {};
 for ( k in xs )
 	xs2[ k ] = xs[ k ];
 xs2.installed = { "xremap-hypr-bin": true };
 xs2.udevRule = true;
 xs2.groups = [ "dev", "input" ];
-testkit.check( "xremap: the package is already there, a stale database does not matter", plan.xremap( xfacts( xs2 ), {} ).errors.len() == 0 );
-testkit.check( "xremap: no yay is an error when the package is missing", plan.xremap( xfacts( { hasYay: false } ), {} ).errors.len() == 1 );
-testkit.check( "xremap: root is an error", plan.xremap( xfacts( { isRoot: true } ), {} ).errors.len() == 1 );
-x = plan.xremap( xfacts( { arch: "aarch64", hasYay: false, workDir: "/tmp/w" } ), {} );
+testkit.check(
+	"xremap: the package is already there, a stale database does not matter",
+	plan
+			.xremap( xfacts( xs2 ), {} )
+			.errors
+			.len() ==
+		0
+);
+testkit.check(
+	"xremap: no yay is an error when the package is missing",
+	plan
+			.xremap( xfacts( { hasYay: false } ), {} )
+			.errors
+			.len() ==
+		1
+);
+testkit.check(
+	"xremap: root is an error",
+	plan
+			.xremap( xfacts( { isRoot: true } ), {} )
+			.errors
+			.len() ==
+		1
+);
+x = plan.xremap(
+	xfacts(
+		{
+			arch: "aarch64",
+			hasYay: false,
+			workDir: "/tmp/w"
+		}
+	),
+	{}
+);
 testkit.check(
 	"xremap on aarch64: BxOS's own package from the BxOS repository, no yay",
 	!x.errors.len() && x.added.package == "bxos-xremap-hypr" && find( "repo-bxos", ids( x ) ) &&
@@ -138,44 +617,210 @@ testkit.check(
 			} )[ 1 ].commands[ 1 ].last() ==
 			"bxos-xremap-hypr"
 );
-testkit.check( "xremapPackage per CPU", plan.xremapPackage( "hypr" ) == "xremap-hypr-bin" && plan.xremapPackage( "hypr", "aarch64" ) == "bxos-xremap-hypr" );
-u = plan.undoXremap( xfacts( { installed: { "xremap-hypr-bin": true } } ), { package: "xremap-hypr-bin", group: true, udev: true } );
-testkit.check( "undo xremap: service, package, udev, group", ids( u ) == "service,package,udev,group" );
-u = plan.undoXremap( xfacts( { installed: { "xremap-hypr-bin": true } } ), { package: "xremap-hypr-bin", group: false, udev: false } );
-testkit.check( "undo xremap leaves a group and rule it did not add", ids( u ) == "service,package" );
-testkit.check( "undo xremap: nothing recorded is an error", plan.undoXremap( xfacts(), {} ).errors.len() == 1 );
+testkit.check(
+	"xremapPackage per CPU",
+	plan.xremapPackage( "hypr" ) == "xremap-hypr-bin" &&
+		plan.xremapPackage( "hypr", "aarch64" ) == "bxos-xremap-hypr"
+);
+u = plan.undoXremap(
+	xfacts( { installed: { "xremap-hypr-bin": true } } ),
+	{
+		package: "xremap-hypr-bin",
+		group: true,
+		udev: true
+	}
+);
+testkit.check(
+	"undo xremap: service, package, udev, group",
+	ids( u ) == "service,package,udev,group"
+);
+u = plan.undoXremap(
+	xfacts( { installed: { "xremap-hypr-bin": true } } ),
+	{
+		package: "xremap-hypr-bin",
+		group: false,
+		udev: false
+	}
+);
+testkit.check(
+	"undo xremap leaves a group and rule it did not add",
+	ids( u ) == "service,package"
+);
+testkit.check(
+	"undo xremap: nothing recorded is an error",
+	plan
+			.undoXremap( xfacts(), {} )
+			.errors
+			.len() ==
+		1
+);
 
 // session set: the BxOS session
 function sfacts( over = {} ) {
-	f = { isRoot: false, hasSudo: true, sessions: [ { file: "hyprland.desktop", path: "/usr/share/wayland-sessions/hyprland.desktop" }, { file: "bxos.desktop", path: "/usr/share/wayland-sessions/bxos.desktop" }, { file: "gnome.desktop", path: "/usr/share/wayland-sessions/gnome.desktop" } ], stateFile: "/var/lib/sddm/state.conf", stateLines: [ "[Last]", "Session=/usr/share/wayland-sessions/gnome.desktop", "User=dev" ], autologin: "", workDir: "" };
+	f = {
+		isRoot: false,
+		hasSudo: true,
+		sessions: [
+			{
+				file: "hyprland.desktop",
+				path: "/usr/share/wayland-sessions/hyprland.desktop"
+			},
+			{
+				file: "bxos.desktop",
+				path: "/usr/share/wayland-sessions/bxos.desktop"
+			},
+			{
+				file: "gnome.desktop",
+				path: "/usr/share/wayland-sessions/gnome.desktop"
+			}
+		],
+		stateFile: "/var/lib/sddm/state.conf",
+		stateLines: [
+			"[Last]",
+			"Session=/usr/share/wayland-sessions/gnome.desktop",
+			"User=dev"
+		],
+		autologin: "",
+		workDir: ""
+	};
 	for ( k in over )
 		f[ k ] = over[ k ];
 	return f;
 }
 se = plan.session( sfacts(), "bxos" );
-testkit.check( "session bxos picks bxos.desktop", se.errors.len() == 0 && se.chosen == "/usr/share/wayland-sessions/bxos.desktop" && ids( se ) == "backup,write" );
+testkit.check(
+	"session bxos picks bxos.desktop",
+	se.errors.len() == 0 && se.chosen == "/usr/share/wayland-sessions/bxos.desktop" && ids( se ) == "backup,write"
+);
 w = se.steps[ 2 ].commands[ 1 ];
-testkit.check( "session write replaces Session= and keeps the other lines", w[ 1 ] == "sudo" && w[ 2 ] == "sh" && w[ 5 ] == "/var/lib/sddm/state.conf" && w[ 6 ] == "[Last]" & char( 10 ) && w[ 7 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 ) && w[ 8 ] == "User=dev" & char( 10 ) );
+testkit.check(
+	"session write replaces Session= and keeps the other lines",
+	w[ 1 ] == "sudo" && w[ 2 ] == "sh" && w[ 5 ] == "/var/lib/sddm/state.conf" &&
+				w[ 6 ] == "[Last]" & char( 10 ) &&
+			w[ 7 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 ) &&
+		w[ 8 ] == "User=dev" & char( 10 )
+);
 se = plan.session( sfacts( { stateLines: [] } ), "bxos" );
-testkit.check( "session on a missing state file adds [Last]", se.steps[ 2 ].commands[ 1 ][ 6 ] == "[Last]" & char( 10 ) && se.steps[ 2 ].commands[ 1 ][ 7 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 ) );
-se = plan.session( sfacts( { stateLines: [ "[Last]", "User=dev" ] } ), "bxos" );
-testkit.check( "session without a Session= line gets one inside [Last]", se.steps[ 2 ].commands[ 1 ].len() == 8 && se.steps[ 2 ].commands[ 1 ][ 8 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 ) );
-testkit.check( "session: unknown target, no BxOS session installed, root, no sudo are refused", plan.session( sfacts(), "gnome" ).errors.len() == 1 && plan.session( sfacts( { sessions: [] } ), "bxos" ).errors.len() == 1 && plan.session( sfacts( { isRoot: true } ), "bxos" ).errors.len() == 1 && plan.session( sfacts( { hasSudo: false } ), "bxos" ).errors.len() == 1 );
-testkit.check( "session: automatic login is a warning", plan.session( sfacts( { autologin: "gnome" } ), "bxos" ).warnings.len() == 1 );
+testkit.check(
+	"session on a missing state file adds [Last]",
+	se.steps[ 2 ].commands[ 1 ][ 6 ] == "[Last]" & char( 10 ) &&
+		se.steps[ 2 ].commands[ 1 ][ 7 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 )
+);
+se = plan.session(
+	sfacts( { stateLines: [ "[Last]", "User=dev" ] } ),
+	"bxos"
+);
+testkit.check(
+	"session without a Session= line gets one inside [Last]",
+	se.steps[ 2 ].commands[ 1 ].len() == 8 &&
+		se.steps[ 2 ].commands[ 1 ][ 8 ] == "Session=/usr/share/wayland-sessions/bxos.desktop" & char( 10 )
+);
+testkit.check(
+	"session: unknown target, no BxOS session installed, root, no sudo are refused",
+	plan
+						.session( sfacts(), "gnome" )
+						.errors
+						.len() ==
+					1 &&
+				plan
+						.session( sfacts( { sessions: [] } ), "bxos" )
+						.errors
+						.len() ==
+					1 &&
+			plan
+					.session( sfacts( { isRoot: true } ), "bxos" )
+					.errors
+					.len() ==
+				1 &&
+		plan
+				.session( sfacts( { hasSudo: false } ), "bxos" )
+				.errors
+				.len() ==
+			1
+);
+testkit.check(
+	"session: automatic login is a warning",
+	plan
+			.session( sfacts( { autologin: "gnome" } ), "bxos" )
+			.warnings
+			.len() ==
+		1
+);
 // the login session file that `setup hyprland` installs
 sf = plan.sessionFile();
-testkit.check( "the BxOS session starts Hyprland through uwsm", find( "Name=BxOS", sf ) > 0 && find( "Exec=uwsm start -e -D Hyprland hyprland.desktop", sf ) > 0 && find( "DesktopNames=Hyprland", sf ) > 0 );
+testkit.check(
+	"the BxOS session starts Hyprland through uwsm",
+	find( "Name=BxOS", sf ) > 0 &&
+			find(
+					"Exec=uwsm start -e -D Hyprland hyprland.desktop",
+					sf
+				) >
+				0 &&
+		find( "DesktopNames=Hyprland", sf ) > 0
+);
 st = plan.sessionInstallStep();
-testkit.check( "the session file step is one sudo command that writes bxos.desktop", st.id == "session-file" && st.kind == "sudo" && st.commands.len() == 1 && st.commands[ 1 ][ 1 ] == "sudo" && st.commands[ 1 ][ 5 ] == plan.sessionInstallPath() && right( plan.sessionInstallPath(), 12 ) == "bxos.desktop" );
+testkit.check(
+	"the session file step is one sudo command that writes bxos.desktop",
+	st.id == "session-file" && st.kind == "sudo" && st.commands.len() == 1 && st.commands[ 1 ][ 1 ] == "sudo" &&
+			st.commands[ 1 ][ 5 ] == plan.sessionInstallPath() &&
+		right( plan.sessionInstallPath(), 12 ) == "bxos.desktop"
+);
 
 // the other login sessions are removed, leaving the user's original one and BxOS
-sf = { sessionFiles: [ "plasma.desktop", "hyprland.desktop", "hyprland-uwsm.desktop", "niri.desktop", "bxos.desktop" ], keepSession: "plasma.desktop" };
+sf = {
+	sessionFiles: [
+		"plasma.desktop",
+		"hyprland.desktop",
+		"hyprland-uwsm.desktop",
+		"niri.desktop",
+		"bxos.desktop"
+	],
+	keepSession: "plasma.desktop"
+};
 p = plan.hyprland( facts( sf ), {} );
-testkit.check( "hyprland: removes the duplicate login sessions, keeps the original and BxOS", ids( p ) == "packages,images,starter,session-file,session-clean,keys" && p.steps[ 5 ].kind == "sudo" && p.steps[ 5 ].commands.len() == 3 && p.steps[ 5 ].commands[ 1 ].toList( " " ) == "sudo rm -f " & plan.sessionInstallDir() & "/hyprland.desktop" && p.steps[ 5 ].commands[ 3 ].toList( " " ) == "sudo rm -f " & plan.sessionInstallDir() & "/niri.desktop" );
-p = plan.hyprland( facts( { sessionFiles: [ "bxos.desktop", "plasma.desktop" ], keepSession: "plasma.desktop" } ), {} );
-testkit.check( "hyprland: nothing to clean means no extra step", ids( p ) == "packages,images,starter,session-file,keys" );
-p = plan.hyprland( facts( { sessionFiles: [ "bxos.desktop", "hyprland.desktop" ], keepSession: "" } ), {} );
-testkit.check( "hyprland: no detectable original session means no cleanup", ids( p ) == "packages,images,starter,session-file,keys" );
-testkit.check( "sessionCleanStep: bxos.desktop is never removed", plan.sessionCleanStep( { sessionFiles: [ "bxos.desktop" ], keepSession: "" } ).len() == 0 );
+testkit.check(
+	"hyprland: removes the duplicate login sessions, keeps the original and BxOS",
+	ids( p ) == "packages,images,starter,session-file,session-clean,keys" && p.steps[ 5 ].kind == "sudo" &&
+				p.steps[ 5 ].commands.len() == 3 &&
+			p.steps[ 5 ].commands[ 1 ].toList( " " ) ==
+				"sudo rm -f " & plan.sessionInstallDir() & "/hyprland.desktop" &&
+		p.steps[ 5 ].commands[ 3 ].toList( " " ) == "sudo rm -f " & plan.sessionInstallDir() & "/niri.desktop"
+);
+p = plan.hyprland(
+	facts(
+		{
+			sessionFiles: [ "bxos.desktop", "plasma.desktop" ],
+			keepSession: "plasma.desktop"
+		}
+	),
+	{}
+);
+testkit.check(
+	"hyprland: nothing to clean means no extra step",
+	ids( p ) == "packages,images,starter,session-file,keys"
+);
+p = plan.hyprland(
+	facts(
+		{
+			sessionFiles: [ "bxos.desktop", "hyprland.desktop" ],
+			keepSession: ""
+		}
+	),
+	{}
+);
+testkit.check(
+	"hyprland: no detectable original session means no cleanup",
+	ids( p ) == "packages,images,starter,session-file,keys"
+);
+testkit.check(
+	"sessionCleanStep: bxos.desktop is never removed",
+	plan.sessionCleanStep(
+			{
+				sessionFiles: [ "bxos.desktop" ],
+				keepSession: ""
+			}
+		).len() ==
+		0
+);
 
 testkit.done( "setup plan tests passed" );

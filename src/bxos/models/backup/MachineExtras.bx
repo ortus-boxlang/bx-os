@@ -35,7 +35,14 @@ class extends="bxos.core.BaseModel" {
 	 * @return { scripts: names in ~/.local/bin, extensions: { code: [ ids ], codium: [ ids ] }, java: [ majors ], javaDefault, node: [ versions ], nodeDefault }.
 	 */
 	function here() {
-		var found = { "scripts": scripts(), "extensions": {}, "java": [], "javaDefault": "", "node": [], "nodeDefault": "" };
+		var found = {
+			"scripts": scripts(),
+			"extensions": {},
+			"java": [],
+			"javaDefault": "",
+			"node": [],
+			"nodeDefault": ""
+		};
 		for ( var editor in editors() )
 			if ( variables.proc.has( editor ) ) {
 				var ids = extensionsOf( editor );
@@ -66,16 +73,45 @@ class extends="bxos.core.BaseModel" {
 		var folder = variables.environ.home() & "/.local/bin";
 		if ( !directoryExists( folder ) )
 			return [];
-		var run = variables.proc.exec( [ "find", folder, "-maxdepth", "1", "-type", "f", "-size", "-1024k", "-printf", "%f" & char( 10 ) ], 10 );
+		var run = variables.proc.exec(
+			[
+				"find",
+				folder,
+				"-maxdepth",
+				"1",
+				"-type",
+				"f",
+				"-size",
+				"-1024k",
+				"-printf",
+				"%f" & char( 10 )
+			],
+			10
+		);
 		var found = [];
 		for ( var name in listToArray( run.output & "", char( 10 ) ) ) {
 			if ( reFind( "^bxos", name ) )
 				continue;
-			var start = variables.proc.exec( [ "sh", "-c", "head -c 2 -- ""$1"" | grep -q '##!' && head -n 40 -- ""$1""", "sh", folder & "/" & name ], 5 );
+			var start = variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					"head -c 2 -- ""$1"" | grep -q '##!' && head -n 40 -- ""$1""",
+					"sh",
+					folder & "/" & name
+				],
+				5
+			);
 			if ( start.exitCode != 0 )
 				continue;
 			var heading = listFirst( start.output, char( 10 ) );
-			if ( !find( "env/bin/", heading ) && !find( "/pipx/", heading ) && !find( "/uv/", heading ) && !reFindNoCase( "(written|made|generated) by [`]?bxos", start.output ) )
+			if (
+				!find( "env/bin/", heading ) && !find( "/pipx/", heading ) && !find( "/uv/", heading ) &&
+					!reFindNoCase(
+						"(written|made|generated) by [`]?bxos",
+						start.output
+					)
+			)
 				found.append( name );
 		}
 		arraySort( found, "text" );
@@ -95,9 +131,15 @@ class extends="bxos.core.BaseModel" {
 			return [];
 		return listToArray( run.output, char( 10 ) ).map( function( line ) {
 			return trim( line );
-		} ).filter( function( id ) {
-			return reFind( "^[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._-]*$", id ) > 0;
-		} );
+		} ).filter(
+			function( id ) {
+				return reFind(
+						"^[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._-]*$",
+						id
+					) >
+					0;
+			}
+		);
 	}
 
 	/**
@@ -118,9 +160,15 @@ class extends="bxos.core.BaseModel" {
 		var folder = nodeFolder() & "/versions/node";
 		if ( !directoryExists( folder ) )
 			return [];
-		return directoryList( folder, false, "name" ).filter( function( name ) {
-			return reFind( "^v[0-9]+(\.[0-9]+)*$", name ) > 0;
-		} );
+		return directoryList(
+			folder,
+			false,
+			"name"
+		).filter(
+			function( name ) {
+				return reFind( "^v[0-9]+(\.[0-9]+)*$", name ) > 0;
+			}
+		);
 	}
 
 	/**
@@ -131,9 +179,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of paths under your home.
 	 */
 	function paths( saved ) {
-		return ( arguments.saved.scripts ?: [] ).filter( function( name ) {
-			return !find( "/", name ) && name != "." && name != "..";
-		} ).map( function( name ) {
+		return ( arguments.saved.scripts ?: [] ).filter(
+			function( name ) {
+				return !find( "/", name ) && name != "." && name != "..";
+			}
+		).map( function( name ) {
 			return ".local/bin/" & name;
 		} );
 	}
@@ -150,25 +200,53 @@ class extends="bxos.core.BaseModel" {
 	function missing( saved ) {
 		var now = here();
 		var other = arguments.saved;
-		var found = { "scripts": other.scripts ?: [], "extensions": {}, "java": [], "javaDefault": "", "node": [], "nodeDefault": "" };
+		var found = {
+			"scripts": other.scripts ?: [],
+			"extensions": {},
+			"java": [],
+			"javaDefault": "",
+			"node": [],
+			"nodeDefault": ""
+		};
 		for ( var editor in editors() ) {
 			// the same extension can be written with other capitals
 			var known = ( now.extensions[ editor ] ?: [] ).toList( " " );
-			var wanted = ( ( other.extensions ?: {} )[ editor ] ?: [] ).filter( function( id ) {
-				return !listFindNoCase( known, id, " " ) && reFind( "^[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._-]*$", id ) > 0;
-			} );
+			var wanted = ( ( other.extensions ?: {} )[ editor ] ?: [] ).filter(
+				function( id ) {
+					return !listFindNoCase(
+							known,
+							id,
+							" "
+						) &&
+						reFind(
+								"^[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._-]*$",
+								id
+							) >
+							0;
+				}
+			);
 			if ( wanted.len() )
 				found.extensions[ editor ] = wanted;
 		}
-		found.java = ( other.java ?: [] ).filter( function( major ) {
-			return reFind( "^[0-9]{1,3}$", major ) > 0 && !arrayFind( now.java, major );
-		} );
+		found.java = ( other.java ?: [] ).filter(
+			function( major ) {
+				return reFind( "^[0-9]{1,3}$", major ) > 0 && !arrayFind( now.java, major );
+			}
+		);
 		if ( reFind( "^[0-9]{1,3}$", other.javaDefault ?: "" ) && other.javaDefault != now.javaDefault )
 			found.javaDefault = other.javaDefault;
-		found.node = ( other.node ?: [] ).filter( function( version ) {
-			return reFind( "^v[0-9]+(\.[0-9]+)*$", version ) > 0 && !arrayFind( now.node, version );
-		} );
-		if ( reFind( "^[A-Za-z0-9][A-Za-z0-9./*-]*$", other.nodeDefault ?: "" ) && other.nodeDefault != now.nodeDefault )
+		found.node = ( other.node ?: [] ).filter(
+			function( version ) {
+				return reFind( "^v[0-9]+(\.[0-9]+)*$", version ) > 0 && !arrayFind( now.node, version );
+			}
+		);
+		if (
+			reFind(
+					"^[A-Za-z0-9][A-Za-z0-9./*-]*$",
+					other.nodeDefault ?: ""
+				) &&
+				other.nodeDefault != now.nodeDefault
+		)
 			found.nodeDefault = other.nodeDefault;
 		return found;
 	}
@@ -182,14 +260,56 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function planText( wanted ) {
 		var words = [ "fonts and icons" ];
-		if ( arguments.wanted.scripts.len() )
-			words.append( arguments.wanted.scripts.len() & ( arguments.wanted.scripts.len() == 1 ? " script" : " scripts" ) );
+		if (
+			arguments
+				.wanted
+				.scripts
+				.len()
+		)
+			words.append(
+				arguments
+					.wanted
+					.scripts
+					.len() & (
+					arguments
+								.wanted
+								.scripts
+								.len() ==
+							1
+						? " script"
+						: " scripts"
+				)
+			);
 		for ( var editor in arguments.wanted.extensions )
-			words.append( arguments.wanted.extensions[ editor ].len() & ( arguments.wanted.extensions[ editor ].len() == 1 ? " extension" : " extensions" ) & " for " & ( editor == "code" ? "VS Code" : "VSCodium" ) );
-		if ( arguments.wanted.java.len() )
-			words.append( "Java " & arguments.wanted.java.toList( " and " ) );
-		if ( arguments.wanted.node.len() )
-			words.append( "Node " & arguments.wanted.node.toList( " and " ) );
+			words.append(
+				arguments.wanted.extensions[ editor ].len() & (
+					arguments.wanted.extensions[ editor ].len() == 1 ? " extension" : " extensions"
+				) & " for " & ( editor == "code" ? "VS Code" : "VSCodium" )
+			);
+		if (
+			arguments
+				.wanted
+				.java
+				.len()
+		)
+			words.append(
+				"Java " & arguments
+					.wanted
+					.java
+					.toList( " and " )
+			);
+		if (
+			arguments
+				.wanted
+				.node
+				.len()
+		)
+			words.append(
+				"Node " & arguments
+					.wanted
+					.node
+					.toList( " and " )
+			);
 		return words.toList( ", " );
 	}
 
@@ -209,30 +329,76 @@ class extends="bxos.core.BaseModel" {
 			variables.proc.exec( [ "fc-cache" ], 300 );
 		for ( var editor in wanted.extensions ) {
 			if ( !variables.proc.has( editor ) ) {
-				missed.append( { "name": "The extensions of " & ( editor == "code" ? "VS Code" : "VSCodium" ), "why": "it is not installed here" } );
+				missed.append(
+					{
+						"name": "The extensions of " & ( editor == "code" ? "VS Code" : "VSCodium" ),
+						"why": "it is not installed here"
+					}
+				);
 				continue;
 			}
 			for ( var id in wanted.extensions[ editor ] ) {
 				tell( id );
-				var added = variables.proc.exec( [ editor, "--install-extension", id ], 300 );
+				var added = variables.proc.exec(
+					[
+						editor,
+						"--install-extension",
+						id
+					],
+					300
+				);
 				if ( added.exitCode == 0 )
 					done++;
 				else
-					missed.append( { "name": id, "why": variables.proc.why( added ), "retry": true } );
+					missed.append(
+						{
+							"name": id,
+							"why": variables.proc.why( added ),
+							"retry": true
+						}
+					);
 			}
 		}
 		for ( var major in wanted.java ) {
 			tell( "Java " & major );
-			var java = variables.proc.self( [ "java", "install", major, "--yes" ], 1800 );
+			var java = variables.proc.self(
+				[
+					"java",
+					"install",
+					major,
+					"--yes"
+				],
+				1800
+			);
 			if ( java.exitCode == 0 )
 				done++;
 			else
-				missed.append( { "name": "Java " & major, "why": variables.proc.why( java ), "retry": true } );
+				missed.append(
+					{
+						"name": "Java " & major,
+						"why": variables.proc.why( java ),
+						"retry": true
+					}
+				);
 		}
 		if ( len( wanted.javaDefault ) ) {
-			var chosen = variables.proc.self( [ "java", "global", wanted.javaDefault, "--yes" ], 60 );
+			var chosen = variables.proc.self(
+				[
+					"java",
+					"global",
+					wanted.javaDefault,
+					"--yes"
+				],
+				60
+			);
 			if ( chosen.exitCode != 0 )
-				missed.append( { "name": "Java " & wanted.javaDefault & " as the one you use", "why": variables.proc.why( chosen ), "retry": true } );
+				missed.append(
+					{
+						"name": "Java " & wanted.javaDefault & " as the one you use",
+						"why": variables.proc.why( chosen ),
+						"retry": true
+					}
+				);
 		}
 		for ( var version in node( wanted, arguments.tell ) )
 			missed.append( version );
@@ -240,7 +406,10 @@ class extends="bxos.core.BaseModel" {
 		for ( var one in missed )
 			if ( left( one.name, 5 ) == "Node " )
 				done--;
-		return { text: done ? done & " installed" : "", left: missed };
+		return {
+			text: done ? done & " installed" : "",
+			left: missed
+		};
 	}
 
 	/**
@@ -253,26 +422,78 @@ class extends="bxos.core.BaseModel" {
 	 */
 	private function node( wanted, tell ) {
 		var missed = [];
-		if ( !arguments.wanted.node.len() )
+		if (
+			!arguments
+				.wanted
+				.node
+				.len()
+		)
 			return missed;
 		if ( !fileExists( nodeFolder() & "/nvm.sh" ) ) {
 			tell( "Node" );
-			var made = variables.proc.self( [ "toolchain", "node", "--yes" ], 1800 );
+			var made = variables.proc.self(
+				[
+					"toolchain",
+					"node",
+					"--yes"
+				],
+				1800
+			);
 			if ( made.exitCode != 0 )
-				return arguments.wanted.node.map( function( version ) {
-					return { "name": "Node " & version, "why": "nvm could not be installed", "retry": true };
-				} );
+				return arguments
+					.wanted
+					.node
+					.map(
+						function( version ) {
+							return {
+								"name": "Node " & version,
+								"why": "nvm could not be installed",
+								"retry": true
+							};
+						}
+					);
 		}
 		// nvm is a function of the shell, not a program
 		var script = ". ""$NVM_DIR/nvm.sh"" >/dev/null 2>&1; nvm ""$@""";
 		for ( var version in arguments.wanted.node ) {
 			tell( "Node " & version );
-			var run = variables.proc.exec( [ "env", "NVM_DIR=" & nodeFolder(), "bash", "-c", script, "bash", "install", version ], 1800 );
+			var run = variables.proc.exec(
+				[
+					"env",
+					"NVM_DIR=" & nodeFolder(),
+					"bash",
+					"-c",
+					script,
+					"bash",
+					"install",
+					version
+				],
+				1800
+			);
 			if ( run.exitCode != 0 )
-				missed.append( { "name": "Node " & version, "why": variables.proc.why( run ), "retry": true } );
+				missed.append(
+					{
+						"name": "Node " & version,
+						"why": variables.proc.why( run ),
+						"retry": true
+					}
+				);
 		}
 		if ( len( arguments.wanted.nodeDefault ) )
-			variables.proc.exec( [ "env", "NVM_DIR=" & nodeFolder(), "bash", "-c", script, "bash", "alias", "default", arguments.wanted.nodeDefault ], 60 );
+			variables.proc.exec(
+				[
+					"env",
+					"NVM_DIR=" & nodeFolder(),
+					"bash",
+					"-c",
+					script,
+					"bash",
+					"alias",
+					"default",
+					arguments.wanted.nodeDefault
+				],
+				60
+			);
 		return missed;
 	}
 }

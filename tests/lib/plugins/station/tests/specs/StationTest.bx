@@ -1,94 +1,216 @@
 class extends="bxos.plugins.BasePluginTest" {
 
 	function run() {
-		describe( "Pretending", () => {
-			beforeEach( () => pretendWebsite( "https://api.station.example/now*", { degrees: 21 } ) );
-			it( "reads a pretend website", () => {
-				setSetting( "place", "Rome" );
-				setSetting( "key", "hush" );
-				expect( openPanel( "Now" ).text() ).toInclude( "Now in Rome" ).toInclude( "21" );
-				expect( getRequests()[ 1 ].address ).toBe( "https://api.station.example/now?place=Rome" );
-				expect( getRequests()[ 1 ].headers[ "X-Key" ] ).toBe( "hush" );
-			} );
-			it( "starts every test with the defaults", () => {
-				expect( openPanel( "Now" ).text() ).toInclude( "Now in Madrid" );
-				expect( getRequests()[ 1 ].headers[ "X-Key" ] ).toBe( "" );
-				expect( getRequests().len() ).toBe( 1 );
-			} );
-			it( "sees a website that fails", () => {
-				pretendWebsite( "https://api.station.example/now*", "gone", 500 );
-				expect( openPanel( "Now" ).text() ).toInclude( "no answer" );
-			} );
-			it( "has no internet", () => {
-				var panel = openPanel( "Now" );
-				pretendNoInternet();
-				expect( () => getModel( "Weather" ).read() ).toThrow( "bxos.unreachable", "api.station.example did not answer" );
-				expect( () => runTask( "look" ) ).toThrow( "bxos.unreachable" );
-				expect( panel.text() ).toInclude( "job api.station.example did not answer" ).toInclude( "21" );
-			} );
-			it( "tells the open views what a task found", () => {
-				var panel = openPanel( "Now" );
-				pretendWebsite( "https://api.station.example/now*", { degrees: 35 } );
-				expect( runTask( "look" ) ).toBe( 35 );
-				expect( panel.text() ).toInclude( "35" ).toInclude( "job look done" );
-			} );
-			it( "blocks a website that is not listed", () => {
-				pretendWebsite( "https://other.example/", "x" );
-				expect( () => getModel( "Weather" ).elsewhere() ).toThrow( "bxos.blocked" );
-			} );
-			it( "answers as a program", () => {
-				pretendProgram( "uname", "6.18" );
-				expect( getModel( "Weather" ).kernel() ).toBe( "6.18" );
-				expect( getPrograms() ).toBe( [ "uname -r" ] );
-			} );
-			it( "changes a setting while it runs", () => {
-				var panel = openPanel( "Now" );
-				setSetting( "place", "Oslo" );
-				expect( panel.text() ).toInclude( "Now in Oslo" );
-				expect( getNotifications()[ 1 ] ).toBe( { title: "place", text: "Oslo", important: false } );
-				expect( getRequests().last().address ).toInclude( "place=Oslo" );
-				expect( () => setSetting( "unit", "kelvin" ) ).toThrow( "bxos.invalid" );
-			} );
-		} );
-		describe( "Using", () => {
-			beforeEach( () => pretendWebsite( "https://api.station.example/*", { degrees: 21 } ) );
-			it( "changes every control", () => {
-				var panel = openPanel( "Now" ).click( "This week" ).choose( "Alarm", true ).choose( "Level", 40 ).choose( "Unit", "Fahrenheit" );
-				expect( panel.text() ).toInclude( "page week, alarm true, level 40, unit imperial" );
-				expect( panel.choose( "day" ).text() ).toInclude( "page day" );
-			} );
-			it( "answers a question", () => {
-				var panel = openPanel( "Now" );
-				expect( panel.click( "Reset" ).click( "Cancel" ).text() ).toInclude( "level 10" );
-				expect( panel.click( "Reset" ).click( "Reset it" ).text() ).toInclude( "level 0" );
-			} );
-			it( "does not see what is hidden", () => expect( openPanel( "Now" ).text() ).notToInclude( "secret words" ) );
-			it( "ends a job after the click", () => expect( openPanel( "Now" ).click( "Work" ).text() ).toInclude( "job finished" ) );
-			it( "hears the computer", () => {
-				var panel = openPanel( "Now" );
-				sendEvent( "usb.added", { name: "Keyboard" } );
-				expect( panel.text() ).toInclude( "devices 1" );
-				expect( getNotifications() ).toBe( [ { title: "New: Keyboard", text: "Keyboard", important: true } ] );
-				expect( getOpenedPanels() ).toBe( [ "Now" ] );
-			} );
-		} );
-		describe( "Saying what is wrong", () => {
-			it( "a website without an answer", () => expect( () => openPanel( "Now" ) ).toThrow( "bxos.test", "pretendWebsite" ) );
-			it( "a program without an answer", () => expect( () => getModel( "Weather" ).kernel() ).toThrow( "bxos.test", "pretendProgram" ) );
-			it( "words that are not there", () => {
-				pretendWebsite( "https://api.station.example/*", { degrees: 21 } );
-				var panel = openPanel( "Now" );
-				expect( () => panel.click( "Nothing" ) ).toThrow( "bxos.test", "You can click: .*Work, Reset" );
-				expect( () => panel.click( "quiet" ) ).toThrow( "bxos.test", "nothing happens on a click" );
-				expect( () => panel.click( "Never" ) ).toThrow( "bxos.test", "greyed out" );
-				expect( () => panel.type( "Alarm", "x" ) ).toThrow( "bxos.test", "is a toggle" );
-				expect( () => panel.choose( "Unit", "Kelvin" ) ).toThrow( "bxos.test", "It has: Celsius, Fahrenheit" );
-			} );
-			it( "names that do not exist", () => {
-				expect( () => openWidget( "Now" ) ).toThrow( "bxos.test", "use openPanel" );
-				expect( () => runTask( "none" ) ).toThrow( "bxos.test" );
-				expect( () => setSetting( "none", 1 ) ).toThrow( "bxos.invalid" );
-			} );
-		} );
+		describe(
+			"Pretending",
+			() => {
+				beforeEach(
+					() => pretendWebsite(
+						"https://api.station.example/now*",
+						{ degrees: 21 }
+					)
+				);
+				it(
+					"reads a pretend website",
+					() => {
+						setSetting( "place", "Rome" );
+						setSetting( "key", "hush" );
+						expect( openPanel( "Now" ).text() ).toInclude( "Now in Rome" ).toInclude( "21" );
+						expect( getRequests()[ 1 ].address ).toBe( "https://api.station.example/now?place=Rome" );
+						expect( getRequests()[ 1 ].headers[ "X-Key" ] ).toBe( "hush" );
+					}
+				);
+				it(
+					"starts every test with the defaults",
+					() => {
+						expect( openPanel( "Now" ).text() ).toInclude( "Now in Madrid" );
+						expect( getRequests()[ 1 ].headers[ "X-Key" ] ).toBe( "" );
+						expect( getRequests().len() ).toBe( 1 );
+					}
+				);
+				it(
+					"sees a website that fails",
+					() => {
+						pretendWebsite(
+							"https://api.station.example/now*",
+							"gone",
+							500
+						);
+						expect( openPanel( "Now" ).text() ).toInclude( "no answer" );
+					}
+				);
+				it(
+					"has no internet",
+					() => {
+						var panel = openPanel( "Now" );
+						pretendNoInternet();
+						expect( () => getModel( "Weather" ).read() ).toThrow(
+							"bxos.unreachable",
+							"api.station.example did not answer"
+						);
+						expect( () => runTask( "look" ) ).toThrow( "bxos.unreachable" );
+						expect( panel.text() ).toInclude( "job api.station.example did not answer" ).toInclude(
+							"21"
+						);
+					}
+				);
+				it(
+					"tells the open views what a task found",
+					() => {
+						var panel = openPanel( "Now" );
+						pretendWebsite(
+							"https://api.station.example/now*",
+							{ degrees: 35 }
+						);
+						expect( runTask( "look" ) ).toBe( 35 );
+						expect( panel.text() ).toInclude( "35" ).toInclude( "job look done" );
+					}
+				);
+				it(
+					"blocks a website that is not listed",
+					() => {
+						pretendWebsite( "https://other.example/", "x" );
+						expect( () => getModel( "Weather" ).elsewhere() ).toThrow( "bxos.blocked" );
+					}
+				);
+				it(
+					"answers as a program",
+					() => {
+						pretendProgram( "uname", "6.18" );
+						expect( getModel( "Weather" ).kernel() ).toBe( "6.18" );
+						expect( getPrograms() ).toBe( [ "uname -r" ] );
+					}
+				);
+				it(
+					"changes a setting while it runs",
+					() => {
+						var panel = openPanel( "Now" );
+						setSetting( "place", "Oslo" );
+						expect( panel.text() ).toInclude( "Now in Oslo" );
+						expect( getNotifications()[ 1 ] ).toBe( {
+							title: "place",
+							text: "Oslo",
+							important: false
+						} );
+						expect( getRequests().last().address ).toInclude( "place=Oslo" );
+						expect( () => setSetting( "unit", "kelvin" ) ).toThrow( "bxos.invalid" );
+					}
+				);
+			}
+		);
+		describe(
+			"Using",
+			() => {
+				beforeEach(
+					() => pretendWebsite(
+						"https://api.station.example/*",
+						{ degrees: 21 }
+					)
+				);
+				it(
+					"changes every control",
+					() => {
+						var panel = openPanel( "Now" )
+							.click( "This week" )
+							.choose( "Alarm", true )
+							.choose( "Level", 40 )
+							.choose( "Unit", "Fahrenheit" );
+						expect( panel.text() ).toInclude(
+							"page week, alarm true, level 40, unit imperial"
+						);
+						expect( panel.choose( "day" ).text() ).toInclude( "page day" );
+					}
+				);
+				it(
+					"answers a question",
+					() => {
+						var panel = openPanel( "Now" );
+						expect(
+							panel
+								.click( "Reset" )
+								.click( "Cancel" )
+								.text()
+						).toInclude( "level 10" );
+						expect(
+							panel
+								.click( "Reset" )
+								.click( "Reset it" )
+								.text()
+						).toInclude( "level 0" );
+					}
+				);
+				it(
+					"does not see what is hidden",
+					() => expect( openPanel( "Now" ).text() ).notToInclude( "secret words" )
+				);
+				it(
+					"ends a job after the click",
+					() => expect( openPanel( "Now" ).click( "Work" ).text() ).toInclude( "job finished" )
+				);
+				it(
+					"hears the computer",
+					() => {
+						var panel = openPanel( "Now" );
+						sendEvent( "usb.added", { name: "Keyboard" } );
+						expect( panel.text() ).toInclude( "devices 1" );
+						expect( getNotifications() ).toBe(
+							[
+								{
+									title: "New: Keyboard",
+									text: "Keyboard",
+									important: true
+								}
+							]
+						);
+						expect( getOpenedPanels() ).toBe( [ "Now" ] );
+					}
+				);
+			}
+		);
+		describe(
+			"Saying what is wrong",
+			() => {
+				it(
+					"a website without an answer",
+					() => expect( () => openPanel( "Now" ) ).toThrow( "bxos.test", "pretendWebsite" )
+				);
+				it(
+					"a program without an answer",
+					() => expect( () => getModel( "Weather" ).kernel() ).toThrow( "bxos.test", "pretendProgram" )
+				);
+				it(
+					"words that are not there",
+					() => {
+						pretendWebsite(
+							"https://api.station.example/*",
+							{ degrees: 21 }
+						);
+						var panel = openPanel( "Now" );
+						expect( () => panel.click( "Nothing" ) ).toThrow(
+							"bxos.test",
+							"You can click: .*Work, Reset"
+						);
+						expect( () => panel.click( "quiet" ) ).toThrow(
+							"bxos.test",
+							"nothing happens on a click"
+						);
+						expect( () => panel.click( "Never" ) ).toThrow( "bxos.test", "greyed out" );
+						expect( () => panel.type( "Alarm", "x" ) ).toThrow( "bxos.test", "is a toggle" );
+						expect( () => panel.choose( "Unit", "Kelvin" ) ).toThrow(
+							"bxos.test",
+							"It has: Celsius, Fahrenheit"
+						);
+					}
+				);
+				it(
+					"names that do not exist",
+					() => {
+						expect( () => openWidget( "Now" ) ).toThrow( "bxos.test", "use openPanel" );
+						expect( () => runTask( "none" ) ).toThrow( "bxos.test" );
+						expect( () => setSetting( "none", 1 ) ).toThrow( "bxos.invalid" );
+					}
+				);
+			}
+		);
 	}
 }

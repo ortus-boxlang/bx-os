@@ -12,12 +12,24 @@ runner = function( argv, timeout ) {
 	for ( var k in answers )
 		if ( find( k, line ) && len( k ) > len( best ) )
 			best = k;
-	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 0, timeout: false, output: "" };
+	return len( best )
+		? {
+			exitCode: answers[ best ].code,
+			timeout: false,
+			output: answers[ best ].out
+		}
+		: {
+			exitCode: 0,
+			timeout: false,
+			output: ""
+		};
 };
 opens = function() {
-	return calls.filter( function( c ) {
-		return find( "panel-open bxos/tour:panel", c ) > 0;
-	} ).len();
+	return calls.filter(
+		function( c ) {
+			return find( "panel-open bxos/tour:panel", c ) > 0;
+		}
+	).len();
 };
 function reset( table = {} ) {
 	calls.clear();
@@ -25,63 +37,213 @@ function reset( table = {} ) {
 	for ( var k in table )
 		answers[ k ] = table[ k ];
 }
-withNoctalia = { "command -v": { code: 0, out: "/usr/bin/noctalia" } };
+withNoctalia = {
+	"command -v": {
+		code: 0,
+		out: "/usr/bin/noctalia"
+	}
+};
 
 // ---- tour open ----
 state = testkit.tmp() & "/bxos/tour.json";
 rt = testkit.tmp();
-tour = new bxos.models.tour.Tour( state, runner, rt );
+tour = new bxos.models.tour.Tour(
+	state,
+	runner,
+	rt
+);
 reset( withNoctalia );
 r = tour.open();
 req = deserializeJSON( fileRead( rt & "/tour-open.json" ) );
-testkit.check( "open: the panel opens at the saved page (step 0 in the request), exit 0", r.code == "ok" && r.data.opened && opens() == 1 && req.step == 0 && !req.end && !req.demo && isNumeric( req.at ) );
+testkit.check(
+	"open: the panel opens at the saved page (step 0 in the request), exit 0",
+	r.code == "ok" && r.data.opened && opens() == 1 && req.step == 0 && !req.end && !req.demo &&
+		isNumeric( req.at )
+);
 reset( withNoctalia );
 r = tour.open( 4 );
-testkit.check( "open --step=4: the request names page 4", r.code == "ok" && r.data.step == 4 && deserializeJSON( fileRead( rt & "/tour-open.json" ) ).step == 4 );
-testkit.check( "open: a page outside 1 to 7, a broken number, a bad cycle and a cycle without --demo are exit 2", tour.open( 8 ).code == "usage" && tour.open( -1 ).code == "usage" && tour.open( 2.5 ).code == "usage" && tour.open( 0, false, true, 601 ).code == "usage" && tour.open( 0, false, true, -1 ).code == "usage" && tour.open( 0, false, false, 5 ).code == "usage" );
-reset( { "command -v": { code: 1, out: "" } } );
-testkit.check( "open: without Noctalia, exit 4", tour.open().code == "precondition" );
-reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" }, "panel-open": { code: 1, out: "" } } );
-testkit.check( "open: Noctalia refuses the panel, exit 4", tour.open().code == "precondition" );
+testkit.check(
+	"open --step=4: the request names page 4",
+	r.code == "ok" && r.data.step == 4 && deserializeJSON( fileRead( rt & "/tour-open.json" ) ).step == 4
+);
+testkit.check(
+	"open: a page outside 1 to 7, a broken number, a bad cycle and a cycle without --demo are exit 2",
+	tour.open( 8 ).code == "usage" && tour.open( -1 ).code == "usage" && tour.open( 2.5 ).code == "usage" &&
+				tour.open(
+						0,
+						false,
+						true,
+						601
+					).code ==
+					"usage" &&
+			tour.open(
+					0,
+					false,
+					true,
+					-1
+				).code ==
+				"usage" &&
+		tour.open(
+				0,
+				false,
+				false,
+				5
+			).code ==
+			"usage"
+);
+reset( {
+	"command -v": {
+		code: 1,
+		out: ""
+	}
+} );
+testkit.check(
+	"open: without Noctalia, exit 4",
+	tour.open().code == "precondition"
+);
+reset(
+	{
+		"command -v": {
+			code: 0,
+			out: "/usr/bin/noctalia"
+		},
+		"panel-open": {
+			code: 1,
+			out: ""
+		}
+	}
+);
+testkit.check(
+	"open: Noctalia refuses the panel, exit 4",
+	tour.open().code == "precondition"
+);
 
 // --unless-done: Try BxOS and Setup's first run
 reset( withNoctalia );
-testkit.check( "open --unless-done: a tour not done opens", tour.open( 0, true ).data.opened && opens() == 1 );
+testkit.check(
+	"open --unless-done: a tour not done opens",
+	tour.open( 0, true ).data.opened && opens() == 1
+);
 tour.done();
 reset( withNoctalia );
 u = tour.open( 0, true );
-testkit.check( "open --unless-done: a done tour stays closed (exit 0, nothing opened)", u.code == "ok" && !u.data.opened && opens() == 0 );
+testkit.check(
+	"open --unless-done: a done tour stays closed (exit 0, nothing opened)",
+	u.code == "ok" && !u.data.opened && opens() == 0
+);
 reset( withNoctalia );
-testkit.check( "open: without --unless-done a done tour opens again", tour.open().data.opened && opens() == 1 );
+testkit.check(
+	"open: without --unless-done a done tour opens again",
+	tour.open().data.opened && opens() == 1
+);
 reset( withNoctalia );
-testkit.check( "open --demo --unless-done: a demo opens even when done", tour.open( 0, true, true ).data.opened );
+testkit.check(
+	"open --demo --unless-done: a demo opens even when done",
+	tour.open(
+		0,
+		true,
+		true
+	).data.opened
+);
 
 // --demo --cycle: the CI screenshots
 cycleDir = testkit.tmp();
 reset( withNoctalia );
-cyc = new bxos.models.tour.Tour( state, runner, cycleDir ).open( 0, false, true, 0.01 );
+cyc = new bxos.models.tour.Tour(
+	state,
+	runner,
+	cycleDir
+).open(
+	0,
+	false,
+	true,
+	0.01
+);
 last = deserializeJSON( fileRead( cycleDir & "/tour-open.json" ) );
-testkit.check( "open --demo --cycle: pages 1 to 7, then the end card; the panel opened at every page (Show me on page 2 puts the launcher in its place)", cyc.code == "ok" && cyc.data.pages.toList() == "1,2,3,4,5,6,7,end" && opens() == 8 && last.end && last.demo && !last.show );
+testkit.check(
+	"open --demo --cycle: pages 1 to 7, then the end card; the panel opened at every page (Show me on page 2 puts the launcher in its place)",
+	cyc.code == "ok" &&
+						cyc
+								.data
+								.pages
+								.toList() ==
+							"1,2,3,4,5,6,7,end" &&
+					opens() == 8 &&
+				last.end &&
+			last.demo &&
+		!last.show
+);
 showDir = testkit.tmp();
-showTour = new bxos.models.tour.Tour( state, runner, showDir );
-testkit.check( "the cycle presses Show me on page 2 only (the CI picture of the card on top)", showTour.writeOpenRequest( 2, false, true, true ) == "" && deserializeJSON( fileRead( showDir & "/tour-open.json" ) ).show );
+showTour = new bxos.models.tour.Tour(
+	state,
+	runner,
+	showDir
+);
+testkit.check(
+	"the cycle presses Show me on page 2 only (the CI picture of the card on top)",
+	showTour.writeOpenRequest(
+				2,
+				false,
+				true,
+				true
+			) ==
+			"" &&
+		deserializeJSON( fileRead( showDir & "/tour-open.json" ) ).show
+);
 reset( withNoctalia );
-testkit.check( "open --step: no Show me press outside a cycle", tour.open( 2, false, true ).code == "ok" && !deserializeJSON( fileRead( rt & "/tour-open.json" ) ).show );
-testkit.check( "open --demo: the saved page is not changed by a demo", new bxos.models.tour.Tour( state ).readState().done );
+testkit.check(
+	"open --step: no Show me press outside a cycle",
+	tour.open(
+				2,
+				false,
+				true
+			).code ==
+			"ok" &&
+		!deserializeJSON( fileRead( rt & "/tour-open.json" ) ).show
+);
+testkit.check(
+	"open --demo: the saved page is not changed by a demo",
+	new bxos.models.tour.Tour( state ).readState().done
+);
 
 // ---- the boot demo of the tour ----
 function machine( files ) {
 	var root = testkit.tmp();
 	for ( var path in files ) {
-		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( root & path ),
+			true,
+			true
+		);
 		fileWrite( root & path, files[ path ] );
 	}
 	return root;
 }
-tourSys = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-demo.json": "{""demo"":""tour""}" } );
-pagesSys = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-demo.json": "{""demo"":""pages""}" } );
-otherSys = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-demo.json": "{""demo"":""rm -rf""}" } );
-testkit.check( "boot demo: tour and pages are read from /run/bxos-demo.json; another name is no demo", new bxos.models.live.Live( runner, tourSys ).demoName() == "tour" && new bxos.models.live.Live( runner, pagesSys ).demoName() == "pages" && new bxos.models.live.Live( runner, otherSys ).demoName() == "" && !new bxos.models.live.Live( runner, otherSys ).demoRequested() );
+tourSys = machine(
+	{
+		"/run/archiso/airootfs/usr/bin/env": "",
+		"/run/bxos-demo.json": "{""demo"":""tour""}"
+	}
+);
+pagesSys = machine(
+	{
+		"/run/archiso/airootfs/usr/bin/env": "",
+		"/run/bxos-demo.json": "{""demo"":""pages""}"
+	}
+);
+otherSys = machine(
+	{
+		"/run/archiso/airootfs/usr/bin/env": "",
+		"/run/bxos-demo.json": "{""demo"":""rm -rf""}"
+	}
+);
+testkit.check(
+	"boot demo: tour and pages are read from /run/bxos-demo.json; another name is no demo",
+	new bxos.models.live.Live( runner, tourSys ).demoName() == "tour" &&
+				new bxos.models.live.Live( runner, pagesSys ).demoName() == "pages" &&
+			new bxos.models.live.Live( runner, otherSys ).demoName() == "" &&
+		!new bxos.models.live.Live( runner, otherSys ).demoRequested()
+);
 
 // ---- the commands ----
 function flagNames( cmd ) {
@@ -89,7 +251,20 @@ function flagNames( cmd ) {
 		return f.name;
 	} ).toList();
 }
-testkit.check( "tour open declares step, unless-done, demo and cycle", flagNames( new bxos.commands.tour.Open() ) == "step,unless-done,demo,cycle" );
-testkit.check( "the tour family lists tour open in its usage", find( "tour open [--step=N] [--unless-done] [--demo] [--cycle=SECONDS]", arrayToList( new bxos.commands.tour.Index().describe().usage, "|" ) ) > 0 );
+testkit.check(
+	"tour open declares step, unless-done, demo and cycle",
+	flagNames( new bxos.commands.tour.Open() ) == "step,unless-done,demo,cycle"
+);
+testkit.check(
+	"the tour family lists tour open in its usage",
+	find(
+			"tour open [--step=N] [--unless-done] [--demo] [--cycle=SECONDS]",
+			arrayToList(
+				new bxos.commands.tour.Index().describe().usage,
+				"|"
+			)
+		) >
+		0
+);
 
 testkit.done( "tour passed" );

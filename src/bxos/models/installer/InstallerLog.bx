@@ -21,7 +21,11 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return This object.
 	 */
-	function init( runner = "", root = "", env = "" ) {
+	function init(
+		runner = "",
+		root = "",
+		env = ""
+	) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.root = arguments.root;
@@ -64,37 +68,82 @@ class extends="bxos.core.BaseModel" {
 		var full = variables.root & path;
 		var exists = fileExists( full );
 		var size = exists ? getFileInfo( full ).size : 0;
-		var data = { path: path, exists: exists, size_bytes: size, saved_to: "", files: [] };
+		var data = {
+			path: path,
+			exists: exists,
+			size_bytes: size,
+			saved_to: "",
+			files: []
+		};
 		if ( !len( arguments.saveDir ) ) {
-			return variables.out.say( "ok", data, false, [ exists ? "The install log is " & path & " (" & size & " bytes)." : "There is no install log yet (" & path & ")." ] );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[
+					exists
+						? "The install log is " & path & " (" & size & " bytes)."
+						: "There is no install log yet (" & path & ")."
+				]
+			);
 		}
 		if ( !reFind( "^/", arguments.saveDir ) || find( "..", arguments.saveDir ) )
-			return variables.out.usage( "--save takes a full folder path, such as /run/media/live/USB" );
+			return variables.out.usage(
+				"--save takes a full folder path, such as /run/media/live/USB"
+			);
 		if ( onLiveMedium( arguments.saveDir ) )
-			return variables.out.usage( "the USB stick BxOS started from is read-only: choose another drive" );
+			return variables.out.usage(
+				"the USB stick BxOS started from is read-only: choose another drive"
+			);
 		if ( !directoryExists( variables.root & arguments.saveDir ) )
 			return variables.out.usage( "no folder at " & arguments.saveDir );
 		if ( !exists )
 			return variables.out.usage( "there is no install log yet (" & path & ")" );
-		var dest = reReplace( arguments.saveDir, "/+$", "" ) & "/" & folderName( now() );
+		var dest = reReplace(
+			arguments.saveDir,
+			"/+$",
+			""
+		) & "/" & folderName( now() );
 		try {
-			directoryCreate( variables.root & dest, true, true );
-			fileCopy( full, variables.root & dest & "/bxos-installer.log" );
+			directoryCreate(
+				variables.root & dest,
+				true,
+				true
+			);
+			fileCopy(
+				full,
+				variables.root & dest & "/bxos-installer.log"
+			);
 			data.files.append( dest & "/bxos-installer.log" );
 			var factoryDir = variables.root & variables.apply.factoryOut();
 			if ( directoryExists( factoryDir ) ) {
-				for ( var f in directoryList( factoryDir, false, "name", "*.log" ) ) {
-					fileCopy( factoryDir & "/" & f, variables.root & dest & "/" & f );
+				for ( var f in directoryList(
+					factoryDir,
+					false,
+					"name",
+					"*.log"
+				) ) {
+					fileCopy(
+						factoryDir & "/" & f,
+						variables.root & dest & "/" & f
+					);
 					data.files.append( dest & "/" & f );
 				}
 			}
 		} catch ( any e ) {
-			return variables.out.failed( "could not copy the logs to " & arguments.saveDir & ": " & e.message );
+			return variables.out.failed(
+				"could not copy the logs to " & arguments.saveDir & ": " & e.message
+			);
 		}
 		data.saved_to = dest;
 		giveToCaller( dest, true );
 		variables.proc.exec( [ "sync" ], 60 );
-		return variables.out.say( "ok", data, false, [ "Saved " & data.files.len() & " log files to " & dest & "." ] );
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ "Saved " & data.files.len() & " log files to " & dest & "." ]
+		);
 	}
 
 	/**
@@ -113,7 +162,14 @@ class extends="bxos.core.BaseModel" {
 		var argv = [ "chown" ];
 		if ( arguments.recursive )
 			argv.append( "-R" );
-		argv.append( [ uid & ":" & gid, "--", variables.root & arguments.path ], true );
+		argv.append(
+			[
+				uid & ":" & gid,
+				"--",
+				variables.root & arguments.path
+			],
+			true
+		);
 		return variables.proc.exec( argv, 30 ).exitCode == 0;
 	}
 
@@ -127,26 +183,68 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function recoveryKeyCommand( string qrFile = "" ) {
 		var file = variables.apply.recoveryKeyFile();
-		var data = { present: false, file: file, key: "", qr: "" };
+		var data = {
+			present: false,
+			file: file,
+			key: "",
+			qr: ""
+		};
 		if ( len( arguments.qrFile ) ) {
-			if ( !reFind( "^/", arguments.qrFile ) || find( "..", arguments.qrFile ) || reFind( "/$", arguments.qrFile ) )
-				return variables.out.usage( "--qr takes a full file path, such as /run/user/1000/bxos/recovery.png" );
-			var parent = reReplace( arguments.qrFile, "/[^/]*$", "" );
+			if (
+				!reFind( "^/", arguments.qrFile ) || find( "..", arguments.qrFile ) ||
+					reFind( "/$", arguments.qrFile )
+			)
+				return variables.out.usage(
+					"--qr takes a full file path, such as /run/user/1000/bxos/recovery.png"
+				);
+			var parent = reReplace(
+				arguments.qrFile,
+				"/[^/]*$",
+				""
+			);
 			if ( len( parent ) && !directoryExists( variables.root & parent ) )
 				return variables.out.usage( "no folder at " & parent );
 		}
 		var full = variables.root & file;
 		if ( !fileExists( full ) )
-			return variables.out.say( "ok", data, false, [ "There is no recovery key: the install did not make one, or the computer restarted since." ] );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "There is no recovery key: the install did not make one, or the computer restarted since." ]
+			);
 		data.present = true;
 		data.key = trim( fileRead( full ) );
 		if ( len( arguments.qrFile ) ) {
-			var r = variables.proc.exec( [ "sh", "-c", "qrencode -o ""$2"" < ""$1""", "_", full, variables.root & arguments.qrFile ], 30 );
+			var r = variables.proc.exec(
+				[
+					"sh",
+					"-c",
+					"qrencode -o ""$2"" < ""$1""",
+					"_",
+					full,
+					variables.root & arguments.qrFile
+				],
+				30
+			);
 			if ( r.exitCode != 0 )
-				return variables.out.failed( "qrencode could not make the QR code (exit " & r.exitCode & "): " & left( trim( r.output ?: "" ), 200 ) );
+				return variables.out.failed(
+					"qrencode could not make the QR code (exit " & r.exitCode & "): " & left(
+						trim( r.output ?: "" ),
+						200
+					)
+				);
 			giveToCaller( arguments.qrFile );
 			data.qr = arguments.qrFile;
 		}
-		return variables.out.say( "ok", data, false, [ "Your recovery key: " & data.key, "Keep it somewhere safe: it opens the disk if you forget the passphrase." ] );
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[
+				"Your recovery key: " & data.key,
+				"Keep it somewhere safe: it opens the disk if you forget the passphrase."
+			]
+		);
 	}
 }

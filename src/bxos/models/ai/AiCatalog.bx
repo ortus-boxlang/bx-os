@@ -20,7 +20,13 @@ class AiCatalog {
 	function init( string json = "" ) {
 		// BXOS_AI_CATALOG: a catalog file of your own (same schema) in place of the one packed with BxOS
 		var own = new bxos.util.Env().named( "aiCatalog", "" );
-		var text = len( arguments.json ) ? arguments.json : ( len( own ) && fileExists( own ) ? fileRead( own ) : new bxos.util.Res().trimmed( "catalog/ai-models.json" ) );
+		var text = len( arguments.json )
+			? arguments.json
+			: (
+				len( own ) && fileExists( own )
+					? fileRead( own )
+					: new bxos.util.Res().trimmed( "catalog/ai-models.json" )
+			);
 		variables.data = jsonDeserialize( text );
 		return this;
 	}
@@ -33,9 +39,14 @@ class AiCatalog {
 	 * @return An array of model structs.
 	 */
 	array function models( string kind = "" ) {
-		return variables.data.models.filter( function( m ) {
-			return !len( kind ) || m.kind == kind;
-		} );
+		return variables
+			.data
+			.models
+			.filter(
+				function( m ) {
+					return !len( kind ) || m.kind == kind;
+				}
+			);
 	}
 
 	/**
@@ -69,7 +80,11 @@ class AiCatalog {
 	 * @return The memory in MB.
 	 */
 	numeric function needMb( required struct model ) {
-		return max( arguments.model.mem_mb ?: 0, arguments.model.size_mb ) + 512;
+		return max(
+				arguments.model.mem_mb ?: 0,
+				arguments.model.size_mb
+			) +
+			512;
 	}
 
 	/**
@@ -80,7 +95,10 @@ class AiCatalog {
 	 *
 	 * @return True when needMb( model ) is not more than the budget.
 	 */
-	boolean function fits( required struct model, required numeric budgetMb ) {
+	boolean function fits(
+		required struct model,
+		required numeric budgetMb
+	) {
 		return needMb( arguments.model ) <= arguments.budgetMb;
 	}
 
@@ -116,9 +134,11 @@ class AiCatalog {
 	array function recommend( required numeric budgetMb ) {
 		var me = this;
 		var budget = arguments.budgetMb;
-		var pool = models( "chat" ).filter( function( m ) {
-			return m.verified && me.fits( m, budget );
-		} );
+		var pool = models( "chat" ).filter(
+			function( m ) {
+				return m.verified && me.fits( m, budget );
+			}
+		);
 		if ( !pool.len() )
 			return [];
 		var picks = [];
@@ -126,7 +146,10 @@ class AiCatalog {
 		var add = function( m, role ) {
 			if ( isStruct( m ) && !structIsEmpty( m ) && !structKeyExists( used, m.id ) ) {
 				used[ m.id ] = true;
-				picks.append( { id: m.id, role: role } );
+				picks.append( {
+					id: m.id,
+					role: role
+				} );
 			}
 		};
 		var best = 0;
@@ -136,24 +159,37 @@ class AiCatalog {
 		var quick = pool.filter( function( m ) {
 			return me.replySeconds( m ) <= 3;
 		} );
-		var balanced = pickBy( quick.len() ? quick : pool, function( a, b ) {
-			return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : me.replySeconds( a ) < me.replySeconds( b );
-		} );
-		var fastest = pickBy( pool.filter( function( m ) {
-			return me.score( m ) >= 16;
-		} ), function( a, b ) {
-			return me.replySeconds( a ) < me.replySeconds( b );
-		} );
-		var capable = pickBy( pool, function( a, b ) {
-			return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : a.size_mb > b.size_mb;
-		} );
+		var balanced = pickBy(
+			quick.len() ? quick : pool,
+			function( a, b ) {
+				return me.score( a ) != me.score( b )
+					? me.score( a ) > me.score( b )
+					: me.replySeconds( a ) < me.replySeconds( b );
+			}
+		);
+		var fastest = pickBy(
+			pool.filter( function( m ) {
+				return me.score( m ) >= 16;
+			} ),
+			function( a, b ) {
+				return me.replySeconds( a ) < me.replySeconds( b );
+			}
+		);
+		var capable = pickBy(
+			pool,
+			function( a, b ) {
+				return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : a.size_mb > b.size_mb;
+			}
+		);
 		add( balanced, "balanced" );
 		add( fastest, "fastest" );
 		add( capable, "capable" );
-		return picks.map( function( p ) {
-			p.default = p.role == "balanced";
-			return p;
-		} );
+		return picks.map(
+			function( p ) {
+				p.default = p.role == "balanced";
+				return p;
+			}
+		);
 	}
 
 	/**
@@ -194,6 +230,8 @@ class AiCatalog {
 	 * @return The address.
 	 */
 	string function url( required struct model ) {
-		return "https://huggingface.co/" & arguments.model.repo & "/resolve/main/" & ( arguments.model.remote_file ?: arguments.model.file );
+		return "https://huggingface.co/" & arguments.model.repo & "/resolve/main/" & (
+			arguments.model.remote_file ?: arguments.model.file
+		);
 	}
 }

@@ -30,7 +30,10 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct from the lower case word to the name supergfxctl uses.
 	 */
 	function modes() {
-		return { hybrid: "Hybrid", integrated: "Integrated" };
+		return {
+			hybrid: "Hybrid",
+			integrated: "Integrated"
+		};
 	}
 
 	/**
@@ -41,19 +44,34 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of { slot, vendor } with the vendor as nvidia, amd, intel or the raw PCI vendor id.
 	 */
 	function gpus( directory = "" ) {
-		var base = len( arguments.directory ) ? arguments.directory : new bxos.util.Env().named( "pciDevices", "/sys/bus/pci/devices" );
+		var base = len( arguments.directory )
+			? arguments.directory
+			: new bxos.util.Env().named( "pciDevices", "/sys/bus/pci/devices" );
 		var found = [];
 		if ( !directoryExists( base ) )
 			return found;
-		for ( var d in directoryList( base, false, "name" ) ) {
+		for ( var d in directoryList(
+			base,
+			false,
+			"name"
+		) ) {
 			var cls = base & "/" & d & "/class";
 			if ( !fileExists( cls ) )
 				continue;
 			try {
 				if ( left( trim( fileRead( cls ) ), 4 ) != "0x03" )
 					continue;
-				var v = fileExists( base & "/" & d & "/vendor" ) ? lCase( trim( fileRead( base & "/" & d & "/vendor" ) ) ) : "";
-				found.append( { slot: d, vendor: v == "0x10de" ? "nvidia" : ( v == "0x1002" ? "amd" : ( v == "0x8086" ? "intel" : v ) ) } );
+				var v = fileExists( base & "/" & d & "/vendor" )
+					? lCase( trim( fileRead( base & "/" & d & "/vendor" ) ) )
+					: "";
+				found.append(
+					{
+						slot: d,
+						vendor: v == "0x10de"
+							? "nvidia"
+							: ( v == "0x1002" ? "amd" : ( v == "0x8086" ? "intel" : v ) )
+					}
+				);
 			} catch ( any e ) {
 
 			}
@@ -84,23 +102,40 @@ class extends="bxos.core.BaseModel" {
 		var g = gpus();
 		var has = variables.proc.has( "supergfxctl" );
 		var cur = has ? ask( "-g" ) : "";
-		var data = { gpus: g, hybrid: g.len() > 1, supergfxctl: has, mode: cur, supported: has ? listToArray( ask( "-s" ), "[], " ) : [] };
+		var data = {
+			gpus: g,
+			hybrid: g.len() > 1,
+			supergfxctl: has,
+			mode: cur,
+			supported: has ? listToArray( ask( "-s" ), "[], " ) : []
+		};
 		var lines = [
 			"GPUs: " & (
 				g.len()
-					? g.map( function( x ) {
-						return x.vendor & " (" & x.slot & ")";
-					} ).toList( ", " )
+					? g.map(
+						function( x ) {
+							return x.vendor & " (" & x.slot & ")";
+						}
+					).toList( ", " )
 					: "none found"
 			)
 		];
 		if ( g.len() < 2 )
 			lines.append( "One GPU: there is no mode to switch." );
 		else if ( !has )
-			lines.append( "supergfxctl is not installed: " & installHint() );
+			lines.append(
+				"supergfxctl is not installed: " & installHint()
+			);
 		else
-			lines.append( "Mode: " & ( len( cur ) ? cur : "unknown (is supergfxd running? systemctl status supergfxd)" ) );
-		return variables.out.say( "ok", data, false, lines );
+			lines.append(
+				"Mode: " & ( len( cur ) ? cur : "unknown (is supergfxd running? systemctl status supergfxd)" )
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -109,7 +144,9 @@ class extends="bxos.core.BaseModel" {
 	 * @return One sentence of advice.
 	 */
 	function installHint() {
-		return new bxos.util.Distro().family() == "arch" ? "bxos pkg install supergfxctl, then sudo systemctl enable --now supergfxd" : "it is not packaged for " & new bxos.util.Distro().prettyName() & "; see asus-linux.org";
+		return new bxos.util.Distro().family() == "arch"
+			? "bxos pkg install supergfxctl, then sudo systemctl enable --now supergfxd"
+			: "it is not packaged for " & new bxos.util.Distro().prettyName() & "; see asus-linux.org";
 	}
 
 	/**
@@ -121,22 +158,61 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result struct: usage for an unknown mode, precondition for one GPU or no supergfxctl, ok when it is already set, otherwise the plan or the outcome of the switch.
 	 */
-	function set( mode, yes, dry ) {
+	function set(
+		mode,
+		yes,
+		dry
+	) {
 		var m = lCase( arguments.mode );
 		if ( !structKeyExists( modes(), m ) )
 			return variables.out.usage( "gpu mode takes hybrid or integrated" );
 		if ( gpus().len() < 2 )
-			return variables.out.precondition( "this machine has one GPU: there is no mode to switch" );
+			return variables.out.precondition(
+				"this machine has one GPU: there is no mode to switch"
+			);
 		if ( !variables.proc.has( "supergfxctl" ) )
-			return variables.out.precondition( "supergfxctl is not installed: " & installHint() );
+			return variables.out.precondition(
+				"supergfxctl is not installed: " & installHint()
+			);
 		var cur = ask( "-g" );
 		if ( !arguments.dry && !len( cur ) )
-			return variables.out.precondition( "supergfxd does not answer: sudo systemctl enable --now supergfxd" );
+			return variables.out.precondition(
+				"supergfxd does not answer: sudo systemctl enable --now supergfxd"
+			);
 		if ( cur == modes()[ m ] )
-			return variables.out.say( "ok", { mode: cur, changed: false }, false, [ "The GPU mode is already " & cur & "." ] );
-		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "switch the GPU mode to " & modes()[ m ] & " (log out or reboot to finish)", [ [ "supergfxctl", "-m", modes()[ m ] ] ], arguments.yes, arguments.dry, false, { from: cur, to: modes()[ m ] }, [], 60 );
+			return variables.out.say(
+				"ok",
+				{
+					mode: cur,
+					changed: false
+				},
+				false,
+				[ "The GPU mode is already " & cur & "." ]
+			);
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run(
+			"switch the GPU mode to " & modes()[ m ] & " (log out or reboot to finish)",
+			[
+				[
+					"supergfxctl",
+					"-m",
+					modes()[ m ]
+				]
+			],
+			arguments.yes,
+			arguments.dry,
+			false,
+			{
+				from: cur,
+				to: modes()[ m ]
+			},
+			[],
+			60
+		);
 		// the hint for people goes in the lines of an applied switch (it used to be printed after it)
-		if ( isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes && !arguments.dry )
+		if (
+			isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes &&
+				!arguments.dry
+		)
 			result.lines.append( "Log out (or reboot) to finish the switch." );
 		return result;
 	}

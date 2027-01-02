@@ -62,7 +62,7 @@ bash tests/dry-test.sh               # the ratchet and the CI test list
 | `scripts/setup-local.sh` | Picks a MatchBox, saves it in `.cache/dev.env`, builds, smoke-tests, provisions the machine. |
 | `scripts/dev-build.sh` | Rebuilds `dist/bxos` with the saved MatchBox. `MATCHBOX=/path/to/matchbox` overrides it. |
 | `scripts/format.sh` | Formats the repository. `--check` lists what is unformatted and exits 1 (CI runs it first). |
-| `scripts/format-boxlang.sh` | Formats the `.bx` and `.bxs` files with `boxlang format` and the rules in `.bxformat.json`; the output depends on the BoxLang version, so use the snapshot (`BOXLANG=/path/to/bin/boxlang`). `--check` and `--changed` work like in `scripts/format.sh`. Generated files and `src/resources` are left alone. CI checks it in job 1. |
+| `scripts/format-boxlang.sh` | Formats the `.bx` and `.bxs` files with `boxlang format` and the rules in `.bxformat.json` (lines wrap at 115 columns); the output depends on the BoxLang version, so use the snapshot (`BOXLANG=/path/to/bin/boxlang`). `--check` and `--changed` work like in `scripts/format.sh`. Generated files and `src/resources` are left alone. CI checks it in job 1. |
 | `tests/run-all.sh` | Runs every test. See [Tests](tests.md). |
 | `tests/dry-test.sh` | The ratchet: banned patterns, the CI list and the format check. |
 

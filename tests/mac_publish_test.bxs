@@ -17,7 +17,12 @@ base = "https://downloads.ortussolutions.com/ortussolutions/bxos/mac";
  * @return The value in single quotes.
  */
 function quoted( value ) {
-	return "'" & replace( arguments.value, "'", "'\''", "all" ) & "'";
+	return "'" & replace(
+		arguments.value,
+		"'",
+		"'\''",
+		"all"
+	) & "'";
 }
 
 /**
@@ -29,7 +34,11 @@ function quoted( value ) {
  *
  * @return A struct { exitCode, output } with stderr merged into output.
  */
-function runScript( script, environment, words ) {
+function runScript(
+	script,
+	environment,
+	words
+) {
 	var line = "env";
 	for ( var name in arguments.environment )
 		line &= " " & name & "=" & quoted( arguments.environment[ name ] );
@@ -47,7 +56,15 @@ function runScript( script, environment, words ) {
  * @return The digest as lowercase hex.
  */
 function sha256( path ) {
-	return lCase( hash( arguments.path, "SHA-256", "utf-8", 1, true ) );
+	return lCase(
+		hash(
+			arguments.path,
+			"SHA-256",
+			"utf-8",
+			1,
+			true
+		)
+	);
 }
 
 /**
@@ -61,51 +78,184 @@ function sha256( path ) {
 function outputValue( output, key ) {
 	for ( var line in arguments.output.listToArray( char( 10 ) ) )
 		if ( listFirst( line, "=" ) == arguments.key )
-			return mid( line, len( arguments.key ) + 2, len( line ) );
+			return mid(
+				line,
+				len( arguments.key ) + 2,
+				len( line )
+			);
 	return "";
 }
 
 // ---- the pinned engine in the repository ----
-pin = deserializeJSON( fileRead( expandPath( "../try/factory/mac-engine.json" ) ) );
-testkit.check( "mac-engine.json pins a version, Asahi's URL, a size and a SHA-256", reFind( "^[0-9]+[.][0-9]+[.][0-9]+$", pin.version ) && pin.url == "https://cdn.asahilinux.org/installer/installer-v" & pin.version & ".tar.gz" && reFind( "^[0-9a-f]{64}$", pin.sha256 ) && pin.bytes > 1000000 );
+pin = deserializeJSON(
+	fileRead( expandPath( "../try/factory/mac-engine.json" ) )
+);
+testkit.check(
+	"mac-engine.json pins a version, Asahi's URL, a size and a SHA-256",
+	reFind( "^[0-9]+[.][0-9]+[.][0-9]+$", pin.version ) &&
+				pin.url == "https://cdn.asahilinux.org/installer/installer-v" & pin.version & ".tar.gz" &&
+			reFind( "^[0-9a-f]{64}$", pin.sha256 ) &&
+		pin.bytes > 1000000
+);
 
 // ---- stand-ins: the pack output, the engine and its pin, a key pair ----
 packageFolder = work & "/package";
-directoryCreate( packageFolder, true, true );
-fileWrite( packageFolder & "/bxos-mac-1.1.0-snapshot.zip", repeatString( "zip bytes ", 1000 ) );
-fileWrite( packageFolder & "/installer_data.json", serializeJSON( { "os_list": [ { "name": "BxOS", "package": "bxos-mac-1.1.0-snapshot.zip" } ] } ) );
-fileWrite( packageFolder & "/BUILD", "version=1.1.0-snapshot#newline#channel=snapshot#newline#commit=abc1234#newline#" );
-fileWrite( packageFolder & "/IMAGE", "esp/m1n1/boot.bin 00#newline#" );
-fileWrite( packageFolder & "/PACKAGES", "linux-asahi 7.3.9 asahi-alarm#newline#" );
+directoryCreate(
+	packageFolder,
+	true,
+	true
+);
+fileWrite(
+	packageFolder & "/bxos-mac-1.1.0-snapshot.zip",
+	repeatString( "zip bytes ", 1000 )
+);
+fileWrite(
+	packageFolder & "/installer_data.json",
+	serializeJSON(
+		{
+			"os_list": [
+				{
+					"name": "BxOS",
+					"package": "bxos-mac-1.1.0-snapshot.zip"
+				}
+			]
+		}
+	)
+);
+fileWrite(
+	packageFolder & "/BUILD",
+	"version=1.1.0-snapshot#newline#channel=snapshot#newline#commit=abc1234#newline#"
+);
+fileWrite(
+	packageFolder & "/IMAGE",
+	"esp/m1n1/boot.bin 00#newline#"
+);
+fileWrite(
+	packageFolder & "/PACKAGES",
+	"linux-asahi 7.3.9 asahi-alarm#newline#"
+);
 engineFile = work & "/download/installer-v0.9.2.tar.gz";
-directoryCreate( work & "/download", true, true );
+directoryCreate(
+	work & "/download",
+	true,
+	true
+);
 fileWrite( engineFile, repeatString( "engine ", 300 ) );
 lockFile = work & "/mac-engine.json";
-fileWrite( lockFile, serializeJSON( { "version": "0.9.2", "url": "https://cdn.asahilinux.org/installer/installer-v0.9.2.tar.gz", "sha256": sha256( engineFile ), "bytes": getFileInfo( engineFile ).size } ) );
+fileWrite(
+	lockFile,
+	serializeJSON(
+		{
+			"version": "0.9.2",
+			"url": "https://cdn.asahilinux.org/installer/installer-v0.9.2.tar.gz",
+			"sha256": sha256( engineFile ),
+			"bytes": getFileInfo( engineFile ).size
+		}
+	)
+);
 keys = generateKeyPair( "Ed25519" );
 privateKeyFile = work & "/test.key";
 publicKeyFile = work & "/test.pub";
 fileWrite( privateKeyFile, keys.privatePem );
 fileWrite( publicKeyFile, keys.publicPem );
-stageEnvironment = { CHANNEL: "snapshot", PACKAGE_DIR: packageFolder, ENGINE_FILE: engineFile, ENGINE_LOCK: lockFile };
+stageEnvironment = {
+	CHANNEL: "snapshot",
+	PACKAGE_DIR: packageFolder,
+	ENGINE_FILE: engineFile,
+	ENGINE_LOCK: lockFile
+};
 
 // ---- stage ----
 out = work & "/publish";
-result = runScript( publishScript, stageEnvironment, [ "stage", out ] );
+result = runScript(
+	publishScript,
+	stageEnvironment,
+	[ "stage", out ]
+);
 testkit.check( "stage succeeds", result.exitCode == 0 );
-testkit.check( "stage prints the image, the engine version and the engine's place", outputValue( result.output, "image" ) == "1.1.0-snapshot" && outputValue( result.output, "engine_version" ) == "0.9.2" && outputValue( result.output, "engine_file" ) == out & "/engine/installer-v0.9.2.tar.gz" );
-testkit.check( "the image folder holds the zip and its record", fileExists( out & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip" ) && fileExists( out & "/1.1.0-snapshot/installer_data.json" ) && fileExists( out & "/1.1.0-snapshot/IMAGE" ) && fileExists( out & "/1.1.0-snapshot/PACKAGES" ) && fileExists( out & "/1.1.0-snapshot/BUILD" ) );
-testkit.check( "the engine is copied under engine/", sha256( out & "/engine/installer-v0.9.2.tar.gz" ) == sha256( engineFile ) );
+testkit.check(
+	"stage prints the image, the engine version and the engine's place",
+	outputValue( result.output, "image" ) == "1.1.0-snapshot" &&
+			outputValue( result.output, "engine_version" ) == "0.9.2" &&
+		outputValue( result.output, "engine_file" ) == out & "/engine/installer-v0.9.2.tar.gz"
+);
+testkit.check(
+	"the image folder holds the zip and its record",
+	fileExists(
+						out & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip"
+					) &&
+					fileExists( out & "/1.1.0-snapshot/installer_data.json" ) &&
+				fileExists( out & "/1.1.0-snapshot/IMAGE" ) &&
+			fileExists( out & "/1.1.0-snapshot/PACKAGES" ) &&
+		fileExists( out & "/1.1.0-snapshot/BUILD" )
+);
+testkit.check(
+	"the engine is copied under engine/",
+	sha256( out & "/engine/installer-v0.9.2.tar.gz" ) == sha256( engineFile )
+);
 
 // ---- the catalog, signed, then check ----
-catalogEnvironment = { CHANNEL: "snapshot", PACKAGE_DIR: out & "/1.1.0-snapshot", ENGINE_FILE: out & "/engine/installer-v0.9.2.tar.gz", ENGINE_VERSION: "0.9.2", SIGNING_KEY_FILE: privateKeyFile, PUBLIC_KEY: publicKeyFile, PUBLISHED: "2027-01-15T10:00:00Z" };
-result = runScript( catalogScript, catalogEnvironment, [ "build", out & "/snapshot" ] );
-testkit.check( "mac-catalog.bxs signs the catalog in the upload folder", result.exitCode == 0 );
-checkEnvironment = { ENGINE_LOCK: lockFile, PUBLIC_KEY: publicKeyFile };
-result = runScript( publishScript, checkEnvironment, [ "check", out, "snapshot" ] );
-testkit.check( "check accepts the folder", result.exitCode == 0 && find( "ready to upload", result.output ) > 0 );
-testkit.check( "check refuses another public key", runScript( publishScript, { ENGINE_LOCK: lockFile }, [ "check", out, "snapshot" ] ).exitCode == 1 );
-testkit.check( "check refuses the other channel's folder (no catalog there)", runScript( publishScript, checkEnvironment, [ "check", out, "stable" ] ).exitCode == 1 );
+catalogEnvironment = {
+	CHANNEL: "snapshot",
+	PACKAGE_DIR: out & "/1.1.0-snapshot",
+	ENGINE_FILE: out & "/engine/installer-v0.9.2.tar.gz",
+	ENGINE_VERSION: "0.9.2",
+	SIGNING_KEY_FILE: privateKeyFile,
+	PUBLIC_KEY: publicKeyFile,
+	PUBLISHED: "2027-01-15T10:00:00Z"
+};
+result = runScript(
+	catalogScript,
+	catalogEnvironment,
+	[ "build", out & "/snapshot" ]
+);
+testkit.check(
+	"mac-catalog.bxs signs the catalog in the upload folder",
+	result.exitCode == 0
+);
+checkEnvironment = {
+	ENGINE_LOCK: lockFile,
+	PUBLIC_KEY: publicKeyFile
+};
+result = runScript(
+	publishScript,
+	checkEnvironment,
+	[
+		"check",
+		out,
+		"snapshot"
+	]
+);
+testkit.check(
+	"check accepts the folder",
+	result.exitCode == 0 && find( "ready to upload", result.output ) > 0
+);
+testkit.check(
+	"check refuses another public key",
+	runScript(
+			publishScript,
+			{ ENGINE_LOCK: lockFile },
+			[
+				"check",
+				out,
+				"snapshot"
+			]
+		).exitCode ==
+		1
+);
+testkit.check(
+	"check refuses the other channel's folder (no catalog there)",
+	runScript(
+			publishScript,
+			checkEnvironment,
+			[
+				"check",
+				out,
+				"stable"
+			]
+		).exitCode ==
+		1
+);
 
 /**
  * Copies the upload folder, changes the copy and runs check on it.
@@ -117,74 +267,334 @@ testkit.check( "check refuses the other channel's folder (no catalog there)", ru
  */
 function checkChanged( label, change ) {
 	var copy = work & "/" & arguments.label;
-	directoryCopy( out, copy, true );
+	directoryCopy(
+		out,
+		copy,
+		true
+	);
 	arguments.change( copy );
-	return runScript( publishScript, checkEnvironment, [ "check", copy, "snapshot" ] );
+	return runScript(
+		publishScript,
+		checkEnvironment,
+		[
+			"check",
+			copy,
+			"snapshot"
+		]
+	);
 }
 
-result = checkChanged( "zip-changed", function( copy ) {
-	fileWrite( copy & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip", repeatString( "zip bytez ", 1000 ) );
-} );
-testkit.check( "check refuses a zip that is not the one the catalog names", result.exitCode == 1 && find( "FAIL the image zip does not have the SHA-256", result.output ) > 0 );
-result = checkChanged( "engine-missing", function( copy ) {
-	fileDelete( copy & "/engine/installer-v0.9.2.tar.gz" );
-} );
-testkit.check( "check refuses a missing engine", result.exitCode == 1 && find( "FAIL the engine: no file at", result.output ) > 0 );
-result = checkChanged( "stray", function( copy ) {
-	directoryCreate( copy & "/private" );
-} );
-testkit.check( "check refuses a folder the catalog does not name", result.exitCode == 1 && find( "FAIL the upload folder holds private", result.output ) > 0 );
-result = checkChanged( "record-missing", function( copy ) {
-	fileDelete( copy & "/1.1.0-snapshot/PACKAGES" );
-} );
-testkit.check( "check refuses an image folder without its record", result.exitCode == 1 && find( "has no PACKAGES", result.output ) > 0 );
-result = checkChanged( "catalog-changed", function( copy ) {
-	fileWrite( copy & "/snapshot/catalog.json", replace( fileRead( copy & "/snapshot/catalog.json" ), """sequence"": 1", """sequence"": 2" ) );
-} );
-testkit.check( "check refuses a catalog changed after signing", result.exitCode == 1 && find( "FAIL the catalog's signature does not check", result.output ) > 0 );
+result = checkChanged(
+	"zip-changed",
+	function( copy ) {
+		fileWrite(
+			copy & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip",
+			repeatString( "zip bytez ", 1000 )
+		);
+	}
+);
+testkit.check(
+	"check refuses a zip that is not the one the catalog names",
+	result.exitCode == 1 &&
+		find(
+				"FAIL the image zip does not have the SHA-256",
+				result.output
+			) >
+			0
+);
+result = checkChanged(
+	"engine-missing",
+	function( copy ) {
+		fileDelete( copy & "/engine/installer-v0.9.2.tar.gz" );
+	}
+);
+testkit.check(
+	"check refuses a missing engine",
+	result.exitCode == 1 && find( "FAIL the engine: no file at", result.output ) > 0
+);
+result = checkChanged(
+	"stray",
+	function( copy ) {
+		directoryCreate( copy & "/private" );
+	}
+);
+testkit.check(
+	"check refuses a folder the catalog does not name",
+	result.exitCode == 1 &&
+		find(
+				"FAIL the upload folder holds private",
+				result.output
+			) >
+			0
+);
+result = checkChanged(
+	"record-missing",
+	function( copy ) {
+		fileDelete( copy & "/1.1.0-snapshot/PACKAGES" );
+	}
+);
+testkit.check(
+	"check refuses an image folder without its record",
+	result.exitCode == 1 && find( "has no PACKAGES", result.output ) > 0
+);
+result = checkChanged(
+	"catalog-changed",
+	function( copy ) {
+		fileWrite(
+			copy & "/snapshot/catalog.json",
+			replace(
+				fileRead( copy & "/snapshot/catalog.json" ),
+				"""sequence"": 1",
+				"""sequence"": 2"
+			)
+		);
+	}
+);
+testkit.check(
+	"check refuses a catalog changed after signing",
+	result.exitCode == 1 &&
+		find(
+				"FAIL the catalog's signature does not check",
+				result.output
+			) >
+			0
+);
 otherLock = work & "/other-engine.json";
-fileWrite( otherLock, serializeJSON( { "version": "0.9.3", "url": "https://cdn.asahilinux.org/installer/installer-v0.9.3.tar.gz", "sha256": repeatString( "a", 64 ), "bytes": 5 } ) );
-result = runScript( publishScript, { ENGINE_LOCK: otherLock, PUBLIC_KEY: publicKeyFile }, [ "check", out, "snapshot" ] );
-testkit.check( "check refuses a catalog whose engine is not the pinned one", result.exitCode == 1 && find( "FAIL the catalog's engine is not the pinned engine 0.9.3", result.output ) > 0 );
+fileWrite(
+	otherLock,
+	serializeJSON(
+		{
+			"version": "0.9.3",
+			"url": "https://cdn.asahilinux.org/installer/installer-v0.9.3.tar.gz",
+			"sha256": repeatString( "a", 64 ),
+			"bytes": 5
+		}
+	)
+);
+result = runScript(
+	publishScript,
+	{
+		ENGINE_LOCK: otherLock,
+		PUBLIC_KEY: publicKeyFile
+	},
+	[
+		"check",
+		out,
+		"snapshot"
+	]
+);
+testkit.check(
+	"check refuses a catalog whose engine is not the pinned one",
+	result.exitCode == 1 &&
+		find(
+				"FAIL the catalog's engine is not the pinned engine 0.9.3",
+				result.output
+			) >
+			0
+);
 
 // ---- stage refuses ----
-fileWrite( work & "/download/bad.tar.gz", repeatString( "engine ", 301 ) );
+fileWrite(
+	work & "/download/bad.tar.gz",
+	repeatString( "engine ", 301 )
+);
 environment = duplicate( stageEnvironment );
 environment.ENGINE_FILE = work & "/download/bad.tar.gz";
-result = runScript( publishScript, environment, [ "stage", work & "/bad" ] );
-testkit.check( "stage refuses an engine that is not the pinned one (exit 1)", result.exitCode == 1 && find( "FAIL the engine is", result.output ) > 0 );
-badSettings = [ { label: "a channel that is not stable or snapshot", change: { CHANNEL: "nightly" } }, { label: "the stable channel for a snapshot image", change: { CHANNEL: "stable" } }, { label: "a missing package folder", change: { PACKAGE_DIR: work & "/none" } }, { label: "a missing engine", change: { ENGINE_FILE: work & "/none.tar.gz" } }, { label: "a missing engine pin", change: { ENGINE_LOCK: work & "/none.json" } } ];
+result = runScript(
+	publishScript,
+	environment,
+	[ "stage", work & "/bad" ]
+);
+testkit.check(
+	"stage refuses an engine that is not the pinned one (exit 1)",
+	result.exitCode == 1 && find( "FAIL the engine is", result.output ) > 0
+);
+badSettings = [
+	{
+		label: "a channel that is not stable or snapshot",
+		change: { CHANNEL: "nightly" }
+	},
+	{
+		label: "the stable channel for a snapshot image",
+		change: { CHANNEL: "stable" }
+	},
+	{
+		label: "a missing package folder",
+		change: { PACKAGE_DIR: work & "/none" }
+	},
+	{
+		label: "a missing engine",
+		change: { ENGINE_FILE: work & "/none.tar.gz" }
+	},
+	{
+		label: "a missing engine pin",
+		change: { ENGINE_LOCK: work & "/none.json" }
+	}
+];
 for ( bad in badSettings ) {
 	environment = duplicate( stageEnvironment );
 	environment.append( bad.change );
-	testkit.check( "stage refuses " & bad.label & " (exit 2)", runScript( publishScript, environment, [ "stage", work & "/bad" ] ).exitCode == 2 );
+	testkit.check(
+		"stage refuses " & bad.label & " (exit 2)",
+		runScript(
+				publishScript,
+				environment,
+				[ "stage", work & "/bad" ]
+			).exitCode ==
+			2
+	);
 }
 fileMove( packageFolder & "/IMAGE", work & "/IMAGE" );
-testkit.check( "stage refuses a package without IMAGE (exit 2)", runScript( publishScript, stageEnvironment, [ "stage", work & "/bad" ] ).exitCode == 2 );
+testkit.check(
+	"stage refuses a package without IMAGE (exit 2)",
+	runScript(
+			publishScript,
+			stageEnvironment,
+			[ "stage", work & "/bad" ]
+		).exitCode ==
+		2
+);
 fileMove( work & "/IMAGE", packageFolder & "/IMAGE" );
-testkit.check( "nothing is staged for bad input", !directoryExists( work & "/bad" ) );
+testkit.check(
+	"nothing is staged for bad input",
+	!directoryExists( work & "/bad" )
+);
 
 // ---- record ----
 revision = repeatString( "c", 40 );
 latestFile = work & "/latest.json";
-fileWrite( latestFile, serializeJSON( { "stable": { "aarch64": { "version": "1.0.0", "revision": repeatString( "d", 40 ) } } } ) );
-result = runScript( publishScript, { REVISION: revision, LATEST: latestFile, BUILD: "7", BUILT: "2027-01-15T09:00:00Z", BXOS: "1.1.0-snapshot+500", CI_RUN: "123" }, [ "record", out, "snapshot" ] );
+fileWrite(
+	latestFile,
+	serializeJSON(
+		{
+			"stable": {
+				"aarch64": {
+					"version": "1.0.0",
+					"revision": repeatString( "d", 40 )
+				}
+			}
+		}
+	)
+);
+result = runScript(
+	publishScript,
+	{
+		REVISION: revision,
+		LATEST: latestFile,
+		BUILD: "7",
+		BUILT: "2027-01-15T09:00:00Z",
+		BXOS: "1.1.0-snapshot+500",
+		CI_RUN: "123"
+	},
+	[
+		"record",
+		out,
+		"snapshot"
+	]
+);
 testkit.check( "record succeeds", result.exitCode == 0 );
 latest = deserializeJSON( fileRead( out & "/latest.json" ) );
-testkit.check( "latest.json names this image on the snapshot channel, with the commit the nightly plan compares", latest.snapshot.aarch64.version == "1.1.0-snapshot" && latest.snapshot.aarch64.revision == revision && latest.snapshot.aarch64.sequence == 1 && latest.snapshot.aarch64.package == base & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip" && latest.snapshot.aarch64.engine == "0.9.2" );
-testkit.check( "latest.json keeps the other channel", latest.stable.aarch64.version == "1.0.0" );
-testkit.check( "check still accepts the folder with latest.json in it", runScript( publishScript, checkEnvironment, [ "check", out, "snapshot" ] ).exitCode == 0 );
-testkit.check( "record refuses a revision that is not a commit id (exit 2)", runScript( publishScript, { REVISION: "main" }, [ "record", out, "snapshot" ] ).exitCode == 2 );
+testkit.check(
+	"latest.json names this image on the snapshot channel, with the commit the nightly plan compares",
+	latest
+							.snapshot
+							.aarch64
+							.version ==
+						"1.1.0-snapshot" &&
+					latest
+							.snapshot
+							.aarch64
+							.revision ==
+						revision &&
+				latest
+						.snapshot
+						.aarch64
+						.sequence ==
+					1 &&
+			latest
+					.snapshot
+					.aarch64
+					.package ==
+				base & "/1.1.0-snapshot/bxos-mac-1.1.0-snapshot.zip" &&
+		latest
+				.snapshot
+				.aarch64
+				.engine ==
+			"0.9.2"
+);
+testkit.check(
+	"latest.json keeps the other channel",
+	latest
+			.stable
+			.aarch64
+			.version ==
+		"1.0.0"
+);
+testkit.check(
+	"check still accepts the folder with latest.json in it",
+	runScript(
+			publishScript,
+			checkEnvironment,
+			[
+				"check",
+				out,
+				"snapshot"
+			]
+		).exitCode ==
+		0
+);
+testkit.check(
+	"record refuses a revision that is not a commit id (exit 2)",
+	runScript(
+			publishScript,
+			{ REVISION: "main" },
+			[
+				"record",
+				out,
+				"snapshot"
+			]
+		).exitCode ==
+		2
+);
 
 // ---- the next run: the published catalog and its signature give the next sequence ----
 next = work & "/next";
-directoryCreate( next, true, true );
-fileCopy( out & "/snapshot/catalog.json", next & "/catalog.json" );
-fileCopy( out & "/snapshot/catalog.json.sig", next & "/catalog.json.sig" );
+directoryCreate(
+	next,
+	true,
+	true
+);
+fileCopy(
+	out & "/snapshot/catalog.json",
+	next & "/catalog.json"
+);
+fileCopy(
+	out & "/snapshot/catalog.json.sig",
+	next & "/catalog.json.sig"
+);
 environment = duplicate( catalogEnvironment );
 environment.PREVIOUS = next & "/catalog.json";
-result = runScript( catalogScript, environment, [ "build", work & "/publish2/snapshot" ] );
-testkit.check( "the next catalog on the channel, from the published one, has sequence 2", result.exitCode == 0 && deserializeJSON( fileRead( work & "/publish2/snapshot/catalog.json" ) ).sequence == 2 );
-testkit.check( "no command is a usage error (exit 2)", runScript( publishScript, {}, [] ).exitCode == 2 );
+result = runScript(
+	catalogScript,
+	environment,
+	[ "build", work & "/publish2/snapshot" ]
+);
+testkit.check(
+	"the next catalog on the channel, from the published one, has sequence 2",
+	result.exitCode == 0 &&
+		deserializeJSON(
+				fileRead( work & "/publish2/snapshot/catalog.json" )
+			).sequence ==
+			2
+);
+testkit.check(
+	"no command is a usage error (exit 2)",
+	runScript(
+			publishScript,
+			{},
+			[]
+		).exitCode ==
+		2
+);
 
 testkit.done();

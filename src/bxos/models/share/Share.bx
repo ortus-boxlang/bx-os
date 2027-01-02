@@ -42,14 +42,43 @@ class extends="bxos.core.BaseModel" {
 	function choose( folder ) {
 		var argv = [];
 		if ( variables.proc.has( "kdialog" ) )
-			argv = arguments.folder ? [ "kdialog", "--getexistingdirectory", "." ] : [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
+			argv = arguments.folder
+				? [
+					"kdialog",
+					"--getexistingdirectory",
+					"."
+				]
+				: [
+					"kdialog",
+					"--getopenfilename",
+					".",
+					"--multiple",
+					"--separate-output"
+				];
 		else if ( variables.proc.has( "zenity" ) )
-			argv = arguments.folder ? [ "zenity", "--file-selection", "--directory" ] : [ "zenity", "--file-selection", "--multiple", "--separator=" & char( 10 ) ];
+			argv = arguments.folder
+				? [
+					"zenity",
+					"--file-selection",
+					"--directory"
+				]
+				: [
+					"zenity",
+					"--file-selection",
+					"--multiple",
+					"--separator=" & char( 10 )
+				];
 		else
-			return { error: "no file chooser: give the path (bxos share file PATH), or install zenity", paths: [] };
+			return {
+				error: "no file chooser: give the path (bxos share file PATH), or install zenity",
+				paths: []
+			};
 		var r = variables.proc.exec( argv, 600 );
 		if ( r.exitCode != 0 )
-			return { error: "", paths: [] };
+			return {
+				error: "",
+				paths: []
+			};
 		return {
 			error: "",
 			paths: listToArray( trim( r.output ), char( 10 ) ).map( function( p ) {
@@ -89,22 +118,43 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
 	 */
-	function run( words, to, dry ) {
+	function run(
+		words,
+		to,
+		dry
+	) {
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
 		var rest = [];
 		for ( var i = 2; i <= arguments.words.len(); i++ )
 			rest.append( arguments.words[ i ] );
 		if ( verb == "receive" && !rest.len() )
 			return receive( arguments.dry );
-		if ( !arrayFind( [ "file", "folder", "clipboard" ], verb ) || ( verb == "clipboard" && rest.len() ) || ( verb == "folder" && rest.len() > 1 ) )
-			return variables.out.usage( "Usage: bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE] | receive" );
+		if (
+			!arrayFind(
+						[
+							"file",
+							"folder",
+							"clipboard"
+						],
+						verb
+					) ||
+					( verb == "clipboard" && rest.len() ) ||
+				( verb == "folder" && rest.len() > 1 )
+		)
+			return variables.out.usage(
+				"Usage: bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE] | receive"
+			);
 		if ( !variables.proc.has( "localsend-cli" ) )
 			return variables.out.precondition( cliMissing() );
 		var paths = rest;
 		if ( verb == "clipboard" ) {
 			if ( !variables.proc.has( "wl-paste" ) )
 				return variables.out.precondition( "wl-paste is not installed (wl-clipboard)" );
-			var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-clipboard-" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" ) & ".txt";
+			var tmp = reReplace(
+				getTempDirectory(),
+				"/+$",
+				""
+			) & "/bxos-clipboard-" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" ) & ".txt";
 			if ( !arguments.dry ) {
 				var c = variables.proc.exec( [ "wl-paste", "--no-newline" ], 10 );
 				if ( c.exitCode != 0 )
@@ -117,24 +167,55 @@ class extends="bxos.core.BaseModel" {
 			if ( len( ch.error ) )
 				return variables.out.precondition( ch.error );
 			if ( !ch.paths.len() )
-				return variables.out.say( "ok", { sent: false }, false, [ "Nothing chosen." ] );
+				return variables.out.say(
+					"ok",
+					{ sent: false },
+					false,
+					[ "Nothing chosen." ]
+				);
 			paths = ch.paths;
 		}
 		for ( var p in paths )
 			if ( !arguments.dry && verb != "clipboard" && !fileExists( p ) && !directoryExists( p ) )
 				return variables.out.precondition( p & " was not found" );
 		var argv = sendArgv( paths, arguments.to );
-		var data = { what: verb, paths: paths, to: arguments.to, command: argv.toList( " " ) };
+		var data = {
+			what: verb,
+			paths: paths,
+			to: arguments.to,
+			command: argv.toList( " " )
+		};
 		if ( arguments.dry )
-			return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was changed." ], true );
+			return variables.out.say(
+				"ok",
+				data,
+				false,
+				[ "Dry run: " & argv.toList( " " ), "Nothing was changed." ],
+				true
+			);
 		// interactive: the device list and the progress are LocalSend's own, on this terminal
-		var run = [ "sh", "-c", "exec ""$@"" < /dev/tty > /dev/tty 2>&1", "_" ];
+		var run = [
+			"sh",
+			"-c",
+			"exec ""$@"" < /dev/tty > /dev/tty 2>&1",
+			"_"
+		];
 		for ( var a in argv )
 			run.append( a );
 		var r = variables.proc.exec( run, 3600 );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", data, false, [ "error: localsend-cli exited " & r.exitCode ] );
-		return variables.out.say( "ok", data, false, [ "Sent." ] );
+			return variables.out.say(
+				"failed",
+				data,
+				false,
+				[ "error: localsend-cli exited " & r.exitCode ]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ "Sent." ]
+		);
 	}
 
 	/**
@@ -146,10 +227,30 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function receive( dry ) {
 		if ( !variables.proc.has( "localsend" ) )
-			return variables.out.precondition( "LocalSend is not installed: bxos install localsend" );
+			return variables.out.precondition(
+				"LocalSend is not installed: bxos install localsend"
+			);
 		if ( arguments.dry )
-			return variables.out.say( "ok", {}, false, [ "Dry run: would open LocalSend to receive", "Nothing was changed." ], true );
-		variables.proc.exec( [ "sh", "-c", "setsid localsend >/dev/null 2>&1 &" ], 10 );
-		return variables.out.say( "ok", { opened: true }, false, [ "LocalSend is open: send from the other device to this one." ] );
+			return variables.out.say(
+				"ok",
+				{},
+				false,
+				[ "Dry run: would open LocalSend to receive", "Nothing was changed." ],
+				true
+			);
+		variables.proc.exec(
+			[
+				"sh",
+				"-c",
+				"setsid localsend >/dev/null 2>&1 &"
+			],
+			10
+		);
+		return variables.out.say(
+			"ok",
+			{ opened: true },
+			false,
+			[ "LocalSend is open: send from the other device to this one." ]
+		);
 	}
 }

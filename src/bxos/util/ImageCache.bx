@@ -26,8 +26,16 @@ class ImageCache {
 		variables.environ = new bxos.util.Env();
 		variables.opts = arguments.opts;
 		variables.maxBytes = arguments.opts.maxBytes ?: 5242880;
-		variables.capKb = arguments.opts.capKb ?: int( val( variables.environ.named( "imageCapKb", "204800" ) ) );
-		variables.maxTime = arguments.opts.maxTime ?: int( val( variables.environ.named( "imageMaxTime", "15" ) ) );
+		variables.capKb = arguments.opts.capKb ?:
+			int(
+				val(
+					variables.environ.named( "imageCapKb", "204800" )
+				)
+			);
+		variables.maxTime = arguments.opts.maxTime ?:
+			int(
+				val( variables.environ.named( "imageMaxTime", "15" ) )
+			);
 		variables.failSeconds = 6 * 3600;
 		variables.pendingSeconds = max( 60, variables.maxTime * 4 );
 		return this;
@@ -54,7 +62,12 @@ class ImageCache {
 	 * @return The path under base()/images.
 	 */
 	function dir( kind ) {
-		return base() & "/images/" & reReplace( arguments.kind, "[^a-z0-9_-]", "", "all" );
+		return base() & "/images/" & reReplace(
+			arguments.kind,
+			"[^a-z0-9_-]",
+			"",
+			"all"
+		);
 	}
 
 	/**
@@ -88,7 +101,13 @@ class ImageCache {
 		var u = arguments.url;
 		if ( left( u, 8 ) == "https://" && len( u ) < 2000 && !reFind( "[\s'" & char( 34 ) & "]", u ) )
 			return true;
-		return ( ( variables.opts.allowHttp ?: false ) || variables.environ.named( "imageAllowHttp", "" ) == "1" ) && left( u, 7 ) == "http://" && len( u ) < 2000 && !reFind( "[\s'" & char( 34 ) & "]", u );
+		return (
+						( variables.opts.allowHttp ?: false ) ||
+							variables.environ.named( "imageAllowHttp", "" ) == "1"
+					) &&
+					left( u, 7 ) == "http://" &&
+				len( u ) < 2000 &&
+			!reFind( "[\s'" & char( 34 ) & "]", u );
 	}
 
 	/**
@@ -101,7 +120,12 @@ class ImageCache {
 	 */
 	function cachedPath( url, kind ) {
 		var stem = dir( arguments.kind ) & "/" & key( arguments.url );
-		for ( var ext in [ "png", "jpg", "webp", "gif" ] )
+		for ( var ext in [
+			"png",
+			"jpg",
+			"webp",
+			"gif"
+		] )
 			if ( fileExists( stem & "." & ext ) )
 				return stem & "." & ext;
 		return "";
@@ -183,8 +207,39 @@ class ImageCache {
 	 * @return The script text.
 	 */
 	function script() {
-		var lines = [ "url=$1; dir=$2; stem=$3; cap=$4; maxb=$5; now=$6; mt=$7; tmp=^$dir/.$stem.part^", "mkdir -p ^$dir^ || exit 0", "echo $now > ^$dir/$stem.pending^", "fail() { rm -f ^$tmp^ ^$dir/$stem.pending^; echo $now > ^$dir/$stem.fail^; exit 0; }", "curl -fsSL --connect-timeout 5 --max-time $mt --max-filesize $maxb --proto '=https,http' --proto-redir '=https' -o ^$tmp^ ^$url^ >/dev/null 2>&1 || fail", "size=$(wc -c < ^$tmp^ 2>/dev/null || echo 0)", "[ ^$size^ -gt 0 ] && [ ^$size^ -le ^$maxb^ ] || fail", "magic=$(head -c 12 ^$tmp^ | od -An -tx1 | tr -d '[:space:]')", "case ^$magic^ in", "  89504e47*) ext=png ;;", "  ffd8ff*) ext=jpg ;;", "  47494638*) ext=gif ;;", "  52494646????????57454250) ext=webp ;;", "  *) fail ;;", "esac", "mv -f ^$tmp^ ^$dir/$stem.$ext^ && rm -f ^$dir/$stem.pending^ ^$dir/$stem.fail^", "root=$(dirname ^$dir^)", "total=$(du -sk ^$root^ 2>/dev/null | cut -f1)", "while [ ^${total:-0}^ -gt ^$cap^ ]; do", "  oldest=$(find ^$root^ -type f ! -name '*.fail' ! -name '*.pending' -exec stat -c '%Y %n' {} + 2>/dev/null | sort -n | head -n 1 | cut -d' ' -f2-)", "  [ -n ^$oldest^ ] || break", "  rm -f ^$oldest^", "  total=$(du -sk ^$root^ 2>/dev/null | cut -f1)", "done", "exit 0" ];
-		return replace( lines.toList( char( 10 ) ), "^", char( 34 ), "all" );
+		var lines = [
+			"url=$1; dir=$2; stem=$3; cap=$4; maxb=$5; now=$6; mt=$7; tmp=^$dir/.$stem.part^",
+			"mkdir -p ^$dir^ || exit 0",
+			"echo $now > ^$dir/$stem.pending^",
+			"fail() { rm -f ^$tmp^ ^$dir/$stem.pending^; echo $now > ^$dir/$stem.fail^; exit 0; }",
+			"curl -fsSL --connect-timeout 5 --max-time $mt --max-filesize $maxb --proto '=https,http' --proto-redir '=https' -o ^$tmp^ ^$url^ >/dev/null 2>&1 || fail",
+			"size=$(wc -c < ^$tmp^ 2>/dev/null || echo 0)",
+			"[ ^$size^ -gt 0 ] && [ ^$size^ -le ^$maxb^ ] || fail",
+			"magic=$(head -c 12 ^$tmp^ | od -An -tx1 | tr -d '[:space:]')",
+			"case ^$magic^ in",
+			"  89504e47*) ext=png ;;",
+			"  ffd8ff*) ext=jpg ;;",
+			"  47494638*) ext=gif ;;",
+			"  52494646????????57454250) ext=webp ;;",
+			"  *) fail ;;",
+			"esac",
+			"mv -f ^$tmp^ ^$dir/$stem.$ext^ && rm -f ^$dir/$stem.pending^ ^$dir/$stem.fail^",
+			"root=$(dirname ^$dir^)",
+			"total=$(du -sk ^$root^ 2>/dev/null | cut -f1)",
+			"while [ ^${total:-0}^ -gt ^$cap^ ]; do",
+			"  oldest=$(find ^$root^ -type f ! -name '*.fail' ! -name '*.pending' -exec stat -c '%Y %n' {} + 2>/dev/null | sort -n | head -n 1 | cut -d' ' -f2-)",
+			"  [ -n ^$oldest^ ] || break",
+			"  rm -f ^$oldest^",
+			"  total=$(du -sk ^$root^ 2>/dev/null | cut -f1)",
+			"done",
+			"exit 0"
+		];
+		return replace(
+			lines.toList( char( 10 ) ),
+			"^",
+			char( 34 ),
+			"all"
+		);
 	}
 
 	/**
@@ -197,9 +252,35 @@ class ImageCache {
 	 */
 	function start( url, kind ) {
 		var d = dir( arguments.kind );
-		directoryCreate( d, true, true );
+		directoryCreate(
+			d,
+			true,
+			true
+		);
 		// the script runs detached: stdin, stdout and stderr are closed so this call returns at once
-		var outer = replace( "nohup sh -c ^$1^ _ ^$2^ ^$3^ ^$4^ ^$5^ ^$6^ ^$7^ ^$8^ >/dev/null 2>&1 </dev/null &", "^", char( 34 ), "all" );
-		systemExecute( "sh", [ "-c", outer, "_", script(), arguments.url, d, key( arguments.url ), variables.capKb, variables.maxBytes, now(), variables.maxTime ], 10, false );
+		var outer = replace(
+			"nohup sh -c ^$1^ _ ^$2^ ^$3^ ^$4^ ^$5^ ^$6^ ^$7^ ^$8^ >/dev/null 2>&1 </dev/null &",
+			"^",
+			char( 34 ),
+			"all"
+		);
+		systemExecute(
+			"sh",
+			[
+				"-c",
+				outer,
+				"_",
+				script(),
+				arguments.url,
+				d,
+				key( arguments.url ),
+				variables.capKb,
+				variables.maxBytes,
+				now(),
+				variables.maxTime
+			],
+			10,
+			false
+		);
 	}
 }

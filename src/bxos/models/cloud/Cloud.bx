@@ -68,9 +68,15 @@ class extends="bxos.core.BaseModel" {
 		var r = variables.proc.exec( [ "rclone", "listremotes" ], 20 );
 		if ( r.exitCode != 0 )
 			return [];
-		return listToArray( r.output, char( 10 ) ).map( function( l ) {
-			return reReplace( trim( l ), ":$", "" );
-		} ).filter( function( l ) {
+		return listToArray( r.output, char( 10 ) ).map(
+			function( l ) {
+				return reReplace(
+					trim( l ),
+					":$",
+					""
+				);
+			}
+		).filter( function( l ) {
 			return len( l ) > 0;
 		} );
 	}
@@ -85,7 +91,12 @@ class extends="bxos.core.BaseModel" {
 	function needRclone( cmd ) {
 		if ( variables.proc.has( "rclone" ) )
 			return "";
-		return variables.out.say( "precondition", { error: "rclone is not installed" }, false, [ "error: rclone is not installed. Install: bxos install rclone fuse3" ] );
+		return variables.out.say(
+			"precondition",
+			{ error: "rclone is not installed" },
+			false,
+			[ "error: rclone is not installed. Install: bxos install rclone fuse3" ]
+		);
 	}
 
 	/**
@@ -99,7 +110,12 @@ class extends="bxos.core.BaseModel" {
 		if ( !isSimpleValue( n ) )
 			return n;
 		var rows = remotes();
-		return variables.out.say( "ok", { remotes: rows }, false, rows.len() ? rows : [ "No remotes yet. Add one: bxos cloud configure" ] );
+		return variables.out.say(
+			"ok",
+			{ remotes: rows },
+			false,
+			rows.len() ? rows : [ "No remotes yet. Add one: bxos cloud configure" ]
+		);
 	}
 
 	/**
@@ -109,8 +125,21 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function configure() {
 		if ( !variables.proc.has( "rclone" ) )
-			preconditionError( "rclone is not installed. Install: bxos install rclone fuse3" );
-		var r = systemExecute( "rclone", [ "config" ], 0, false, ".", "", "", true, {}, true );
+			preconditionError(
+				"rclone is not installed. Install: bxos install rclone fuse3"
+			);
+		var r = systemExecute(
+			"rclone",
+			[ "config" ],
+			0,
+			false,
+			".",
+			"",
+			"",
+			true,
+			{},
+			true
+		);
 		return r.exitCode;
 	}
 
@@ -124,7 +153,34 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function unitText( name, dir ) {
 		var nl = char( 10 );
-		return new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=rclone mount of " & arguments.name & " (bxos)", "After=network-online.target", "Wants=network-online.target" ] }, { name: "Service", lines: [ "Type=notify", "ExecStartPre=/usr/bin/mkdir -p " & arguments.dir, "ExecStart=/usr/bin/rclone mount " & arguments.name & ": " & arguments.dir & " --vfs-cache-mode writes", "ExecStop=/usr/bin/fusermount3 -u " & arguments.dir, "Restart=on-failure", "RestartSec=10" ] }, { name: "Install", lines: [ "WantedBy=default.target" ] } ], "Written by bxos (cloud mount). Edit it freely: BxOS will not overwrite a changed file." );
+		return new bxos.util.SystemdUnit().render(
+			[
+				{
+					name: "Unit",
+					lines: [
+						"Description=rclone mount of " & arguments.name & " (bxos)",
+						"After=network-online.target",
+						"Wants=network-online.target"
+					]
+				},
+				{
+					name: "Service",
+					lines: [
+						"Type=notify",
+						"ExecStartPre=/usr/bin/mkdir -p " & arguments.dir,
+						"ExecStart=/usr/bin/rclone mount " & arguments.name & ": " & arguments.dir & " --vfs-cache-mode writes",
+						"ExecStop=/usr/bin/fusermount3 -u " & arguments.dir,
+						"Restart=on-failure",
+						"RestartSec=10"
+					]
+				},
+				{
+					name: "Install",
+					lines: [ "WantedBy=default.target" ]
+				}
+			],
+			"Written by bxos (cloud mount). Edit it freely: BxOS will not overwrite a changed file."
+		);
 	}
 
 	// `cloud mount NAME [--path=DIR] [--yes]`
@@ -137,34 +193,107 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result struct. Codes: usage for a bad name, precondition (rclone or fuse3 missing, unknown remote, bad path, unit changed by you), failed when a step fails, plan without yes, ok when mounted.
 	 */
-	function mount( name, path, yes ) {
+	function mount(
+		name,
+		path,
+		yes
+	) {
 		var cmd = "cloud mount";
 		if ( !new bxos.util.Names().valid( "label", arguments.name ) )
-			return variables.out.say( "usage", { error: "Bad name" }, false, [ "error: a remote name is letters, digits, - and _" ] );
+			return variables.out.say(
+				"usage",
+				{ error: "Bad name" },
+				false,
+				[ "error: a remote name is letters, digits, - and _" ]
+			);
 		var n = needRclone( cmd );
 		if ( !isSimpleValue( n ) )
 			return n;
 		if ( !variables.proc.has( "fusermount3" ) )
-			return variables.out.say( "precondition", { error: "fuse3 is not installed" }, false, [ "error: fuse3 is not installed (rclone mount needs it). Install: bxos install fuse3" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "fuse3 is not installed" },
+				false,
+				[ "error: fuse3 is not installed (rclone mount needs it). Install: bxos install fuse3" ]
+			);
 		if ( !arrayFind( remotes(), arguments.name ) )
-			return variables.out.say( "precondition", { error: "Unknown remote" }, false, [ "error: rclone has no remote called " & arguments.name & ". Add it: bxos cloud configure" ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "Unknown remote" },
+				false,
+				[ "error: rclone has no remote called " & arguments.name & ". Add it: bxos cloud configure" ]
+			);
 		var dir = len( arguments.path ) ? arguments.path : defaultDir( arguments.name );
 		if ( find( " ", dir ) || find( char( 34 ), dir ) || find( char( 39 ), dir ) || left( dir, 1 ) != "/" )
-			return variables.out.say( "precondition", { error: "Bad path" }, false, [ "error: the folder must be an absolute path without spaces or quotes" ] );
-		var entry = { name: "cloud-" & arguments.name, target: unitDir() & "/" & unitName( arguments.name ), mode: "644", content: unitText( arguments.name, dir ) };
+			return variables.out.say(
+				"precondition",
+				{ error: "Bad path" },
+				false,
+				[ "error: the folder must be an absolute path without spaces or quotes" ]
+			);
+		var entry = {
+			name: "cloud-" & arguments.name,
+			target: unitDir() & "/" & unitName( arguments.name ),
+			mode: "644",
+			content: unitText( arguments.name, dir )
+		};
 		var state = variables.config.configState( entry );
-		var data = { remote: arguments.name, folder: dir, unit: entry.target };
+		var data = {
+			remote: arguments.name,
+			folder: dir,
+			unit: entry.target
+		};
 		if ( state == "drifted" || state == "blocked" )
-			return variables.out.say( "precondition", data, false, [ "error: " & entry.target & " was changed by you, so it was kept. Unmount it first (bxos cloud unmount " & arguments.name & " --yes) and delete the file to start over." ] );
+			return variables.out.say(
+				"precondition",
+				data,
+				false,
+				[
+					"error: " & entry.target & " was changed by you, so it was kept. Unmount it first (bxos cloud unmount " & arguments.name & " --yes) and delete the file to start over."
+				]
+			);
 		if ( !arguments.yes )
-			return variables.out.plan( "mount " & arguments.name & ": at " & dir & " through the user service " & unitName( arguments.name ) & " (starts at every login).", data, false );
-		if ( variables.config.configWrite( entry, entry.content, "apply", true, false ) != 0 )
-			return variables.out.say( "failed", data, false, [ "error: could not write " & entry.target ] );
+			return variables.out.plan(
+				"mount " & arguments.name & ": at " & dir & " through the user service " & unitName(
+					arguments.name
+				) & " (starts at every login).",
+				data,
+				false
+			);
+		if (
+			variables.config.configWrite(
+					entry,
+					entry.content,
+					"apply",
+					true,
+					false
+				) !=
+				0
+		)
+			return variables.out.say(
+				"failed",
+				data,
+				false,
+				[ "error: could not write " & entry.target ]
+			);
 		variables.systemd.reload( true );
 		var r = variables.systemd.enable( unitName( arguments.name ), true );
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", variables.text.merge( data, { error: trim( r.output ) } ), false, [ "error: could not start the mount: " & trim( r.output ), "See: journalctl --user -u " & unitName( arguments.name ) ] );
-		return variables.out.say( "ok", data, false, [ arguments.name & " is mounted at " & dir & " and will be again at every login." ] );
+			return variables.out.say(
+				"failed",
+				variables.text.merge( data, { error: trim( r.output ) } ),
+				false,
+				[
+					"error: could not start the mount: " & trim( r.output ),
+					"See: journalctl --user -u " & unitName( arguments.name )
+				]
+			);
+		return variables.out.say(
+			"ok",
+			data,
+			false,
+			[ arguments.name & " is mounted at " & dir & " and will be again at every login." ]
+		);
 	}
 
 	// `cloud unmount NAME [--yes]`
@@ -179,27 +308,71 @@ class extends="bxos.core.BaseModel" {
 	function unmount( name, yes ) {
 		var cmd = "cloud unmount";
 		if ( !new bxos.util.Names().valid( "label", arguments.name ) )
-			return variables.out.say( "usage", { error: "Bad name" }, false, [ "error: bad name" ] );
+			return variables.out.say(
+				"usage",
+				{ error: "Bad name" },
+				false,
+				[ "error: bad name" ]
+			);
 		var unit = unitDir() & "/" & unitName( arguments.name );
 		if ( !fileExists( unit ) )
-			return variables.out.say( "precondition", { error: "No such mount" }, false, [ "error: BxOS has no mount for " & arguments.name ] );
+			return variables.out.say(
+				"precondition",
+				{ error: "No such mount" },
+				false,
+				[ "error: BxOS has no mount for " & arguments.name ]
+			);
 		if ( !arguments.yes )
-			return variables.out.plan( "stop and disable " & unitName( arguments.name ) & ".", { remote: arguments.name }, false );
-		var r = variables.systemd.disable( unitName( arguments.name ), true, 60 );
+			return variables.out.plan(
+				"stop and disable " & unitName( arguments.name ) & ".",
+				{ remote: arguments.name },
+				false
+			);
+		var r = variables.systemd.disable(
+			unitName( arguments.name ),
+			true,
+			60
+		);
 		if ( r.exitCode != 0 )
-			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
+			return variables.out.say(
+				"failed",
+				{ error: trim( r.output ) },
+				false,
+				[ "error: " & trim( r.output ) ]
+			);
 		var m = reFind( "--vfs-cache-mode writes", fileRead( unit ) );
 		var dirLine = "";
 		for ( var line in listToArray( fileRead( unit ), char( 10 ) ) )
 			if ( left( line, 10 ) == "ExecStart=" )
 				dirLine = line;
-		var folder = len( dirLine ) ? listLast( replace( dirLine, " --vfs-cache-mode writes", "" ), " " ) : "";
+		var folder = len( dirLine )
+			? listLast(
+				replace(
+					dirLine,
+					" --vfs-cache-mode writes",
+					""
+				),
+				" "
+			)
+			: "";
 		var clean = len( folder ) && fileRead( unit ) == unitText( arguments.name, folder );
 		if ( clean ) {
 			fileDelete( unit );
 			variables.systemd.reload( true );
 		}
-		return variables.out.say( "ok", { remote: arguments.name, unit_removed: clean }, false, [ arguments.name & " was unmounted." & ( clean ? "" : " The unit file was kept because you changed it." ) ] );
+		return variables.out.say(
+			"ok",
+			{
+				remote: arguments.name,
+				unit_removed: clean
+			},
+			false,
+			[
+				arguments.name & " was unmounted." & (
+					clean ? "" : " The unit file was kept because you changed it."
+				)
+			]
+		);
 	}
 
 	// `cloud status`
@@ -211,20 +384,35 @@ class extends="bxos.core.BaseModel" {
 	function status() {
 		var rows = [];
 		if ( directoryExists( unitDir() ) )
-			for ( var f in directoryList( unitDir(), false, "name" ) ) {
+			for ( var f in directoryList(
+				unitDir(),
+				false,
+				"name"
+			) ) {
 				if ( left( f, 11 ) != "bxos-cloud-" || right( f, 8 ) != ".service" )
 					continue;
-				var n = mid( f, 12, len( f ) - 19 );
-				rows.append( { remote: n, active: variables.systemd.isActive( f, true ) } );
+				var n = mid(
+					f,
+					12,
+					len( f ) - 19
+				);
+				rows.append(
+					{
+						remote: n,
+						active: variables.systemd.isActive( f, true )
+					}
+				);
 			}
 		return variables.out.say(
 			"ok",
 			{ mounts: rows },
 			false,
 			rows.len()
-				? rows.map( function( r ) {
-					return r.remote & "  " & ( r.active ? "mounted" : "not running" );
-				} )
+				? rows.map(
+					function( r ) {
+						return r.remote & "  " & ( r.active ? "mounted" : "not running" );
+					}
+				)
 				: [ "No cloud mounts. Add one: bxos cloud mount NAME" ]
 		);
 	}

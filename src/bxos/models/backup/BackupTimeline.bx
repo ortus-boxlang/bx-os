@@ -39,8 +39,16 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The number of days.
 	 */
-	function daysFromCivil( y, m, d ) {
-		return new bxos.util.Clock().daysFromCivil( arguments.y, arguments.m, arguments.d );
+	function daysFromCivil(
+		y,
+		m,
+		d
+	) {
+		return new bxos.util.Clock().daysFromCivil(
+			arguments.y,
+			arguments.m,
+			arguments.d
+		);
 	}
 
 	/**
@@ -107,9 +115,23 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return A struct { id, time, epoch, label, tier, size, ...extra }.
 	 */
-	function point( id, time, label, now, size = 0, extra = {} ) {
+	function point(
+		id,
+		time,
+		label,
+		now,
+		size = 0,
+		extra = {}
+	) {
 		var e = arguments.extra.epoch ?: epoch( arguments.time );
-		var p = { id: arguments.id, time: left( arguments.time, 19 ), epoch: e, label: arguments.label, tier: tier( arguments.now - e ), size: arguments.size };
+		var p = {
+			id: arguments.id,
+			time: left( arguments.time, 19 ),
+			epoch: e,
+			label: arguments.label,
+			tier: tier( arguments.now - e ),
+			size: arguments.size
+		};
 		for ( var k in arguments.extra )
 			p[ k ] = arguments.extra[ k ];
 		return p;
@@ -138,22 +160,53 @@ class extends="bxos.core.BaseModel" {
 	 * @return The row { id, label, kind, target, points, error }.
 	 */
 	function systemRow( now ) {
-		var row = { id: "system", label: "System", kind: "system", target: "", points: [], error: "" };
+		var row = {
+			id: "system",
+			label: "System",
+			kind: "system",
+			target: "",
+			points: [],
+			error: ""
+		};
 		try {
 			var snapshots = new bxos.models.backup.BackupSnapshots( variables.runner );
 			var found = snapshots.tool() == "snapper" ? snapshots.allSnapshots() : [];
 			if ( found.len() ) {
 				// snapper writes the time on your clock, without saying which zone that is
-				var argv = [ "sh", "-c", "for text in ""$@""; do date -d ""$text"" +%s 2>/dev/null || echo 0; done", "sh" ];
+				var argv = [
+					"sh",
+					"-c",
+					"for text in ""$@""; do date -d ""$text"" +%s 2>/dev/null || echo 0; done",
+					"sh"
+				];
 				for ( var s in found )
 					argv.append( s.date );
-				var times = listToArray( new bxos.util.Proc( variables.runner ).exec( argv, 20 ).output & "", char( 10 ) );
+				var times = listToArray(
+					new bxos.util.Proc( variables.runner ).exec( argv, 20 ).output & "",
+					char( 10 )
+				);
 				for ( var i = 1; i <= found.len(); i++ ) {
 					var one = found[ i ];
-					var extra = { number: one.number, config: one.config };
+					var extra = {
+						number: one.number,
+						config: one.config
+					};
 					if ( val( times[ i ] ?: 0 ) > 0 )
 						extra.epoch = val( times[ i ] );
-					row.points.append( point( one.config & ":" & one.number, replace( one.date, " ", "T" ), len( one.description ) ? one.description : one.type, arguments.now, 0, extra ) );
+					row.points.append(
+						point(
+							one.config & ":" & one.number,
+							replace(
+								one.date,
+								" ",
+								"T"
+							),
+							len( one.description ) ? one.description : one.type,
+							arguments.now,
+							0,
+							extra
+						)
+					);
 				}
 			}
 		} catch ( any e ) {
@@ -171,10 +224,30 @@ class extends="bxos.core.BaseModel" {
 	 * @return The row { id, label, kind, target, points, error }.
 	 */
 	function configRow( now ) {
-		var row = { id: "config", label: "Config", kind: "config", target: "", points: [], error: "" };
+		var row = {
+			id: "config",
+			label: "Config",
+			kind: "config",
+			target: "",
+			points: [],
+			error: ""
+		};
 		try {
 			for ( var m in new bxos.models.backup.BackupConfig( variables.runner ).snapshots() )
-				row.points.append( point( m.id, m.time ?: "", m.reason ?: "", arguments.now, m.size ?: 0, { files: m.files ?: 0, packages: m.packages ?: 0, secrets: m.secrets ?: false } ) );
+				row.points.append(
+					point(
+						m.id,
+						m.time ?: "",
+						m.reason ?: "",
+						arguments.now,
+						m.size ?: 0,
+						{
+							files: m.files ?: 0,
+							packages: m.packages ?: 0,
+							secrets: m.secrets ?: false
+						}
+					)
+				);
 		} catch ( any e ) {
 			row.error = e.message;
 		}
@@ -199,8 +272,28 @@ class extends="bxos.core.BaseModel" {
 		arraySort( names, "text" );
 		for ( var n in names ) {
 			var t = s.targets[ n ];
-			var row = { id: "files-" & n, label: "Files " & n, kind: "files", target: n, type: t.type, points: [], error: "" };
-			var isRemote = arrayFind( [ "s3", "b2", "azure", "gs", "sftp", "rest", "rclone" ], t.type ) > 0;
+			var row = {
+				id: "files-" & n,
+				label: "Files " & n,
+				kind: "files",
+				target: n,
+				type: t.type,
+				points: [],
+				error: ""
+			};
+			var isRemote = arrayFind(
+					[
+						"s3",
+						"b2",
+						"azure",
+						"gs",
+						"sftp",
+						"rest",
+						"rclone"
+					],
+					t.type
+				) >
+				0;
 			if ( isRemote && arguments.localOnly ) {
 				row.error = "not read (--local)";
 				rows.append( row );
@@ -222,7 +315,11 @@ class extends="bxos.core.BaseModel" {
 				rows.append( row );
 				continue;
 			}
-			var r = data.restic( environment, [ "snapshots", "--json" ], 120 );
+			var r = data.restic(
+				environment,
+				[ "snapshots", "--json" ],
+				120
+			);
 			if ( r.exitCode != 0 ) {
 				row.error = trim( listFirst( trim( r.output ), char( 10 ) ) );
 				rows.append( row );
@@ -232,7 +329,20 @@ class extends="bxos.core.BaseModel" {
 				for ( var x in jsonDeserialize( r.output ) ) {
 					// a place can hold saves of the whole machine too; they have a row of their own
 					var isMachine = arrayFind( x.tags ?: [], "bxos-machine" ) > 0;
-					( isMachine ? machines : row.points ).append( point( x.short_id ?: left( x.id, 8 ), x.time ?: "", ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [], target: n } ) );
+					( isMachine ? machines : row.points ).append(
+						point(
+							x.short_id ?: left( x.id, 8 ),
+							x.time ?: "",
+							( x.paths ?: [] ).toList( ", " ),
+							arguments.now,
+							0,
+							{
+								host: x.hostname ?: "",
+								paths: x.paths ?: [],
+								target: n
+							}
+						)
+					);
 				}
 			} catch ( any e ) {
 				row.error = "could not read the snapshot list";
@@ -242,7 +352,16 @@ class extends="bxos.core.BaseModel" {
 		}
 		var place = ( s.machine ?: {} ).place ?: "";
 		if ( machines.len() || len( place ) )
-			rows.prepend( { id: "machine", label: "Whole machine", kind: "machine", target: place, points: sortNewestFirst( machines ), error: "" } );
+			rows.prepend(
+				{
+					id: "machine",
+					label: "Whole machine",
+					kind: "machine",
+					target: place,
+					points: sortNewestFirst( machines ),
+					error: ""
+				}
+			);
 		return rows;
 	}
 
@@ -264,9 +383,30 @@ class extends="bxos.core.BaseModel" {
 				var pts = [];
 				for ( var sh in structKeyArray( j.nas[ n ].shares ?: {} ) )
 					for ( var sy in ( j.nas[ n ].shares[ sh ].syncs ?: [] ) )
-						pts.append( point( sh & ":" & sy.time, sy.time, sy.source & " to " & sh, arguments.now, 0, { source: sy.source, share: sh } ) );
+						pts.append(
+							point(
+								sh & ":" & sy.time,
+								sy.time,
+								sy.source & " to " & sh,
+								arguments.now,
+								0,
+								{
+									source: sy.source,
+									share: sh
+								}
+							)
+						);
 				if ( pts.len() )
-					rows.append( { id: "mirror-" & n, label: "Mirror " & n, kind: "mirror", target: n, points: sortNewestFirst( pts ), error: "" } );
+					rows.append(
+						{
+							id: "mirror-" & n,
+							label: "Mirror " & n,
+							kind: "mirror",
+							target: n,
+							points: sortNewestFirst( pts ),
+							error: ""
+						}
+					);
 			}
 		} catch ( any e ) {
 
@@ -294,7 +434,11 @@ class extends="bxos.core.BaseModel" {
 		var total = 0;
 		for ( var x in rows )
 			total += x.points.len();
-		return { now: now, rows: rows, total: total };
+		return {
+			now: now,
+			rows: rows,
+			total: total
+		};
 	}
 
 	/**
@@ -308,9 +452,18 @@ class extends="bxos.core.BaseModel" {
 		var t = build( arguments.localOnly );
 		var lines = [];
 		for ( var r in t.rows ) {
-			var last = r.points.len() ? ago( t.now - r.points[ 1 ].epoch ) : ( len( r.error ) ? r.error : "none yet" );
-			lines.append( r.label & "   " & r.points.len() & " backups   latest: " & last );
+			var last = r.points.len()
+				? ago( t.now - r.points[ 1 ].epoch )
+				: ( len( r.error ) ? r.error : "none yet" );
+			lines.append(
+				r.label & "   " & r.points.len() & " backups   latest: " & last
+			);
 		}
-		return variables.out.say( "ok", t, false, lines );
+		return variables.out.say(
+			"ok",
+			t,
+			false,
+			lines
+		);
 	}
 }

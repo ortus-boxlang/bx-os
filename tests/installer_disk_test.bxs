@@ -10,13 +10,27 @@ runner = function( argv, timeout ) {
 	for ( k in answers )
 		if ( find( k, line ) && len( k ) > len( best ) )
 			best = k;
-	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 127, timeout: false, output: "" };
+	return len( best )
+		? {
+			exitCode: answers[ best ].code,
+			timeout: false,
+			output: answers[ best ].out
+		}
+		: {
+			exitCode: 127,
+			timeout: false,
+			output: ""
+		};
 };
 // a fake root with the files a machine would have
 function machine( files ) {
 	var root = testkit.tmp();
 	for ( var path in files ) {
-		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		directoryCreate(
+			getDirectoryFromPath( root & path ),
+			true,
+			true
+		);
 		fileWrite( root & path, files[ path ] );
 	}
 	return root;
@@ -26,60 +40,214 @@ tab = char( 9 );
 
 // ---- the readers ----
 hw = new bxos.models.installer.InstallerHardware( runner, "/nonexistent" );
-intel = hw.parseCpu( "processor	: 0" & nl & "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl );
-testkit.check( "an Intel CPU gets intel-ucode", intel.vendor == "intel" && intel.microcode == "intel-ucode" && find( "i9-9880H", intel.model ) );
-amd = hw.parseCpu( "vendor_id	: AuthenticAMD" & nl & "model name	: AMD Ryzen 7 7840U" & nl );
-testkit.check( "an AMD CPU gets amd-ucode", amd.vendor == "amd" && amd.microcode == "amd-ucode" );
-apple = hw.parseCpu( "processor	: 0" & nl & "CPU implementer	: 0x61" & nl & "CPU part	: 0x022" & nl );
-testkit.check( "an Apple core is vendor apple with no microcode", apple.vendor == "apple" && apple.microcode == "" );
+intel = hw.parseCpu(
+	"processor	: 0" & nl & "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl
+);
+testkit.check(
+	"an Intel CPU gets intel-ucode",
+	intel.vendor == "intel" && intel.microcode == "intel-ucode" && find( "i9-9880H", intel.model )
+);
+amd = hw.parseCpu(
+	"vendor_id	: AuthenticAMD" & nl & "model name	: AMD Ryzen 7 7840U" & nl
+);
+testkit.check(
+	"an AMD CPU gets amd-ucode",
+	amd.vendor == "amd" && amd.microcode == "amd-ucode"
+);
+apple = hw.parseCpu(
+	"processor	: 0" & nl & "CPU implementer	: 0x61" & nl & "CPU part	: 0x022" & nl
+);
+testkit.check(
+	"an Apple core is vendor apple with no microcode",
+	apple.vendor == "apple" && apple.microcode == ""
+);
 arm = hw.parseCpu( "CPU implementer	: 0x41" & nl );
-testkit.check( "another ARM core is vendor arm", arm.vendor == "arm" );
+testkit.check(
+	"another ARM core is vendor arm",
+	arm.vendor == "arm"
+);
 
 macLspci = "00:02.0 VGA compatible controller [0300]: Intel Corporation CoffeeLake-H GT2 [UHD Graphics 630] [8086:3e9b] (rev 02)" & nl & tab & "Kernel driver in use: i915" & nl & "01:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 14 [Radeon RX 5500/5500M] [1002:7340] (rev c1)" & nl & tab & "Kernel driver in use: amdgpu" & nl & "04:00.0 Network controller [0280]: Broadcom Inc. and subsidiaries BCM4364 802.11ac Wireless Network Adapter [14e4:4464] (rev 04)" & nl & "05:00.0 Mass storage controller [0180]: Apple Inc. ANS2 NVMe Controller [106b:2005] (rev 01)" & nl & "05:00.1 Multimedia controller [0480]: Apple Inc. T2 Bridge Controller [106b:1801] (rev 01)" & nl;
 pci = hw.parseLspci( macLspci );
-testkit.check( "lspci: two GPUs with their drivers", pci.gpus.len() == 2 && pci.gpus[ 1 ].vendor == "intel" && pci.gpus[ 1 ].driver == "i915" && pci.gpus[ 2 ].vendor == "amd" && pci.gpus[ 2 ].id == "1002:7340" );
-testkit.check( "lspci: the model is the text between the class and the ids", pci.gpus[ 1 ].model == "Intel Corporation CoffeeLake-H GT2 [UHD Graphics 630]" );
-testkit.check( "lspci: Broadcom Wi-Fi needs firmware", pci.wifi.len() == 1 && pci.wifi[ 1 ].vendor == "broadcom" && pci.wifi[ 1 ].firmware_needed );
-testkit.check( "lspci: the T2 bridge is found", pci.t2 );
-testkit.check( "lspci: no T2 on a PC", !hw.parseLspci( "00:02.0 VGA compatible controller [0300]: Intel Corporation UHD [8086:9bc4]" & nl ).t2 );
-
-testkit.check( "profile: a PC", hw.profileFor( "x86_64", "intel", "LENOVO" ) == "pc" );
-testkit.check( "profile: an Intel Mac", hw.profileFor( "x86_64", "intel", "Apple Inc." ) == "intel-mac" );
-testkit.check( "profile: a T2 Mac", hw.profileFor( "x86_64", "intel", "Apple Inc.", "", true ) == "intel-mac-t2" );
-testkit.check( "profile: an ARM VM", hw.profileFor( "aarch64", "arm" ) == "arm-uefi" );
-testkit.check( "profile: Apple Silicon by its core", hw.profileFor( "aarch64", "apple" ) == "apple-silicon" );
-testkit.check( "profile: Apple Silicon by its device tree", hw.profileFor( "aarch64", "arm", "", "apple,j314s,apple,t6000,apple,arm-platform" ) == "apple-silicon" );
-
-// ---- whole machines ----
-answers = { "uname -m": { code: 0, out: "x86_64" & nl }, "lspci -nnk": { code: 0, out: macLspci }, "mokutil --sb-state": { code: 0, out: "SecureBoot disabled" & nl } };
-t2 = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl, "/proc/meminfo": "MemTotal:       16384000 kB" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/dmi/id/sys_vendor": "Apple Inc." & nl, "/sys/class/dmi/id/product_name": "MacBookPro16,1" & nl } ) ).detect();
-testkit.check( "T2 Mac: profile, model and T2", t2.profile == "intel-mac-t2" && t2.mac.model == "MacBookPro16,1" && t2.mac.t2 );
-testkit.check( "T2 Mac: UEFI, Secure Boot off, no TPM", t2.firmware == "uefi" && t2.secure_boot == false && !t2.tpm2 );
-testkit.check( "T2 Mac: memory from meminfo", t2.ram_mb == 16000 );
 testkit.check(
-	"T2 Mac: notes for Startup Security and Wi-Fi",
-	t2.notes.some( function( n ) {
-			return find( "Startup Security Utility", n );
-		} ) &&
-		t2.notes.some( function( n ) {
-			return find( "Wi-Fi needs firmware", n );
-		} )
+	"lspci: two GPUs with their drivers",
+	pci.gpus.len() == 2 && pci.gpus[ 1 ].vendor == "intel" && pci.gpus[ 1 ].driver == "i915" &&
+			pci.gpus[ 2 ].vendor == "amd" &&
+		pci.gpus[ 2 ].id == "1002:7340"
+);
+testkit.check(
+	"lspci: the model is the text between the class and the ids",
+	pci.gpus[ 1 ].model == "Intel Corporation CoffeeLake-H GT2 [UHD Graphics 630]"
+);
+testkit.check(
+	"lspci: Broadcom Wi-Fi needs firmware",
+	pci.wifi.len() == 1 && pci.wifi[ 1 ].vendor == "broadcom" && pci.wifi[ 1 ].firmware_needed
+);
+testkit.check( "lspci: the T2 bridge is found", pci.t2 );
+testkit.check(
+	"lspci: no T2 on a PC",
+	!hw.parseLspci(
+		"00:02.0 VGA compatible controller [0300]: Intel Corporation UHD [8086:9bc4]" & nl
+	).t2
 );
 
-answers = { "uname -m": { code: 0, out: "x86_64" }, "lspci -nnk": { code: 0, out: "00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake-P [Iris Xe Graphics] [8086:a7a0] (rev 04)" & nl & "01:00.0 Network controller [0280]: Intel Corporation Raptor Lake PCH CNVi WiFi [8086:51f1] (rev 01)" & nl }, "mokutil --sb-state": { code: 0, out: "SecureBoot enabled" } };
-pc = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2" & nl, "/sys/class/dmi/id/sys_vendor": "Framework" & nl, "/sys/class/dmi/id/product_name": "Laptop 13" & nl } ) ).detect();
-testkit.check( "PC: profile pc, TPM 2.0, no Mac model", pc.profile == "pc" && pc.tpm2 && pc.mac.model == "" );
+testkit.check(
+	"profile: a PC",
+	hw.profileFor(
+			"x86_64",
+			"intel",
+			"LENOVO"
+		) ==
+		"pc"
+);
+testkit.check(
+	"profile: an Intel Mac",
+	hw.profileFor(
+			"x86_64",
+			"intel",
+			"Apple Inc."
+		) ==
+		"intel-mac"
+);
+testkit.check(
+	"profile: a T2 Mac",
+	hw.profileFor(
+			"x86_64",
+			"intel",
+			"Apple Inc.",
+			"",
+			true
+		) ==
+		"intel-mac-t2"
+);
+testkit.check(
+	"profile: an ARM VM",
+	hw.profileFor( "aarch64", "arm" ) == "arm-uefi"
+);
+testkit.check(
+	"profile: Apple Silicon by its core",
+	hw.profileFor( "aarch64", "apple" ) == "apple-silicon"
+);
+testkit.check(
+	"profile: Apple Silicon by its device tree",
+	hw.profileFor(
+			"aarch64",
+			"arm",
+			"",
+			"apple,j314s,apple,t6000,apple,arm-platform"
+		) ==
+		"apple-silicon"
+);
+
+// ---- whole machines ----
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64" & nl
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: macLspci
+	},
+	"mokutil --sb-state": {
+		code: 0,
+		out: "SecureBoot disabled" & nl
+	}
+};
+t2 = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{
+			"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl,
+			"/proc/meminfo": "MemTotal:       16384000 kB" & nl,
+			"/sys/firmware/efi/fw_platform_size": "64",
+			"/sys/class/dmi/id/sys_vendor": "Apple Inc." & nl,
+			"/sys/class/dmi/id/product_name": "MacBookPro16,1" & nl
+		}
+	)
+).detect();
+testkit.check(
+	"T2 Mac: profile, model and T2",
+	t2.profile == "intel-mac-t2" && t2.mac.model == "MacBookPro16,1" && t2.mac.t2
+);
+testkit.check(
+	"T2 Mac: UEFI, Secure Boot off, no TPM",
+	t2.firmware == "uefi" && t2.secure_boot == false && !t2.tpm2
+);
+testkit.check(
+	"T2 Mac: memory from meminfo",
+	t2.ram_mb == 16000
+);
+testkit.check(
+	"T2 Mac: notes for Startup Security and Wi-Fi",
+	t2.notes.some(
+			function( n ) {
+				return find( "Startup Security Utility", n );
+			}
+		) &&
+		t2.notes.some(
+			function( n ) {
+				return find( "Wi-Fi needs firmware", n );
+			}
+		)
+);
+
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: "00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake-P [Iris Xe Graphics] [8086:a7a0] (rev 04)" & nl & "01:00.0 Network controller [0280]: Intel Corporation Raptor Lake PCH CNVi WiFi [8086:51f1] (rev 01)" & nl
+	},
+	"mokutil --sb-state": {
+		code: 0,
+		out: "SecureBoot enabled"
+	}
+};
+pc = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{
+			"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl,
+			"/sys/firmware/efi/fw_platform_size": "64",
+			"/sys/class/tpm/tpm0/tpm_version_major": "2" & nl,
+			"/sys/class/dmi/id/sys_vendor": "Framework" & nl,
+			"/sys/class/dmi/id/product_name": "Laptop 13" & nl
+		}
+	)
+).detect();
+testkit.check(
+	"PC: profile pc, TPM 2.0, no Mac model",
+	pc.profile == "pc" && pc.tpm2 && pc.mac.model == ""
+);
 testkit.check(
 	"PC: Secure Boot on gives a note",
 	pc.secure_boot == true &&
-		pc.notes.some( function( n ) {
-			return find( "Secure Boot is on", n );
-		} )
+		pc.notes.some(
+			function( n ) {
+				return find( "Secure Boot is on", n );
+			}
+		)
 );
-testkit.check( "PC: Intel Wi-Fi needs no firmware step", pc.wifi.len() == 1 && !pc.wifi[ 1 ].firmware_needed );
+testkit.check(
+	"PC: Intel Wi-Fi needs no firmware step",
+	pc.wifi.len() == 1 && !pc.wifi[ 1 ].firmware_needed
+);
 
-answers = { "uname -m": { code: 0, out: "x86_64" } };
-bios = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl } ) ).detect();
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	}
+};
+bios = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{ "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl }
+	)
+).detect();
 testkit.check(
 	"BIOS: firmware bios with a note, no lspci or mokutil is fine",
 	bios.firmware == "bios" && bios.secure_boot == "unknown" && bios.gpus.len() == 0 &&
@@ -88,109 +256,587 @@ testkit.check(
 		} )
 );
 
-answers = { "uname -m": { code: 0, out: "aarch64" }, "lspci -nnk": { code: 0, out: "00:01.0 VGA compatible controller [0300]: Red Hat, Inc. Virtio 1.0 GPU [1af4:1050] (rev 01)" & nl } };
-armVm = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x41" & nl, "/sys/firmware/efi/fw_platform_size": "64" } ) ).detect();
-testkit.check( "ARM VM: arm-uefi with a virtual GPU", armVm.profile == "arm-uefi" && armVm.gpus[ 1 ].vendor == "virtual" );
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "aarch64"
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: "00:01.0 VGA compatible controller [0300]: Red Hat, Inc. Virtio 1.0 GPU [1af4:1050] (rev 01)" & nl
+	}
+};
+armVm = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{
+			"/proc/cpuinfo": "CPU implementer	: 0x41" & nl,
+			"/sys/firmware/efi/fw_platform_size": "64"
+		}
+	)
+).detect();
+testkit.check(
+	"ARM VM: arm-uefi with a virtual GPU",
+	armVm.profile == "arm-uefi" && armVm.gpus[ 1 ].vendor == "virtual"
+);
 
-answers = { "uname -m": { code: 0, out: "aarch64" } };
-m1 = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl, "/proc/device-tree/compatible": "apple,j293" & char( 0 ) & "apple,t8103" & char( 0 ) } ) ).detect();
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "aarch64"
+	}
+};
+m1 = new bxos.models.installer.InstallerHardware(
+	runner,
+	machine(
+		{
+			"/proc/cpuinfo": "CPU implementer	: 0x61" & nl,
+			"/proc/device-tree/compatible": "apple,j293" & char( 0 ) & "apple,t8103" & char( 0 )
+		}
+	)
+).detect();
 testkit.check(
 	"Apple Silicon: profile and the macOS route note",
 	m1.profile == "apple-silicon" &&
-		m1.notes.some( function( n ) {
-			return find( "installs from macOS", n );
-		} )
+		m1.notes.some(
+			function( n ) {
+				return find( "installs from macOS", n );
+			}
+		)
 );
-testkit.check( "hardwareCommand: exit ok with the profile line", new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl } ) ).hardwareCommand().code == "ok" );
+testkit.check(
+	"hardwareCommand: exit ok with the profile line",
+	new bxos.models.installer.InstallerHardware(
+			runner,
+			machine(
+				{ "/proc/cpuinfo": "CPU implementer	: 0x61" & nl }
+			)
+		).hardwareCommand().code ==
+		"ok"
+);
 
 // ---- disks ----
 gib = 1024 * 1024 * 1024;
-lsblk = { blockdevices: [ { name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD 980 PRO 1TB", size: 1000204886016, tran: "nvme", rm: false, type: "disk", fstype: javacast( "null", "" ), mountpoints: [ javacast( "null", "" ) ], children: [ { name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partuuid: "1A2B3C4D-0000-4000-8000-00000000AAAA", partn: 1, start: 2048, mountpoints: [ javacast( "null", "" ) ] }, { name: "nvme0n1p2", path: "/dev/nvme0n1p2", size: 16777216, type: "part", parttype: "e3c9e316-0b5c-4db8-817d-f92df00215ae", partn: 2, start: 206848, mountpoints: [ javacast( "null", "" ) ] }, { name: "nvme0n1p3", path: "/dev/nvme0n1p3", size: 500 * gib, type: "part", fstype: "ntfs", label: "Windows", parttype: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", partn: 3, start: 239616, mountpoints: [ javacast( "null", "" ) ] } ] }, { name: "sda", path: "/dev/sda", model: "SanDisk Ultra", size: 64 * gib, tran: "usb", rm: true, type: "disk", fstype: "iso9660", label: "BXOS_202612", mountpoints: [ javacast( "null", "" ) ], children: [ { name: "sda1", path: "/dev/sda1", size: 1500000000, type: "part", fstype: "iso9660", parttype: "", partn: 1, start: 64, mountpoints: [ "/run/archiso/bootmnt" ] } ] }, { name: "sdb", path: "/dev/sdb", model: "Tiny", size: 16 * gib, tran: "sata", rm: false, type: "disk", mountpoints: [ javacast( "null", "" ) ] }, { name: "sdc", path: "/dev/sdc", model: "Data", size: 256 * gib, tran: "sata", rm: false, type: "disk", children: [ { name: "sdc1", path: "/dev/sdc1", size: 256 * gib - 2 * 1024 * 1024, type: "part", fstype: "ext4", parttype: "0fc63daf-8483-4772-8e79-3d69d8477de4", partn: 1, start: 2048, mountpoints: [ "/mnt/data" ] } ] }, { name: "loop0", path: "/dev/loop0", size: 900000000, type: "loop", mountpoints: [ "/run/archiso/airootfs" ] }, { name: "vda", size: 64 * gib, type: "disk" } ] };
+lsblk = {
+	blockdevices: [
+		{
+			name: "nvme0n1",
+			path: "/dev/nvme0n1",
+			model: "Samsung SSD 980 PRO 1TB",
+			size: 1000204886016,
+			tran: "nvme",
+			rm: false,
+			type: "disk",
+			fstype: javacast( "null", "" ),
+			mountpoints: [ javacast( "null", "" ) ],
+			children: [
+				{
+					name: "nvme0n1p1",
+					path: "/dev/nvme0n1p1",
+					size: 104857600,
+					type: "part",
+					fstype: "vfat",
+					label: "SYSTEM",
+					parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+					partuuid: "1A2B3C4D-0000-4000-8000-00000000AAAA",
+					partn: 1,
+					start: 2048,
+					mountpoints: [ javacast( "null", "" ) ]
+				},
+				{
+					name: "nvme0n1p2",
+					path: "/dev/nvme0n1p2",
+					size: 16777216,
+					type: "part",
+					parttype: "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+					partn: 2,
+					start: 206848,
+					mountpoints: [ javacast( "null", "" ) ]
+				},
+				{
+					name: "nvme0n1p3",
+					path: "/dev/nvme0n1p3",
+					size: 500 * gib,
+					type: "part",
+					fstype: "ntfs",
+					label: "Windows",
+					parttype: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+					partn: 3,
+					start: 239616,
+					mountpoints: [ javacast( "null", "" ) ]
+				}
+			]
+		},
+		{
+			name: "sda",
+			path: "/dev/sda",
+			model: "SanDisk Ultra",
+			size: 64 * gib,
+			tran: "usb",
+			rm: true,
+			type: "disk",
+			fstype: "iso9660",
+			label: "BXOS_202612",
+			mountpoints: [ javacast( "null", "" ) ],
+			children: [
+				{
+					name: "sda1",
+					path: "/dev/sda1",
+					size: 1500000000,
+					type: "part",
+					fstype: "iso9660",
+					parttype: "",
+					partn: 1,
+					start: 64,
+					mountpoints: [ "/run/archiso/bootmnt" ]
+				}
+			]
+		},
+		{
+			name: "sdb",
+			path: "/dev/sdb",
+			model: "Tiny",
+			size: 16 * gib,
+			tran: "sata",
+			rm: false,
+			type: "disk",
+			mountpoints: [ javacast( "null", "" ) ]
+		},
+		{
+			name: "sdc",
+			path: "/dev/sdc",
+			model: "Data",
+			size: 256 * gib,
+			tran: "sata",
+			rm: false,
+			type: "disk",
+			children: [
+				{
+					name: "sdc1",
+					path: "/dev/sdc1",
+					size: 256 * gib - 2 * 1024 * 1024,
+					type: "part",
+					fstype: "ext4",
+					parttype: "0fc63daf-8483-4772-8e79-3d69d8477de4",
+					partn: 1,
+					start: 2048,
+					mountpoints: [ "/mnt/data" ]
+				}
+			]
+		},
+		{
+			name: "loop0",
+			path: "/dev/loop0",
+			size: 900000000,
+			type: "loop",
+			mountpoints: [ "/run/archiso/airootfs" ]
+		},
+		{
+			name: "vda",
+			size: 64 * gib,
+			type: "disk"
+		}
+	]
+};
 disks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
 names = disks.disks.map( function( d ) {
 	return d.device;
 } );
-testkit.check( "disks: loop devices are left out", names.toList() == "/dev/nvme0n1,/dev/sda,/dev/sdb,/dev/sdc,/dev/vda" );
+testkit.check(
+	"disks: loop devices are left out",
+	names.toList() == "/dev/nvme0n1,/dev/sda,/dev/sdb,/dev/sdc,/dev/vda"
+);
 nvme = disks.disks[ 1 ];
-testkit.check( "nvme: usable, with three partitions", nvme.usable && nvme.reason == "" && nvme.partitions.len() == 3 && nvme.transport == "nvme" );
-testkit.check( "nvme: the ESP is marked", nvme.partitions[ 1 ].esp && !nvme.partitions[ 3 ].esp );
-testkit.check( "nvme: Windows on the NTFS and recovery partitions", nvme.partitions[ 3 ].os == "windows" && nvme.partitions[ 2 ].os == "windows" && nvme.partitions[ 1 ].os == "" );
-testkit.check( "nvme: start in bytes from 512-byte sectors", nvme.partitions[ 3 ].start_bytes == 239616 * 512 );
-testkit.check( "nvme: the space after Windows is free", nvme.free.len() == 1 && nvme.free[ 1 ].start_bytes == 239616 * 512 + 500 * gib && nvme.free[ 1 ].size_bytes > 400 * gib );
-testkit.check( "live USB: not usable, says why", !disks.disks[ 2 ].usable && disks.disks[ 2 ].live_medium && disks.disks[ 2 ].removable && disks.disks[ 2 ].reason == "the installer is running from this disk" );
-testkit.check( "a 16 GiB disk is too small (under 40 GB)", !disks.disks[ 3 ].usable && disks.disks[ 3 ].reason == "smaller than 40 GB" );
-testkit.check( "a mounted disk is in use", !disks.disks[ 4 ].usable && disks.disks[ 4 ].mounted && disks.disks[ 4 ].partitions[ 1 ].os == "linux" );
+testkit.check(
+	"nvme: usable, with three partitions",
+	nvme.usable && nvme.reason == "" && nvme.partitions.len() == 3 && nvme.transport == "nvme"
+);
+testkit.check(
+	"nvme: the ESP is marked",
+	nvme.partitions[ 1 ].esp && !nvme.partitions[ 3 ].esp
+);
+testkit.check(
+	"nvme: Windows on the NTFS and recovery partitions",
+	nvme.partitions[ 3 ].os == "windows" && nvme.partitions[ 2 ].os == "windows" && nvme.partitions[ 1 ].os == ""
+);
+testkit.check(
+	"nvme: start in bytes from 512-byte sectors",
+	nvme.partitions[ 3 ].start_bytes == 239616 * 512
+);
+testkit.check(
+	"nvme: the space after Windows is free",
+	nvme.free.len() == 1 && nvme.free[ 1 ].start_bytes == 239616 * 512 + 500 * gib &&
+		nvme.free[ 1 ].size_bytes > 400 * gib
+);
+testkit.check(
+	"live USB: not usable, says why",
+	!disks.disks[ 2 ].usable && disks.disks[ 2 ].live_medium && disks.disks[ 2 ].removable &&
+		disks.disks[ 2 ].reason == "the installer is running from this disk"
+);
+testkit.check(
+	"a 16 GiB disk is too small (under 40 GB)",
+	!disks.disks[ 3 ].usable && disks.disks[ 3 ].reason == "smaller than 40 GB"
+);
+testkit.check(
+	"a mounted disk is in use",
+	!disks.disks[ 4 ].usable && disks.disks[ 4 ].mounted && disks.disks[ 4 ].partitions[ 1 ].os == "linux"
+);
 vda = disks.disks[ 5 ];
-testkit.check( "a blank virtio disk: path and transport filled in, one free gap", vda.device == "/dev/vda" && vda.transport == "virtio" && vda.usable && vda.free.len() == 1 && vda.free[ 1 ].start_bytes == 1024 * 1024 );
-testkit.check( "nvme: the PARTUUID is read, in lower case; resize fields start empty", nvme.partitions[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" && nvme.partitions[ 3 ].resizable_to_bytes == "" && nvme.partitions[ 3 ].resize_blocked == "" && nvme.partitions[ 1 ].loaders.len() == 0 );
+testkit.check(
+	"a blank virtio disk: path and transport filled in, one free gap",
+	vda.device == "/dev/vda" && vda.transport == "virtio" && vda.usable && vda.free.len() == 1 &&
+		vda.free[ 1 ].start_bytes == 1024 * 1024
+);
+testkit.check(
+	"nvme: the PARTUUID is read, in lower case; resize fields start empty",
+	nvme.partitions[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" &&
+				nvme.partitions[ 3 ].resizable_to_bytes == "" &&
+			nvme.partitions[ 3 ].resize_blocked == "" &&
+		nvme.partitions[ 1 ].loaders.len() == 0
+);
 
 // ---- how far a partition can shrink: real tool output, captured from ntfsresize 2022.10.3, resize2fs 1.47.0 and btrfs-progs 6.6.3 ----
 fx = expandPath( "../tests/fixtures/installer" );
 dm = new bxos.models.installer.InstallerDisks( runner );
 mib = 1024 * 1024;
 ntfsMin = dm.parseNtfsresize( fileRead( fx & "/ntfsresize-info.txt" ), 0 );
-testkit.check( "ntfsresize: the smallest size from 'You might resize at'", ntfsMin.bytes == 2043904 && ntfsMin.reason == "" );
-sched = dm.parseNtfsresize( fileRead( fx & "/ntfsresize-info-scheduled.txt" ), 1 );
-testkit.check( "ntfsresize: a volume Windows did not shut down cleanly is refused, with what to do", sched.bytes == 0 && find( "did not shut down fully", sched.reason ) && find( "Shift", sched.reason ) );
-testkit.check( "ntfsresize: another error names it", find( "(ERROR: boom)", dm.parseNtfsresize( "ERROR: boom" & nl, 1 ).reason ) );
-ext = dm.parseResize2fs( fileRead( fx & "/resize2fs-P.txt" ), fileRead( fx & "/dumpe2fs-h.txt" ) );
-testkit.check( "resize2fs: the minimum in blocks times the block size", ext.bytes == 8999 * 4096 && ext.reason == "" );
-testkit.check( "resize2fs: no block size is a reason", len( dm.parseResize2fs( fileRead( fx & "/resize2fs-P.txt" ), "" ).reason ) );
-testkit.check( "btrfs: min-dev-size in bytes", dm.parseBtrfsMin( fileRead( fx & "/btrfs-min-dev-size.txt" ) ).bytes == 105906176 );
-w = dm.withMinimum( { size_bytes: 500 * gib }, { bytes: 2043904, reason: "" } );
-testkit.check( "the shrink floor is the minimum plus 1 GiB, rounded up to 1 MiB", w.resizable_to_bytes == gib + 2 * mib && w.resize_blocked == "" );
-testkit.check( "a file system too full to shrink is blocked", dm.withMinimum( { size_bytes: gib }, { bytes: 100 * mib, reason: "" } ).resize_blocked == "it is too full to shrink" );
-testkit.check( "BitLocker is blocked with what to do", find( "turn BitLocker off", dm.resizeInfo( { fstype: "BitLocker", esp: false, device: "/dev/x", size_bytes: gib } ).resize_blocked ) );
-testkit.check( "an EFI partition and an unknown file system are blocked", len( dm.resizeInfo( { fstype: "vfat", esp: true, device: "/dev/x", size_bytes: gib } ).resize_blocked ) && find( "cannot shrink xfs", dm.resizeInfo( { fstype: "xfs", esp: false, device: "/dev/x", size_bytes: gib } ).resize_blocked ) );
-loaders = dm.loadersIn( { exitCode: 0, output: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl & "./EFI/Microsoft/Boot/memtest.efi" & nl & "./EFI/ubuntu/grubx64.efi" & nl & "./EFI/ubuntu/shimx64.efi" & nl & "./EFI/BOOT/BOOTX64.EFI" & nl & "./EFI/BxOS/BOOTX64.EFI" & nl & "./EFI/fedora/x/grubx64.efi" & nl } );
-testkit.check( "loaders: Windows Boot Manager and Ubuntu's shim; the fallback, BxOS and deeper files are left out", loaders.len() == 2 && loaders[ 1 ].name == "Ubuntu" && loaders[ 1 ].path == "/EFI/ubuntu/shimx64.efi" && loaders[ 2 ].name == "Windows" && loaders[ 2 ].path == "/EFI/Microsoft/Boot/bootmgfw.efi" );
-testkit.check( "loaders: a partition that would not mount has none", dm.loadersIn( { exitCode: 1, output: "" } ).len() == 0 );
-answers = { "ntfsresize --info --no-action /dev/nvme0n1p3": { code: 0, out: fileRead( fx & "/ntfsresize-info.txt" ).replace( "2043904", "214748364800" ) }, "-iname ""*.efi""": { code: 0, out: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl } };
+testkit.check(
+	"ntfsresize: the smallest size from 'You might resize at'",
+	ntfsMin.bytes == 2043904 && ntfsMin.reason == ""
+);
+sched = dm.parseNtfsresize(
+	fileRead( fx & "/ntfsresize-info-scheduled.txt" ),
+	1
+);
+testkit.check(
+	"ntfsresize: a volume Windows did not shut down cleanly is refused, with what to do",
+	sched.bytes == 0 && find( "did not shut down fully", sched.reason ) && find( "Shift", sched.reason )
+);
+testkit.check(
+	"ntfsresize: another error names it",
+	find(
+		"(ERROR: boom)",
+		dm.parseNtfsresize( "ERROR: boom" & nl, 1 ).reason
+	)
+);
+ext = dm.parseResize2fs(
+	fileRead( fx & "/resize2fs-P.txt" ),
+	fileRead( fx & "/dumpe2fs-h.txt" )
+);
+testkit.check(
+	"resize2fs: the minimum in blocks times the block size",
+	ext.bytes == 8999 * 4096 && ext.reason == ""
+);
+testkit.check(
+	"resize2fs: no block size is a reason",
+	len(
+		dm.parseResize2fs( fileRead( fx & "/resize2fs-P.txt" ), "" ).reason
+	)
+);
+testkit.check(
+	"btrfs: min-dev-size in bytes",
+	dm.parseBtrfsMin( fileRead( fx & "/btrfs-min-dev-size.txt" ) ).bytes == 105906176
+);
+w = dm.withMinimum(
+	{ size_bytes: 500 * gib },
+	{
+		bytes: 2043904,
+		reason: ""
+	}
+);
+testkit.check(
+	"the shrink floor is the minimum plus 1 GiB, rounded up to 1 MiB",
+	w.resizable_to_bytes == gib + 2 * mib && w.resize_blocked == ""
+);
+testkit.check(
+	"a file system too full to shrink is blocked",
+	dm.withMinimum(
+			{ size_bytes: gib },
+			{
+				bytes: 100 * mib,
+				reason: ""
+			}
+		).resize_blocked ==
+		"it is too full to shrink"
+);
+testkit.check(
+	"BitLocker is blocked with what to do",
+	find(
+		"turn BitLocker off",
+		dm.resizeInfo(
+			{
+				fstype: "BitLocker",
+				esp: false,
+				device: "/dev/x",
+				size_bytes: gib
+			}
+		).resize_blocked
+	)
+);
+testkit.check(
+	"an EFI partition and an unknown file system are blocked",
+	len(
+			dm.resizeInfo(
+				{
+					fstype: "vfat",
+					esp: true,
+					device: "/dev/x",
+					size_bytes: gib
+				}
+			).resize_blocked
+		) &&
+		find(
+			"cannot shrink xfs",
+			dm.resizeInfo(
+				{
+					fstype: "xfs",
+					esp: false,
+					device: "/dev/x",
+					size_bytes: gib
+				}
+			).resize_blocked
+		)
+);
+loaders = dm.loadersIn(
+	{
+		exitCode: 0,
+		output: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl & "./EFI/Microsoft/Boot/memtest.efi" & nl & "./EFI/ubuntu/grubx64.efi" & nl & "./EFI/ubuntu/shimx64.efi" & nl & "./EFI/BOOT/BOOTX64.EFI" & nl & "./EFI/BxOS/BOOTX64.EFI" & nl & "./EFI/fedora/x/grubx64.efi" & nl
+	}
+);
+testkit.check(
+	"loaders: Windows Boot Manager and Ubuntu's shim; the fallback, BxOS and deeper files are left out",
+	loaders.len() == 2 && loaders[ 1 ].name == "Ubuntu" && loaders[ 1 ].path == "/EFI/ubuntu/shimx64.efi" &&
+			loaders[ 2 ].name == "Windows" &&
+		loaders[ 2 ].path == "/EFI/Microsoft/Boot/bootmgfw.efi"
+);
+testkit.check(
+	"loaders: a partition that would not mount has none",
+	dm.loadersIn( {
+			exitCode: 1,
+			output: ""
+		} ).len() ==
+		0
+);
+answers = {
+	"ntfsresize --info --no-action /dev/nvme0n1p3": {
+		code: 0,
+		out: fileRead( fx & "/ntfsresize-info.txt" ).replace( "2043904", "214748364800" )
+	},
+	"-iname ""*.efi""": {
+		code: 0,
+		out: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl
+	}
+};
 probed = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
 dm.probe( probed.disks );
 pn = probed.disks[ 1 ];
-testkit.check( "probe: Windows can shrink to 200 GiB + 1 GiB, the ESP lists Windows, the reserved partition is blocked", pn.partitions[ 3 ].resizable_to_bytes == 201 * gib && pn.partitions[ 1 ].loaders[ 1 ].name == "Windows" && len( pn.partitions[ 2 ].resize_blocked ) );
-testkit.check( "probe: an unusable disk is not probed", probed.disks[ 4 ].partitions[ 1 ].resize_blocked == "" );
-testkit.check( "ntfsresize: a pending disk check names chkdsk /f", find( "chkdsk /f", sched.reason ) );
-spaced = dm.loadersIn( { exitCode: 0, output: "./EFI/My Linux/grubx64.efi" & nl & "./EFI/arch;x/grubx64.efi" & nl & "./EFI/debian/shimx64.efi" & nl } );
-testkit.check( "loaders: names and paths the boot menu cannot take are left out", spaced.len() == 1 && spaced[ 1 ].name == "Debian" );
-btrfsPart = { device: "/dev/sdz1", fstype: "btrfs", esp: false, size_bytes: 100 * gib, os: "linux" };
-answers = { "min-dev-size": { code: 0, out: fileRead( fx & "/btrfs-min-dev-size.txt" ) } };
+testkit.check(
+	"probe: Windows can shrink to 200 GiB + 1 GiB, the ESP lists Windows, the reserved partition is blocked",
+	pn.partitions[ 3 ].resizable_to_bytes == 201 * gib && pn.partitions[ 1 ].loaders[ 1 ].name == "Windows" &&
+		len( pn.partitions[ 2 ].resize_blocked )
+);
+testkit.check(
+	"probe: an unusable disk is not probed",
+	probed.disks[ 4 ].partitions[ 1 ].resize_blocked == ""
+);
+testkit.check(
+	"ntfsresize: a pending disk check names chkdsk /f",
+	find( "chkdsk /f", sched.reason )
+);
+spaced = dm.loadersIn(
+	{
+		exitCode: 0,
+		output: "./EFI/My Linux/grubx64.efi" & nl & "./EFI/arch;x/grubx64.efi" & nl & "./EFI/debian/shimx64.efi" & nl
+	}
+);
+testkit.check(
+	"loaders: names and paths the boot menu cannot take are left out",
+	spaced.len() == 1 && spaced[ 1 ].name == "Debian"
+);
+btrfsPart = {
+	device: "/dev/sdz1",
+	fstype: "btrfs",
+	esp: false,
+	size_bytes: 100 * gib,
+	os: "linux"
+};
+answers = {
+	"min-dev-size": {
+		code: 0,
+		out: fileRead( fx & "/btrfs-min-dev-size.txt" )
+	}
+};
 seen = [];
 spy = function( argv, timeout ) {
 	seen.append( argv.toList( " " ) );
 	return runner( argv, timeout );
 };
 bt = new bxos.models.installer.InstallerDisks( spy ).resizeInfo( btrfsPart );
-testkit.check( "btrfs: measured on a read-only mount that does not replay the log, for its one device", bt.resizable_to_bytes > 0 && find( "ro,rescue=nologreplay", seen[ 1 ] ) && find( "min-dev-size --id ""$id""", seen[ 1 ] ) && find( "if(n!=1) exit 3", seen[ 1 ] ) );
-answers = { "min-dev-size": { code: 3, out: "" } };
-testkit.check( "btrfs: a file system on more than one device is blocked", find( "more than one device", new bxos.models.installer.InstallerDisks( runner ).resizeInfo( btrfsPart ).resize_blocked ) );
-answers = { "-iname ""*.efi""": { code: 90, out: "" } };
+testkit.check(
+	"btrfs: measured on a read-only mount that does not replay the log, for its one device",
+	bt.resizable_to_bytes > 0 && find( "ro,rescue=nologreplay", seen[ 1 ] ) &&
+			find( "min-dev-size --id ""$id""", seen[ 1 ] ) &&
+		find( "if(n!=1) exit 3", seen[ 1 ] )
+);
+answers = {
+	"min-dev-size": {
+		code: 3,
+		out: ""
+	}
+};
+testkit.check(
+	"btrfs: a file system on more than one device is blocked",
+	find(
+		"more than one device",
+		new bxos.models.installer.InstallerDisks( runner ).resizeInfo( btrfsPart ).resize_blocked
+	)
+);
+answers = {
+	"-iname ""*.efi""": {
+		code: 90,
+		out: ""
+	}
+};
 stuckDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
 new bxos.models.installer.InstallerDisks( runner ).probe( stuckDisks.disks );
-testkit.check( "probe: a partition that stays mounted makes its disk unusable", !stuckDisks.disks[ 1 ].usable && find( "stayed mounted", stuckDisks.disks[ 1 ].reason ) );
-testkit.check( "an NTFS data partition with the basic data type is windows; FAT32 with it is not", new bxos.models.installer.InstallerDisks().osFor( "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "vfat" ) == "" );
-testkit.check( "bad lsblk output gives no disks", new bxos.models.installer.InstallerDisks().parse( "nope" ).disks.len() == 0 );
+testkit.check(
+	"probe: a partition that stays mounted makes its disk unusable",
+	!stuckDisks.disks[ 1 ].usable && find( "stayed mounted", stuckDisks.disks[ 1 ].reason )
+);
+testkit.check(
+	"an NTFS data partition with the basic data type is windows; FAT32 with it is not",
+	new bxos.models.installer.InstallerDisks().osFor( "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "vfat" ) == ""
+);
+testkit.check(
+	"bad lsblk output gives no disks",
+	new bxos.models.installer.InstallerDisks()
+			.parse( "nope" )
+			.disks
+			.len() ==
+		0
+);
 
-answers = { "lsblk": { code: 0, out: jsonSerialize( lsblk ) } };
+answers = {
+	"lsblk": {
+		code: 0,
+		out: jsonSerialize( lsblk )
+	}
+};
 listed = new bxos.models.installer.InstallerDisks( runner ).disksCommand();
-testkit.check( "disksCommand: ok, one line per disk", listed.code == "ok" && listed.data.disks.len() == 5 && listed.lines.len() == 5 && find( "has: windows", listed.lines[ 1 ] ) && find( "not usable: the installer is running from this disk", listed.lines[ 2 ] ) );
+testkit.check(
+	"disksCommand: ok, one line per disk",
+	listed.code == "ok" &&
+					listed
+							.data
+							.disks
+							.len() ==
+						5 &&
+				listed.lines.len() == 5 &&
+			find( "has: windows", listed.lines[ 1 ] ) &&
+		find(
+			"not usable: the installer is running from this disk",
+			listed.lines[ 2 ]
+		)
+);
 answers = {};
-testkit.check( "disksCommand: no lsblk is a precondition", new bxos.models.installer.InstallerDisks( runner ).disksCommand().code == "precondition" );
+testkit.check(
+	"disksCommand: no lsblk is a precondition",
+	new bxos.models.installer.InstallerDisks( runner ).disksCommand().code == "precondition"
+);
 
 // ---- the commands ----
 index = bxos.CommandIndex::all();
-testkit.check( "the index has installer hardware and installer disks", structKeyExists( index, "installer hardware" ) && structKeyExists( index, "installer disks" ) );
-testkit.check( "hardware usage", new bxos.commands.installer.Hardware( "", "installer hardware" ).usageLine() == "Usage: bxos installer hardware" );
+testkit.check(
+	"the index has installer hardware and installer disks",
+	structKeyExists( index, "installer hardware" ) && structKeyExists( index, "installer disks" )
+);
+testkit.check(
+	"hardware usage",
+	new bxos.commands.installer.Hardware( "", "installer hardware" ).usageLine() ==
+		"Usage: bxos installer hardware"
+);
 
 // ---- the answers file ----
 ans = new bxos.models.installer.InstallerAnswers();
-good = { version: 1, disk: { device: "/dev/nvme0n1", mode: "erase" }, encryption: { enabled: true, unlock: [ "passphrase", "tpm2" ], passphrase_file: "/run/bxos-installer/disk-pass" }, account: { name: "Sam Demo", user: "sam", password_file: "/run/bxos-installer/user-pass" }, locale: { language: "en_US.UTF-8", keyboard: "us", timezone: "America/Chicago" }, hostname: "sam-bxos" };
+good = {
+	version: 1,
+	disk: {
+		device: "/dev/nvme0n1",
+		mode: "erase"
+	},
+	encryption: {
+		enabled: true,
+		unlock: [ "passphrase", "tpm2" ],
+		passphrase_file: "/run/bxos-installer/disk-pass"
+	},
+	account: {
+		name: "Sam Demo",
+		user: "sam",
+		password_file: "/run/bxos-installer/user-pass"
+	},
+	locale: {
+		language: "en_US.UTF-8",
+		keyboard: "us",
+		timezone: "America/Chicago"
+	},
+	hostname: "sam-bxos"
+};
 ok = ans.check( good );
-testkit.check( "answers: a good file passes", ok.ok && ok.errors.len() == 0 );
-testkit.check( "answers: defaults filled in (recovery key, profile auto)", ok.answers.encryption.recovery_key == true && ok.answers.profile == "auto" );
-minimal = ans.check( { version: 1, disk: { device: "/dev/vda" }, encryption: { passphrase_file: "/run/bxos-installer/p" }, account: { user: "sam", password_file: "/run/bxos-installer/u" } } );
-testkit.check( "answers: a minimal file gets erase, encryption on, locale and hostname defaults", minimal.ok && minimal.answers.disk.mode == "erase" && minimal.answers.encryption.enabled == true && minimal.answers.encryption.unlock.toList() == "passphrase" && minimal.answers.locale.timezone == "UTC" && minimal.answers.hostname == "bxos" && minimal.answers.account.name == "sam" );
+testkit.check(
+	"answers: a good file passes",
+	ok.ok && ok.errors.len() == 0
+);
+testkit.check(
+	"answers: defaults filled in (recovery key, profile auto)",
+	ok
+				.answers
+				.encryption
+				.recovery_key ==
+			true &&
+		ok.answers.profile == "auto"
+);
+minimal = ans.check(
+	{
+		version: 1,
+		disk: { device: "/dev/vda" },
+		encryption: { passphrase_file: "/run/bxos-installer/p" },
+		account: {
+			user: "sam",
+			password_file: "/run/bxos-installer/u"
+		}
+	}
+);
+testkit.check(
+	"answers: a minimal file gets erase, encryption on, locale and hostname defaults",
+	minimal.ok &&
+							minimal
+									.answers
+									.disk
+									.mode ==
+								"erase" &&
+						minimal
+								.answers
+								.encryption
+								.enabled ==
+							true &&
+					minimal
+							.answers
+							.encryption
+							.unlock
+							.toList() ==
+						"passphrase" &&
+				minimal
+						.answers
+						.locale
+						.timezone ==
+					"UTC" &&
+			minimal.answers.hostname == "bxos" &&
+		minimal
+				.answers
+				.account
+				.name ==
+			"sam"
+);
 bad = duplicate( good );
 bad.version = 3;
 bad.account.user = "root";
@@ -198,168 +844,815 @@ bad.account.password_file = "/tmp/pass";
 bad.encryption.unlock = [ "tpm2" ];
 bad.hostname = "Bad Name";
 bad.disk.mode = "wipe";
-errs = ans.check( bad ).errors.toList( "|" );
-testkit.check( "answers: version, user, secret path, passphrase required, hostname and mode are each named", find( "version must be 1 or 2", errs ) && find( "account.user", errs ) && find( "account.password_file", errs ) && find( "must include passphrase", errs ) && find( "hostname", errs ) && find( "disk.mode", errs ) );
+errs = ans
+	.check( bad )
+	.errors
+	.toList( "|" );
+testkit.check(
+	"answers: version, user, secret path, passphrase required, hostname and mode are each named",
+	find( "version must be 1 or 2", errs ) && find( "account.user", errs ) &&
+					find( "account.password_file", errs ) &&
+				find( "must include passphrase", errs ) &&
+			find( "hostname", errs ) &&
+		find( "disk.mode", errs )
+);
 sneaky = duplicate( good );
 sneaky.encryption.passphrase_file = "/run/bxos-installer/../../etc/shadow";
-testkit.check( "answers: a secret path with .. is refused", !ans.check( sneaky ).ok );
+testkit.check(
+	"answers: a secret path with .. is refused",
+	!ans.check( sneaky ).ok
+);
 plain = duplicate( good );
 plain.encryption = { enabled: false };
-testkit.check( "answers: encryption off needs no passphrase file", ans.check( plain ).ok );
-testkit.check( "answers: a missing file is an error", !ans.read( "/nonexistent/answers.json" ).ok );
-goodManual = [ { device: "/dev/nvme0n1p3", action: "shrink", to_bytes: 300 * gib }, { device: "/dev/nvme0n1p1", action: "keep" }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 100 * gib } ];
-testkit.check( "answers: manual with shrink, keep and two creates passes", ans.manualErrors( goodManual ).len() == 0 );
-mErr = ans.manualErrors( [ { device: "/dev/sda1", action: "keep" }, { device: "/dev/sda1", action: "delete" }, { action: "create", role: "esp", size_bytes: 5 }, { device: "/dev/sda2", action: "shrink" }, { device: "/dev/sda3", action: "format" }, { action: "wipe" } ] ).toList( "|" );
-testkit.check( "answers: manual errors name a device twice, an ESP size, a shrink without to_bytes, format without role, a bad action, no root", find( "listed twice", mErr ) && find( "the ESP is always 4 GiB", mErr ) && find( "shrink needs to_bytes", mErr ) && find( "format takes role root", mErr ) && find( ".action must be", mErr ) && find( "exactly one root", mErr ) );
-testkit.check( "answers: two ESPs is an error", find( "exactly one ESP", ans.manualErrors( [ { action: "create", role: "esp" }, { device: "/dev/sda1", action: "keep", role: "esp" }, { action: "create", role: "root" } ] ).toList( "|" ) ) );
-testkit.check( "answers: manual errors come through check()", !ans.check( { version: 1, disk: { device: "/dev/vda", mode: "manual", partitions: [ { action: "create", role: "root" } ] }, encryption: { enabled: false }, account: { user: "sam", password_file: "/run/bxos-installer/u" } } ).ok );
-padded = [ { action: "create ", role: " root" }, { action: "create", role: "esp" }, { device: " /dev/sda1", action: "delete" } ];
-testkit.check( "answers: manual values are kept trimmed for the planner", ans.manualErrors( padded ).len() == 0 && padded[ 1 ].action == "create" && padded[ 1 ].role == "root" && padded[ 3 ].device == "/dev/sda1" );
+testkit.check(
+	"answers: encryption off needs no passphrase file",
+	ans.check( plain ).ok
+);
+testkit.check(
+	"answers: a missing file is an error",
+	!ans.read( "/nonexistent/answers.json" ).ok
+);
+goodManual = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "shrink",
+		to_bytes: 300 * gib
+	},
+	{
+		device: "/dev/nvme0n1p1",
+		action: "keep"
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		action: "create",
+		role: "root",
+		size_bytes: 100 * gib
+	}
+];
+testkit.check(
+	"answers: manual with shrink, keep and two creates passes",
+	ans.manualErrors( goodManual ).len() == 0
+);
+mErr = ans.manualErrors(
+	[
+		{
+			device: "/dev/sda1",
+			action: "keep"
+		},
+		{
+			device: "/dev/sda1",
+			action: "delete"
+		},
+		{
+			action: "create",
+			role: "esp",
+			size_bytes: 5
+		},
+		{
+			device: "/dev/sda2",
+			action: "shrink"
+		},
+		{
+			device: "/dev/sda3",
+			action: "format"
+		},
+		{ action: "wipe" }
+	]
+).toList( "|" );
+testkit.check(
+	"answers: manual errors name a device twice, an ESP size, a shrink without to_bytes, format without role, a bad action, no root",
+	find( "listed twice", mErr ) && find( "the ESP is always 4 GiB", mErr ) &&
+					find( "shrink needs to_bytes", mErr ) &&
+				find( "format takes role root", mErr ) &&
+			find( ".action must be", mErr ) &&
+		find( "exactly one root", mErr )
+);
+testkit.check(
+	"answers: two ESPs is an error",
+	find(
+		"exactly one ESP",
+		ans.manualErrors(
+			[
+				{
+					action: "create",
+					role: "esp"
+				},
+				{
+					device: "/dev/sda1",
+					action: "keep",
+					role: "esp"
+				},
+				{
+					action: "create",
+					role: "root"
+				}
+			]
+		).toList( "|" )
+	)
+);
+testkit.check(
+	"answers: manual errors come through check()",
+	!ans.check(
+		{
+			version: 1,
+			disk: {
+				device: "/dev/vda",
+				mode: "manual",
+				partitions: [
+					{
+						action: "create",
+						role: "root"
+					}
+				]
+			},
+			encryption: { enabled: false },
+			account: {
+				user: "sam",
+				password_file: "/run/bxos-installer/u"
+			}
+		}
+	).ok
+);
+padded = [
+	{
+		action: "create ",
+		role: " root"
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		device: " /dev/sda1",
+		action: "delete"
+	}
+];
+testkit.check(
+	"answers: manual values are kept trimmed for the planner",
+	ans.manualErrors( padded ).len() == 0 && padded[ 1 ].action == "create" && padded[ 1 ].role == "root" &&
+		padded[ 3 ].device == "/dev/sda1"
+);
 
 // ---- the plan ----
 planner = new bxos.models.installer.InstallerPlan( runner, "/nonexistent" );
-pcHw = { firmware: "uefi", tpm2: true, profile: "pc", cpu: { vendor: "amd", microcode: "amd-ucode" }, gpus: [ { vendor: "amd" } ], wifi: [] };
-erase = planner.build( ok.answers, pcHw, disks.disks );
-testkit.check( "plan: erase on the NVMe disk", erase.ok && erase.plan.mode == "erase" && erase.plan.disk == "/dev/nvme0n1" && erase.plan.partitions_after.len() == 2 );
-testkit.check( "plan: erase makes a 4 GiB ESP at 1 MiB and an encrypted btrfs root", erase.plan.partitions_after[ 1 ].role == "esp" && erase.plan.partitions_after[ 1 ].start_bytes == 1048576 && erase.plan.partitions_after[ 1 ].size_bytes == 4 * gib && erase.plan.partitions_after[ 2 ].fstype == "btrfs" && erase.plan.partitions_after[ 2 ].encrypted );
+pcHw = {
+	firmware: "uefi",
+	tpm2: true,
+	profile: "pc",
+	cpu: {
+		vendor: "amd",
+		microcode: "amd-ucode"
+	},
+	gpus: [ { vendor: "amd" } ],
+	wifi: []
+};
+erase = planner.build(
+	ok.answers,
+	pcHw,
+	disks.disks
+);
+testkit.check(
+	"plan: erase on the NVMe disk",
+	erase.ok && erase.plan.mode == "erase" && erase.plan.disk == "/dev/nvme0n1" &&
+		erase
+				.plan
+				.partitions_after
+				.len() ==
+			2
+);
+testkit.check(
+	"plan: erase makes a 4 GiB ESP at 1 MiB and an encrypted btrfs root",
+	erase.plan.partitions_after[ 1 ].role == "esp" && erase.plan.partitions_after[ 1 ].start_bytes == 1048576 &&
+				erase.plan.partitions_after[ 1 ].size_bytes == 4 * gib &&
+			erase.plan.partitions_after[ 2 ].fstype == "btrfs" &&
+		erase.plan.partitions_after[ 2 ].encrypted
+);
 testkit.check(
 	"plan: erase warns that Windows goes",
-	erase.plan.warnings.some( function( w ) {
-		return find( "including the other systems", w );
-	} )
+	erase
+		.plan
+		.warnings
+		.some(
+			function( w ) {
+				return find( "including the other systems", w );
+			}
+		)
 );
-stepIds = erase.plan.steps.map( function( s ) {
-	return s.id;
-} ).toList();
-testkit.check( "plan: the steps in order, with encrypt and enroll", stepIds == "partition,format,encrypt,mount,base,install,skel,bootloader,enroll,account,finish,unmount" );
-testkit.check( "plan: AMD gets microcode, Mesa, Vulkan and the TPM library", erase.plan.packages.profile.toList() == "amd-ucode,mesa,vulkan-radeon,tpm2-tss" && arrayFind( erase.plan.packages.base, "cryptsetup" ) && arrayFind( erase.plan.packages.base, "linux" ) );
-noEnc = planner.build( ans.check( plain ).answers, pcHw, disks.disks );
+stepIds = erase
+	.plan
+	.steps
+	.map( function( s ) {
+		return s.id;
+	} )
+	.toList();
+testkit.check(
+	"plan: the steps in order, with encrypt and enroll",
+	stepIds == "partition,format,encrypt,mount,base,install,skel,bootloader,enroll,account,finish,unmount"
+);
+testkit.check(
+	"plan: AMD gets microcode, Mesa, Vulkan and the TPM library",
+	erase
+					.plan
+					.packages
+					.profile
+					.toList() ==
+				"amd-ucode,mesa,vulkan-radeon,tpm2-tss" &&
+			arrayFind(
+				erase
+					.plan
+					.packages
+					.base,
+				"cryptsetup"
+			) &&
+		arrayFind(
+			erase
+				.plan
+				.packages
+				.base,
+			"linux"
+		)
+);
+noEnc = planner.build(
+	ans.check( plain ).answers,
+	pcHw,
+	disks.disks
+);
 testkit.check(
 	"plan: without encryption no encrypt step, no cryptsetup, a warning",
 	noEnc.ok &&
-				!noEnc.plan.steps.some( function( s ) {
-					return s.id == "encrypt";
-				} ) &&
-			!arrayFind( noEnc.plan.packages.base, "cryptsetup" ) &&
-		noEnc.plan.warnings.some( function( w ) {
-			return find( "not encrypted", w );
-		} )
+				!noEnc
+					.plan
+					.steps
+					.some( function( s ) {
+						return s.id == "encrypt";
+					} ) &&
+			!arrayFind(
+				noEnc
+					.plan
+					.packages
+					.base,
+				"cryptsetup"
+			) &&
+		noEnc
+			.plan
+			.warnings
+			.some( function( w ) {
+				return find( "not encrypted", w );
+			} )
 );
 along = duplicate( ok.answers );
 along.disk.mode = "alongside";
-side = planner.build( along, pcHw, disks.disks );
-testkit.check( "plan: alongside keeps Windows and its ESP, adds its own 4 GiB ESP (4) and the root (5) in the free space", side.ok && side.plan.partitions_after.len() == 5 && side.plan.partitions_after[ 3 ].keep && side.plan.partitions_after[ 3 ].action == "keep" && side.plan.partitions_after[ 4 ].role == "esp" && side.plan.partitions_after[ 4 ].number == 4 && side.plan.partitions_after[ 4 ].size_bytes == 4 * gib && side.plan.partitions_after[ 4 ].start_bytes == nvme.free[ 1 ].start_bytes && side.plan.partitions_after[ 5 ].role == "root" && side.plan.partitions_after[ 5 ].number == 5 );
+side = planner.build(
+	along,
+	pcHw,
+	disks.disks
+);
+testkit.check(
+	"plan: alongside keeps Windows and its ESP, adds its own 4 GiB ESP (4) and the root (5) in the free space",
+	side.ok &&
+										side
+												.plan
+												.partitions_after
+												.len() ==
+											5 &&
+									side.plan.partitions_after[ 3 ].keep &&
+								side.plan.partitions_after[ 3 ].action == "keep" &&
+							side.plan.partitions_after[ 4 ].role == "esp" &&
+						side.plan.partitions_after[ 4 ].number == 4 &&
+					side.plan.partitions_after[ 4 ].size_bytes == 4 * gib &&
+				side.plan.partitions_after[ 4 ].start_bytes == nvme.free[ 1 ].start_bytes &&
+			side.plan.partitions_after[ 5 ].role == "root" &&
+		side.plan.partitions_after[ 5 ].number == 5
+);
 testkit.check(
 	"plan: alongside never makes the other system's ESP BxOS's",
 	side.plan.partitions_after[ 1 ].role == "other" &&
-		side.plan.partitions_after.filter( function( p ) {
-				return p.role == "esp";
-			} ).len() ==
+		side
+				.plan
+				.partitions_after
+				.filter( function( p ) {
+					return p.role == "esp";
+				} )
+				.len() ==
 			1
 );
-testkit.check( "plan: no shrink or delete step when nothing shrinks", side.plan.steps[ 1 ].id == "partition" );
+testkit.check(
+	"plan: no shrink or delete step when nothing shrinks",
+	side.plan.steps[ 1 ].id == "partition"
+);
 blank = duplicate( along );
 blank.disk.device = "/dev/vda";
-fresh = planner.build( blank, pcHw, disks.disks );
-testkit.check( "plan: alongside on a blank disk makes its own ESP", fresh.ok && fresh.plan.partitions_after[ 1 ].role == "esp" && !fresh.plan.partitions_after[ 1 ].keep && fresh.plan.partitions_after[ 2 ].role == "root" );
-t2Hw = { firmware: "uefi", tpm2: false, profile: "intel-mac-t2", cpu: { vendor: "intel", microcode: "intel-ucode" }, gpus: [ { vendor: "intel" }, { vendor: "amd" } ], wifi: [ { vendor: "broadcom" } ] };
+fresh = planner.build(
+	blank,
+	pcHw,
+	disks.disks
+);
+testkit.check(
+	"plan: alongside on a blank disk makes its own ESP",
+	fresh.ok && fresh.plan.partitions_after[ 1 ].role == "esp" && !fresh.plan.partitions_after[ 1 ].keep &&
+		fresh.plan.partitions_after[ 2 ].role == "root"
+);
+t2Hw = {
+	firmware: "uefi",
+	tpm2: false,
+	profile: "intel-mac-t2",
+	cpu: {
+		vendor: "intel",
+		microcode: "intel-ucode"
+	},
+	gpus: [ { vendor: "intel" }, { vendor: "amd" } ],
+	wifi: [ { vendor: "broadcom" } ]
+};
 t2Ans = duplicate( ok.answers );
 t2Ans.encryption.unlock = [ "passphrase" ];
-t2Plan = planner.build( t2Ans, t2Hw, disks.disks );
-testkit.check( "plan: a T2 Mac gets linux-t2, its pieces and kernel options", t2Plan.ok && arrayFind( t2Plan.plan.packages.base, "linux-t2" ) && !arrayFind( t2Plan.plan.packages.base, "linux" ) && arrayFind( t2Plan.plan.packages.profile, "apple-t2-audio-config" ) && t2Plan.plan.kernel_options.toList( " " ) == "intel_iommu=on iommu=pt pm_async=off" );
+t2Plan = planner.build(
+	t2Ans,
+	t2Hw,
+	disks.disks
+);
+testkit.check(
+	"plan: a T2 Mac gets linux-t2, its pieces and kernel options",
+	t2Plan.ok &&
+					arrayFind(
+						t2Plan
+							.plan
+							.packages
+							.base,
+						"linux-t2"
+					) &&
+				!arrayFind(
+					t2Plan
+						.plan
+						.packages
+						.base,
+					"linux"
+				) &&
+			arrayFind(
+				t2Plan
+					.plan
+					.packages
+					.profile,
+				"apple-t2-audio-config"
+			) &&
+		t2Plan
+				.plan
+				.kernel_options
+				.toList( " " ) ==
+			"intel_iommu=on iommu=pt pm_async=off"
+);
 
-function refusal( answers, hwIn, msg ) {
-	var r = planner.build( answers, hwIn, disks.disks );
+function refusal(
+	answers,
+	hwIn,
+	msg
+) {
+	var r = planner.build(
+		answers,
+		hwIn,
+		disks.disks
+	);
 	return !r.ok && r.code == "precondition" && find( msg, r.message );
 }
-testkit.check( "refused: tpm2 without a TPM", refusal( ok.answers, t2Hw, "no TPM 2.0" ) );
+testkit.check(
+	"refused: tpm2 without a TPM",
+	refusal(
+		ok.answers,
+		t2Hw,
+		"no TPM 2.0"
+	)
+);
 biosHw = duplicate( pcHw );
 biosHw.firmware = "bios";
-testkit.check( "refused: BIOS", refusal( ok.answers, biosHw, "needs UEFI" ) );
+testkit.check(
+	"refused: BIOS",
+	refusal(
+		ok.answers,
+		biosHw,
+		"needs UEFI"
+	)
+);
 appleHw = duplicate( pcHw );
 appleHw.profile = "apple-silicon";
-testkit.check( "refused: Apple Silicon", refusal( ok.answers, appleHw, "install BxOS from macOS" ) );
+testkit.check(
+	"refused: Apple Silicon",
+	refusal(
+		ok.answers,
+		appleHw,
+		"install BxOS from macOS"
+	)
+);
 liveAns = duplicate( ok.answers );
 liveAns.disk.device = "/dev/sda";
-testkit.check( "refused: the live USB", refusal( liveAns, pcHw, "the installer is running from this disk" ) );
+testkit.check(
+	"refused: the live USB",
+	refusal(
+		liveAns,
+		pcHw,
+		"the installer is running from this disk"
+	)
+);
 noDisk = duplicate( ok.answers );
 noDisk.disk.device = "/dev/nvme9n9";
-testkit.check( "refused: an unknown disk", refusal( noDisk, pcHw, "no disk /dev/nvme9n9" ) );
+testkit.check(
+	"refused: an unknown disk",
+	refusal(
+		noDisk,
+		pcHw,
+		"no disk /dev/nvme9n9"
+	)
+);
 full = duplicate( lsblk );
 full.blockdevices[ 1 ].children[ 3 ].size = 1000204886016 - 239616 * 512 - 10 * gib;
 fullDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( full ) ).disks;
-testkit.check( "refused: alongside with too little free space", find( "not enough free space on /dev/nvme0n1 to install alongside (31 GiB needed)", planner.build( along, pcHw, fullDisks ).message ) );
+testkit.check(
+	"refused: alongside with too little free space",
+	find(
+		"not enough free space on /dev/nvme0n1 to install alongside (31 GiB needed)",
+		planner.build(
+			along,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
 
 // ---- shrink (alongside) ----
 winSize = fullDisks[ 1 ].partitions[ 3 ].size_bytes;
 fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = 201 * gib;
-fullDisks[ 1 ].partitions[ 1 ].loaders = [ { name: "Windows", path: "/EFI/Microsoft/Boot/bootmgfw.efi" } ];
+fullDisks[ 1 ].partitions[ 1 ].loaders = [
+	{
+		name: "Windows",
+		path: "/EFI/Microsoft/Boot/bootmgfw.efi"
+	}
+];
 shrink = duplicate( along );
-shrink.disk.shrink = { device: "/dev/nvme0n1p3", to_bytes: 300 * gib + 12345 };
-sh = planner.build( shrink, pcHw, fullDisks );
-testkit.check( "shrink: Windows to 300 GiB (rounded down to 1 MiB), BxOS's ESP and root right after it", sh.ok && sh.plan.partitions_after[ 3 ].action == "shrink" && sh.plan.partitions_after[ 3 ].size_bytes == 300 * gib && sh.plan.partitions_after[ 3 ].from_size_bytes == winSize && sh.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 + 300 * gib && sh.plan.partitions_after[ 5 ].role == "root" );
-testkit.check( "shrink: the shrink step comes first, and the boot menu gets Windows", sh.plan.steps[ 1 ].id == "shrink" && sh.plan.steps[ 2 ].id == "partition" && sh.plan.other_os.len() == 1 && sh.plan.other_os[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" && sh.plan.other_os[ 1 ].loader == "/EFI/Microsoft/Boot/bootmgfw.efi" );
-shrink.disk.shrink.to_bytes = 150 * gib;
-testkit.check( "refused: shrinking below the floor says how far it can go", find( "/dev/nvme0n1p3 can shrink to 201 GiB at the least", planner.build( shrink, pcHw, fullDisks ).message ) );
-shrink.disk.shrink.to_bytes = winSize - 2 * gib;
-testkit.check( "refused: a shrink that frees too little", find( "after shrinking /dev/nvme0n1p3", planner.build( shrink, pcHw, fullDisks ).message ) );
+shrink.disk.shrink = {
+	device: "/dev/nvme0n1p3",
+	to_bytes: 300 * gib + 12345
+};
+sh = planner.build(
+	shrink,
+	pcHw,
+	fullDisks
+);
+testkit.check(
+	"shrink: Windows to 300 GiB (rounded down to 1 MiB), BxOS's ESP and root right after it",
+	sh.ok && sh.plan.partitions_after[ 3 ].action == "shrink" &&
+					sh.plan.partitions_after[ 3 ].size_bytes == 300 * gib &&
+				sh.plan.partitions_after[ 3 ].from_size_bytes == winSize &&
+			sh.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 + 300 * gib &&
+		sh.plan.partitions_after[ 5 ].role == "root"
+);
+testkit.check(
+	"shrink: the shrink step comes first, and the boot menu gets Windows",
+	sh.plan.steps[ 1 ].id == "shrink" && sh.plan.steps[ 2 ].id == "partition" &&
+				sh
+						.plan
+						.other_os
+						.len() ==
+					1 &&
+			sh.plan.other_os[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" &&
+		sh.plan.other_os[ 1 ].loader == "/EFI/Microsoft/Boot/bootmgfw.efi"
+);
+shrink
+	.disk
+	.shrink
+	.to_bytes = 150 * gib;
+testkit.check(
+	"refused: shrinking below the floor says how far it can go",
+	find(
+		"/dev/nvme0n1p3 can shrink to 201 GiB at the least",
+		planner.build(
+			shrink,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
+shrink
+	.disk
+	.shrink
+	.to_bytes = winSize - 2 * gib;
+testkit.check(
+	"refused: a shrink that frees too little",
+	find(
+		"after shrinking /dev/nvme0n1p3",
+		planner.build(
+			shrink,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
 fullDisks[ 1 ].partitions[ 3 ].resize_blocked = "it is encrypted with BitLocker: turn BitLocker off in Windows first";
-shrink.disk.shrink.to_bytes = 300 * gib;
-testkit.check( "refused: a blocked partition gives its reason", find( "BitLocker", planner.build( shrink, pcHw, fullDisks ).message ) );
+shrink
+	.disk
+	.shrink
+	.to_bytes = 300 * gib;
+testkit.check(
+	"refused: a blocked partition gives its reason",
+	find(
+		"BitLocker",
+		planner.build(
+			shrink,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
 fullDisks[ 1 ].partitions[ 3 ].resize_blocked = "";
 fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = "";
-testkit.check( "refused: a partition not measured", find( "is not known", planner.build( shrink, pcHw, fullDisks ).message ) );
+testkit.check(
+	"refused: a partition not measured",
+	find(
+		"is not known",
+		planner.build(
+			shrink,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
 fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = 201 * gib;
 
 // ---- manual ----
 manual = duplicate( ok.answers );
 manual.disk.mode = "manual";
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root" } ];
-mp = planner.build( manual, pcHw, fullDisks );
-testkit.check( "manual: delete Windows, a new ESP (3) at its start and the root (4) after it", mp.ok && mp.plan.partitions_after[ 3 ].action == "delete" && mp.plan.partitions_after[ 4 ].number == 3 && mp.plan.partitions_after[ 4 ].role == "esp" && mp.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 && mp.plan.partitions_after[ 5 ].number == 4 && mp.plan.partitions_after[ 5 ].start_bytes == 239616 * 512 + 4 * gib );
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "delete"
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		action: "create",
+		role: "root"
+	}
+];
+mp = planner.build(
+	manual,
+	pcHw,
+	fullDisks
+);
+testkit.check(
+	"manual: delete Windows, a new ESP (3) at its start and the root (4) after it",
+	mp.ok && mp.plan.partitions_after[ 3 ].action == "delete" && mp.plan.partitions_after[ 4 ].number == 3 &&
+					mp.plan.partitions_after[ 4 ].role == "esp" &&
+				mp.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 &&
+			mp.plan.partitions_after[ 5 ].number == 4 &&
+		mp.plan.partitions_after[ 5 ].start_bytes == 239616 * 512 + 4 * gib
+);
 testkit.check(
 	"manual: the delete step and a warning",
 	mp.plan.steps[ 1 ].id == "delete" &&
-		mp.plan.warnings.some( function( w ) {
-			return find( "deletes /dev/nvme0n1p3 (windows)", w );
-		} )
+		mp
+			.plan
+			.warnings
+			.some(
+				function( w ) {
+					return find( "deletes /dev/nvme0n1p3 (windows)", w );
+				}
+			)
 );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "shrink", to_bytes: 400 * gib }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 50 * gib } ];
-mp = planner.build( manual, pcHw, fullDisks );
-testkit.check( "manual: shrink and create a 50 GiB root; the kept ESP still boots Windows", mp.ok && mp.plan.steps[ 1 ].id == "shrink" && mp.plan.partitions_after[ 5 ].size_bytes == 50 * gib && mp.plan.other_os.len() == 1 );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { device: "/dev/nvme0n1p1", action: "keep", role: "esp" } ];
-testkit.check( "refused: manual keeps a 100 MiB ESP", refusal( manual, pcHw, "too small for BxOS's kernels" ) );
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "shrink",
+		to_bytes: 400 * gib
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		action: "create",
+		role: "root",
+		size_bytes: 50 * gib
+	}
+];
+mp = planner.build(
+	manual,
+	pcHw,
+	fullDisks
+);
+testkit.check(
+	"manual: shrink and create a 50 GiB root; the kept ESP still boots Windows",
+	mp.ok && mp.plan.steps[ 1 ].id == "shrink" && mp.plan.partitions_after[ 5 ].size_bytes == 50 * gib &&
+		mp
+				.plan
+				.other_os
+				.len() ==
+			1
+);
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "format",
+		role: "root"
+	},
+	{
+		device: "/dev/nvme0n1p1",
+		action: "keep",
+		role: "esp"
+	}
+];
+testkit.check(
+	"refused: manual keeps a 100 MiB ESP",
+	refusal(
+		manual,
+		pcHw,
+		"too small for BxOS's kernels"
+	)
+);
 packed = duplicate( lsblk );
 packed.blockdevices[ 1 ].children[ 3 ].size = 1000204886016 - 239616 * 512 - 2 * gib;
 packedDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( packed ) ).disks;
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { action: "create", role: "esp" } ];
-testkit.check( "refused: manual creates an ESP with no free space", find( "no free space for the new 4 GiB ESP", planner.build( manual, pcHw, packedDisks ).message ) );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { action: "create", role: "esp" } ];
-fm = planner.build( manual, pcHw, disks.disks );
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "format",
+		role: "root"
+	},
+	{
+		action: "create",
+		role: "esp"
+	}
+];
+testkit.check(
+	"refused: manual creates an ESP with no free space",
+	find(
+		"no free space for the new 4 GiB ESP",
+		planner.build(
+			manual,
+			pcHw,
+			packedDisks
+		).message
+	)
+);
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "format",
+		role: "root"
+	},
+	{
+		action: "create",
+		role: "esp"
+	}
+];
+fm = planner.build(
+	manual,
+	pcHw,
+	disks.disks
+);
 testkit.check(
 	"manual: format Windows as the root, the ESP in free space, both warned",
-	fm.ok && fm.plan.partitions_after[ 3 ].action == "format" && fm.plan.partitions_after[ 3 ].role == "root" && fm.plan.partitions_after[ 3 ].keep && fm.plan.partitions_after[ 3 ].encrypted &&
-		fm.plan.warnings.some( function( w ) {
-			return find( "erases /dev/nvme0n1p3 (windows)", w );
-		} )
+	fm.ok && fm.plan.partitions_after[ 3 ].action == "format" && fm.plan.partitions_after[ 3 ].role == "root" &&
+				fm.plan.partitions_after[ 3 ].keep &&
+			fm.plan.partitions_after[ 3 ].encrypted &&
+		fm
+			.plan
+			.warnings
+			.some(
+				function( w ) {
+					return find( "erases /dev/nvme0n1p3 (windows)", w );
+				}
+			)
 );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p2", action: "format", role: "root" }, { action: "create", role: "esp" } ];
-testkit.check( "refused: manual formats a 16 MiB partition as the root", find( "too small for the root", planner.build( manual, pcHw, disks.disks ).message ) );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p9", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root" } ];
-testkit.check( "refused: manual names a partition that is not there", find( "no partition /dev/nvme0n1p9", planner.build( manual, pcHw, disks.disks ).message ) );
-manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 524288 } ];
-testkit.check( "refused: manual asks for a root under 1 MiB (not the whole gap)", find( "the new root needs", planner.build( manual, pcHw, fullDisks ).message ) );
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p2",
+		action: "format",
+		role: "root"
+	},
+	{
+		action: "create",
+		role: "esp"
+	}
+];
+testkit.check(
+	"refused: manual formats a 16 MiB partition as the root",
+	find(
+		"too small for the root",
+		planner.build(
+			manual,
+			pcHw,
+			disks.disks
+		).message
+	)
+);
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p9",
+		action: "delete"
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		action: "create",
+		role: "root"
+	}
+];
+testkit.check(
+	"refused: manual names a partition that is not there",
+	find(
+		"no partition /dev/nvme0n1p9",
+		planner.build(
+			manual,
+			pcHw,
+			disks.disks
+		).message
+	)
+);
+manual.disk.partitions = [
+	{
+		device: "/dev/nvme0n1p3",
+		action: "delete"
+	},
+	{
+		action: "create",
+		role: "esp"
+	},
+	{
+		action: "create",
+		role: "root",
+		size_bytes: 524288
+	}
+];
+testkit.check(
+	"refused: manual asks for a root under 1 MiB (not the whole gap)",
+	find(
+		"the new root needs",
+		planner.build(
+			manual,
+			pcHw,
+			fullDisks
+		).message
+	)
+);
 
 // ---- plan as a command ----
 answersFile = testkit.tmp() & "/answers.json";
 fileWrite( answersFile, jsonSerialize( good ) );
-testkit.check( "planCommand: off the live system it is refused", new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile ).code == "precondition" );
+testkit.check(
+	"planCommand: off the live system it is refused",
+	new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile ).code ==
+		"precondition"
+);
 fileWrite( answersFile & ".bad", "{" );
-testkit.check( "planCommand: a broken answers file is a usage error", new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile & ".bad" ).code == "usage" );
-live = machine( { "/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2" } );
-answers = { "uname -m": { code: 0, out: "x86_64" }, "lsblk": { code: 0, out: jsonSerialize( lsblk ) }, "lspci -nnk": { code: 0, out: "00:02.0 VGA compatible controller [0300]: AMD Phoenix [1002:15bf]" & nl } };
+testkit.check(
+	"planCommand: a broken answers file is a usage error",
+	new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile & ".bad" ).code ==
+		"usage"
+);
+live = machine(
+	{
+		"/run/archiso/bootmnt/.keep": "",
+		"/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl,
+		"/sys/firmware/efi/fw_platform_size": "64",
+		"/sys/class/tpm/tpm0/tpm_version_major": "2"
+	}
+);
+answers = {
+	"uname -m": {
+		code: 0,
+		out: "x86_64"
+	},
+	"lsblk": {
+		code: 0,
+		out: jsonSerialize( lsblk )
+	},
+	"lspci -nnk": {
+		code: 0,
+		out: "00:02.0 VGA compatible controller [0300]: AMD Phoenix [1002:15bf]" & nl
+	}
+};
 shown = new bxos.models.installer.InstallerPlan( runner, live ).planCommand( answersFile );
-testkit.check( "planCommand: on the live system, the plan with its lines", shown.code == "ok" && shown.data.disk == "/dev/nvme0n1" && find( "Install BxOS on /dev/nvme0n1", shown.lines[ 1 ] ) && find( "Nothing was changed", shown.lines[ shown.lines.len() ] ) );
-testkit.check( "plan declares its usage and the answers flag", new bxos.commands.installer.Plan( "", "installer plan" ).describe().usage[ 1 ] == "installer plan --answers=FILE [--json]" && new bxos.commands.installer.Plan( "", "installer plan" ).describe().flags[ 1 ].name == "answers" );
+testkit.check(
+	"planCommand: on the live system, the plan with its lines",
+	shown.code == "ok" && shown.data.disk == "/dev/nvme0n1" &&
+			find(
+				"Install BxOS on /dev/nvme0n1",
+				shown.lines[ 1 ]
+			) &&
+		find(
+			"Nothing was changed",
+			shown.lines[ shown.lines.len() ]
+		)
+);
+testkit.check(
+	"plan declares its usage and the answers flag",
+	new bxos.commands.installer.Plan( "", "installer plan" ).describe().usage[ 1 ] ==
+			"installer plan --answers=FILE [--json]" &&
+		new bxos.commands.installer.Plan( "", "installer plan" ).describe().flags[ 1 ].name == "answers"
+);
 
 testkit.done();

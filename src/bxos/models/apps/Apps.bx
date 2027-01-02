@@ -34,7 +34,10 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function cacheFile() {
 		var xdg = variables.environ.named( "xdgCacheHome", "" );
-		var base = variables.environ.named( "cacheHome", len( xdg ) ? xdg & "/bxos" : variables.environ.home() & "/.cache/bxos" );
+		var base = variables.environ.named(
+			"cacheHome",
+			len( xdg ) ? xdg & "/bxos" : variables.environ.home() & "/.cache/bxos"
+		);
 		return base & "/apps/list.json";
 	}
 
@@ -49,9 +52,16 @@ class extends="bxos.core.BaseModel" {
 		var paths = [];
 		for ( var d in variables.desk.dirs() )
 			if ( directoryExists( d ) )
-				for ( var f in directoryList( d, false, "path", "*.desktop" ) ) {
+				for ( var f in directoryList(
+					d,
+					false,
+					"path",
+					"*.desktop"
+				) ) {
 					var i = getFileInfo( f );
-					paths.append( f & ":" & i.size & ":" & ( i.lastModified ?: "" ) );
+					paths.append(
+						f & ":" & i.size & ":" & ( i.lastModified ?: "" )
+					);
 				}
 		arraySort( paths, "textnocase" );
 		return hash( paths.toList( "|" ) );
@@ -66,14 +76,23 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function cached( signature, force ) {
 		if ( arguments.force || !fileExists( cacheFile() ) )
-			return { hit: false, apps: [] };
+			return {
+				hit: false,
+				apps: []
+			};
 		var j = new bxos.util.JsonStore().load( cacheFile(), {} );
 		if ( isStruct( j ) && ( j.signature ?: "" ) == arguments.signature && isArray( j.apps ?: "" ) ) {
 			var age = new bxos.util.Clock().nowEpoch() - ( j.epoch ?: 0 );
 			if ( age >= 0 && age <= 3600 )
-				return { hit: true, apps: j.apps };
+				return {
+					hit: true,
+					apps: j.apps
+				};
 		}
-		return { hit: false, apps: [] };
+		return {
+			hit: false,
+			apps: []
+		};
 	}
 
 	/**
@@ -86,8 +105,21 @@ class extends="bxos.core.BaseModel" {
 	function saveCache( signature, apps ) {
 		try {
 			var f = cacheFile();
-			directoryCreate( getDirectoryFromPath( f ), true, true );
-			fileWrite( f, serializeJSON( { epoch: new bxos.util.Clock().nowEpoch(), signature: arguments.signature, apps: arguments.apps } ) & char( 10 ) );
+			directoryCreate(
+				getDirectoryFromPath( f ),
+				true,
+				true
+			);
+			fileWrite(
+				f,
+				serializeJSON(
+					{
+						epoch: new bxos.util.Clock().nowEpoch(),
+						signature: arguments.signature,
+						apps: arguments.apps
+					}
+				) & char( 10 )
+			);
 		} catch ( any e ) {
 
 		}
@@ -103,16 +135,33 @@ class extends="bxos.core.BaseModel" {
 	function all() {
 		var rows = [];
 		var glyphs = new bxos.util.Glyphs();
-		for ( var e in variables.desk.entries( variables.desk.dirs(), true, true ) ) {
+		for ( var e in variables.desk.entries(
+			variables.desk.dirs(),
+			true,
+			true
+		) ) {
 			// the dock's own Apps entry opens this grid; it is not an app in it
 			if ( listLast( e.file, "/" ) == "bxos-apps.desktop" )
 				continue;
 			var g = glyphs.appGroup( e.categories );
-			rows.append( { id: listLast( e.file, "/" ), name: e.name, exec: variables.desk.cleanExec( e.exec ), icon: e.icon, comment: e.comment, group: g.group, glyph: g.glyph, tone: g.tone } );
+			rows.append(
+				{
+					id: listLast( e.file, "/" ),
+					name: e.name,
+					exec: variables.desk.cleanExec( e.exec ),
+					icon: e.icon,
+					comment: e.comment,
+					group: g.group,
+					glyph: g.glyph,
+					tone: g.tone
+				}
+			);
 		}
-		return rows.sort( function( a, b ) {
-			return compareNoCase( a.name, b.name );
-		} );
+		return rows.sort(
+			function( a, b ) {
+				return compareNoCase( a.name, b.name );
+			}
+		);
 	}
 
 	/**
@@ -132,7 +181,10 @@ class extends="bxos.core.BaseModel" {
 				r0.iconPath = icons.themed( r0.icon );
 			saveCache( sig, rows );
 		}
-		var used = new bxos.util.JsonStore().load( variables.environ.xdgState( "bxos/launcher.json" ), {} );
+		var used = new bxos.util.JsonStore().load(
+			variables.environ.xdgState( "bxos/launcher.json" ),
+			{}
+		);
 		if ( !isStruct( used ) )
 			used = {};
 		for ( var r in rows ) {
@@ -141,9 +193,11 @@ class extends="bxos.core.BaseModel" {
 		return say(
 			"ok",
 			{ apps: rows },
-			rows.map( function( r ) {
-				return r.name & "  (" & r.id & ")";
-			} )
+			rows.map(
+				function( r ) {
+					return r.name & "  (" & r.id & ")";
+				}
+			)
 		);
 	}
 
@@ -161,16 +215,43 @@ class extends="bxos.core.BaseModel" {
 			var runner = new bxos.models.runner.Runner( variables.cli, variables.inst.runner() );
 			pick = runner.select(
 				"Apps",
-				rows.map( function( r ) {
-					return len( r.icon ) ? { label: r.name, icon: r.icon } : r.name;
-				} )
+				rows.map(
+					function( r ) {
+						return len( r.icon )
+							? {
+								label: r.name,
+								icon: r.icon
+							}
+							: r.name;
+					}
+				)
 			);
 		} catch ( any err ) {
 			return fail( "precondition", err.message );
 		}
 		if ( pick == 0 )
-			return say( "ok", {}, [] );
-		variables.inst.proc().exec( [ "sh", "-c", "setsid sh -c ""$1"" >/dev/null 2>&1 &", "_", rows[ pick ].exec ], 10 );
-		return say( "ok", {}, [] );
+			return say(
+				"ok",
+				{},
+				[]
+			);
+		variables
+			.inst
+			.proc()
+			.exec(
+				[
+					"sh",
+					"-c",
+					"setsid sh -c ""$1"" >/dev/null 2>&1 &",
+					"_",
+					rows[ pick ].exec
+				],
+				10
+			);
+		return say(
+			"ok",
+			{},
+			[]
+		);
 	}
 }

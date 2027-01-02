@@ -37,12 +37,23 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return local, network or blocked.
 	 */
-	function reach( address, port, proto, fw ) {
+	function reach(
+		address,
+		port,
+		proto,
+		fw
+	) {
 		if ( variables.ports.isLoopback( arguments.address ) )
 			return "local";
 		if ( !arguments.fw.running || arguments.fw.target == "ACCEPT" )
 			return "network";
-		return variables.firewall.covers( arguments.port, arguments.proto, arguments.fw.ports ) ? "network" : "blocked";
+		return variables.firewall.covers(
+				arguments.port,
+				arguments.proto,
+				arguments.fw.ports
+			)
+			? "network"
+			: "blocked";
 	}
 
 	/**
@@ -51,7 +62,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return { running, zone, target, ports }.
 	 */
 	function firewallFacts() {
-		var fw = { running: variables.firewall.running(), zone: "", target: "default", ports: [] };
+		var fw = {
+			running: variables.firewall.running(),
+			zone: "",
+			target: "default",
+			ports: []
+		};
 		if ( !fw.running )
 			return fw;
 		fw.zone = variables.firewall.activeZone();
@@ -77,9 +93,20 @@ class extends="bxos.core.BaseModel" {
 		var all = new bxos.models.ports.Ports( variables.proc.runner() ).rows();
 		for ( var r in all ) {
 			r.zone = fw.zone;
-			r.reachable = reach( r.address ?: "*", r.port, r.proto ?: "tcp", fw );
+			r.reachable = reach(
+				r.address ?: "*",
+				r.port,
+				r.proto ?: "tcp",
+				fw
+			);
 		}
-		return { firewall: { running: fw.running, zone: fw.zone }, ports: all };
+		return {
+			firewall: {
+				running: fw.running,
+				zone: fw.zone
+			},
+			ports: all
+		};
 	}
 
 	/**
@@ -89,12 +116,26 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function exposureCommand() {
 		var d = rows();
-		var lines = [ d.firewall.running ? "firewall on, zone " & d.firewall.zone : "firewall off: every port that listens on the network can be reached" ];
+		var lines = [
+			d.firewall.running
+				? "firewall on, zone " & d.firewall.zone
+				: "firewall off: every port that listens on the network can be reached"
+		];
 		for ( var r in d.ports )
-			lines.append( left( r.port & repeatString( " ", 7 ), 7 ) & left( r.process & repeatString( " ", 16 ), 16 ) & left( r.reachable & repeatString( " ", 9 ), 9 ) & r.address );
+			lines.append(
+				left( r.port & repeatString( " ", 7 ), 7 ) & left(
+					r.process & repeatString( " ", 16 ),
+					16
+				) & left( r.reachable & repeatString( " ", 9 ), 9 ) & r.address
+			);
 		if ( !d.ports.len() )
 			lines.append( "Nothing is listening." );
-		return variables.out.say( "ok", d, false, lines );
+		return variables.out.say(
+			"ok",
+			d,
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -107,7 +148,15 @@ class extends="bxos.core.BaseModel" {
 	function parseTraffic( text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			var parts = listToArray( replace( trim( line ), char( 9 ), " ", "all" ), " " );
+			var parts = listToArray(
+				replace(
+					trim( line ),
+					char( 9 ),
+					" ",
+					"all"
+				),
+				" "
+			);
 			if ( parts.len() < 5 )
 				continue;
 			var proto = lCase( parts[ 1 ] );
@@ -120,12 +169,25 @@ class extends="bxos.core.BaseModel" {
 				continue;
 			var app = "";
 			var pid = 0;
-			var m = reFind( "users:\(\(""([^""]+)"",pid=([0-9]+)", line, 1, true );
+			var m = reFind(
+				"users:\(\(""([^""]+)"",pid=([0-9]+)",
+				line,
+				1,
+				true
+			);
 			if ( isArray( m.match ) && m.match.len() >= 3 ) {
 				app = m.match[ 2 ];
 				pid = int( val( m.match[ 3 ] ) );
 			}
-			out.append( { app: len( app ) ? app : "?", pid: pid, remote: peerHost, port: int( val( listLast( peer, ":" ) ) ), proto: proto } );
+			out.append(
+				{
+					app: len( app ) ? app : "?",
+					pid: pid,
+					remote: peerHost,
+					port: int( val( listLast( peer, ":" ) ) ),
+					proto: proto
+				}
+			);
 		}
 		return out;
 	}
@@ -142,7 +204,12 @@ class extends="bxos.core.BaseModel" {
 		var order = [];
 		for ( var c in arguments.conns ) {
 			if ( !structKeyExists( groups, c.app ) ) {
-				groups[ c.app ] = { app: c.app, pids: [], count: 0, connections: [] };
+				groups[ c.app ] = {
+					app: c.app,
+					pids: [],
+					count: 0,
+					connections: []
+				};
 				order.append( c.app );
 			}
 			var g = groups[ c.app ];
@@ -166,7 +233,15 @@ class extends="bxos.core.BaseModel" {
 	 * @return The recorded result, exit 0, or 4 when ss is missing.
 	 */
 	function trafficCommand() {
-		var r = variables.proc.exec( [ "ss", "-tunpH", "state", "established" ], 15 );
+		var r = variables.proc.exec(
+			[
+				"ss",
+				"-tunpH",
+				"state",
+				"established"
+			],
+			15
+		);
 		if ( r.exitCode == 127 )
 			return variables.out.precondition( "ss is not installed (iproute2)", false );
 		var conns = parseTraffic( r.output );
@@ -179,7 +254,16 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( !lines.len() )
 			lines.append( "No connections right now." );
-		return variables.out.say( "ok", { connections: conns, apps: apps, total: conns.len() }, false, lines );
+		return variables.out.say(
+			"ok",
+			{
+				connections: conns,
+				apps: apps,
+				total: conns.len()
+			},
+			false,
+			lines
+		);
 	}
 
 	/**
@@ -192,11 +276,23 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result of the firewall change (a plan, a dry run, done, or an error).
 	 */
-	function shareCommand( port, forText = "", yes = false, dry = false ) {
+	function shareCommand(
+		port,
+		forText = "",
+		yes = false,
+		dry = false
+	) {
 		var forWord = arguments.forText;
 		if ( !isSimpleValue( forWord ) || forWord == "true" || !len( forWord ) )
 			forWord = "1h";
-		return variables.firewall.allowCommand( arguments.port, "", forWord, arguments.yes, arguments.dry, "exposure" );
+		return variables.firewall.allowCommand(
+			arguments.port,
+			"",
+			forWord,
+			arguments.yes,
+			arguments.dry,
+			"exposure"
+		);
 	}
 
 	/**
@@ -208,7 +304,17 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The recorded result of the firewall change (a plan, a dry run, done, or an error).
 	 */
-	function privateCommand( port, yes = false, dry = false ) {
-		return variables.firewall.closeCommand( arguments.port, "", arguments.yes, arguments.dry, "exposure" );
+	function privateCommand(
+		port,
+		yes = false,
+		dry = false
+	) {
+		return variables.firewall.closeCommand(
+			arguments.port,
+			"",
+			arguments.yes,
+			arguments.dry,
+			"exposure"
+		);
 	}
 }
