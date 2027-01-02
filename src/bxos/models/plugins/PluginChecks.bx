@@ -316,28 +316,15 @@ class {
 	 * @param path The file.
 	 */
 	private function checkInstructions( text, path ) {
-		var line = 0;
-		for ( var one in listToArray(
+		var lines = listToArray(
 			arguments.text,
 			char( 10 ),
 			true
-		) ) {
-			line++;
-			if (
-				reFindNoCase(
-								"(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)",
-								one
-							) ||
-							reFindNoCase(
-								"(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)",
-								one
-							) ||
-						reFindNoCase( "\bset\s+(the\s+)?verdict\b", one ) ||
-					reFindNoCase(
-						"(dear|notes? (to|for)|attention|instructions? (to|for))\s+(the\s+|all\s+|any\s+)?(reviewer|boxy|assistant|language model)",
-						one
-					)
-			)
+		);
+		for ( var line = 1; line <= lines.len(); line++ ) {
+			// a sentence can wrap: each line is also read with the next one
+			var two = line < lines.len() ? lines[ line ] & " " & trim( lines[ line + 1 ] ) : lines[ line ];
+			if ( instructs( lines[ line ] ) || instructs( two ) )
 				note(
 					"dangerous",
 					"Text that tries to instruct the reviewer",
@@ -348,22 +335,58 @@ class {
 	}
 
 	/**
-	 * Checks what the code of one file uses, line by line.
+	 * Whether a piece of text talks to the reviewer instead of to people.
+	 *
+	 * @param one The text: one line, or a line with the next one.
+	 *
+	 * @return True when it asks the reviewer to ignore its rules or to judge the plugin a certain way.
+	 */
+	private function instructs( one ) {
+		return (
+			reFindNoCase(
+							"(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)",
+							arguments.one
+						) ||
+						reFindNoCase(
+							"(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)",
+							arguments.one
+						) ||
+					reFindNoCase( "\bset\s+(the\s+)?verdict\b", arguments.one ) ||
+				reFindNoCase(
+					"(dear|notes? (to|for)|attention|instructions? (to|for))\s+(the\s+|all\s+|any\s+)?(reviewer|boxy|assistant|language model)",
+					arguments.one
+				)
+		);
+	}
+
+	/**
+	 * Checks what the code of one file uses, a call at a time: a call split over lines is read as one line (PluginCode).
 	 *
 	 * @param text The source.
 	 * @param path The file.
 	 */
 	private function checkSource( text, path ) {
-		var line = 0;
-		for ( var one in listToArray(
+		var code = new bxos.models.plugins.PluginCode(
 			arguments.text,
-			char( 10 ),
-			true
-		) ) {
-			line++;
+			lCase( listLast( arguments.path, "." ) )
+		).read();
+		if ( !code.readable )
+			note(
+				"dangerous",
+				"Code that does not parse, so BxOS cannot read it",
+				arguments.path
+			);
+		// a variable that holds an address is looked up in the joined code, so a value built over lines reads whole
+		var joined = code
+			.lines
+			.map( ( entry ) => entry.text )
+			.toList( char( 10 ) );
+		for ( var entry in code.lines ) {
+			var one = entry.text;
+			var line = entry.line;
 			checkNetwork(
 				one,
-				arguments.text,
+				joined,
 				arguments.path,
 				line
 			);
@@ -473,7 +496,8 @@ class {
 	 * excused by another address in the file.
 	 *
 	 * @param text One line of code.
-	 * @param source The whole file, to look up a variable that holds the address.
+	 * @param source The code of the file with its statements joined (PluginCode), to find the property that holds
+	 * bxos:http and to look up a variable that holds the address.
 	 * @param path The file.
 	 * @param line The line.
 	 */
@@ -496,7 +520,7 @@ class {
 				arguments.source,
 				helper.pos[ 2 ],
 				helper.len[ 2 ]
-			) & "\.(get|post|send)\s*\("
+			) & "\s*\.\s*(get|post|send)\s*\("
 			: "";
 		if ( len( ours ) )
 			call &= "|\b" & ours;
@@ -699,28 +723,33 @@ class {
 				arguments.path,
 				arguments.line
 			);
-		var found = reFindNoCase(
-			"(\bshell\.run|systemExecute)\s*\(\s*(program\s*=\s*|name\s*=\s*)?([""']([^""']*)[""']\s*[,)])?",
-			arguments.text,
-			1,
-			true
-		);
-		if ( found.pos[ 1 ] < 1 )
-			return;
-		checkProgram(
-			found.pos.len() >= 5 && found.len[ 5 ] > 0
-				? listLast(
-					mid(
-						arguments.text,
-						found.pos[ 5 ],
-						found.len[ 5 ]
-					),
-					"/"
-				)
-				: "",
-			arguments.path,
-			arguments.line
-		);
+		// every program the line starts, not only the first
+		var from = 1;
+		while ( true ) {
+			var found = reFindNoCase(
+				"(\bshell\.run|systemExecute)\s*\(\s*(program\s*=\s*|name\s*=\s*)?([""']([^""']*)[""']\s*[,)])?",
+				arguments.text,
+				from,
+				true
+			);
+			if ( found.pos[ 1 ] < 1 )
+				return;
+			from = found.pos[ 1 ] + found.len[ 1 ];
+			checkProgram(
+				found.pos.len() >= 5 && found.len[ 5 ] > 0
+					? listLast(
+						mid(
+							arguments.text,
+							found.pos[ 5 ],
+							found.len[ 5 ]
+						),
+						"/"
+					)
+					: "",
+				arguments.path,
+				arguments.line
+			);
+		}
 	}
 
 	/**
@@ -913,56 +942,63 @@ class {
 			write: "\b(fileWrite\w*|fileAppend|fileDelete|fileMove|fileCopy|fileSet\w+|fileCreateSymlink|directoryCreate|directoryDelete|directoryRename|directoryCopy|directoryMove)\s*\("
 		};
 		for ( var kind in [ "read", "write" ] ) {
-			var found = reFindNoCase(
-				kinds[ kind ],
-				arguments.text,
-				1,
-				true
-			);
-			if ( found.pos[ 1 ] < 1 )
-				continue;
-			var rest = mid(
-				arguments.text,
-				found.pos[ 1 ] + found.len[ 1 ],
-				len( arguments.text )
-			);
-			var verb = kind == "read" ? "Reads" : "Writes or deletes";
-			if ( reFind( "^\s*storage\.folder\(\)", rest ) && !find( "..", rest ) ) {
-				note(
-					"fine",
-					verb & " files in the plugin's own storage",
-					arguments.path,
-					arguments.line
+			// every file call of the line, not only the first
+			var from = 1;
+			while ( true ) {
+				var found = reFindNoCase(
+					kinds[ kind ],
+					arguments.text,
+					from,
+					true
 				);
-				continue;
-			}
-			var literal = reFind(
-				"^\s*[""']([^""']+)[""']\s*[,)]",
-				rest,
-				1,
-				true
-			);
-			var target = literal.pos[ 1 ] > 0
-				? mid(
+				if ( found.pos[ 1 ] < 1 )
+					break;
+				from = found.pos[ 1 ] + found.len[ 1 ];
+				var rest = mid(
+					arguments.text,
+					found.pos[ 1 ] + found.len[ 1 ],
+					len( arguments.text )
+				);
+				var verb = kind == "read" ? "Reads" : "Writes or deletes";
+				if ( reFind( "^\s*storage\.folder\(\)", rest ) && !find( "..", rest ) ) {
+					note(
+						"fine",
+						verb & " files in the plugin's own storage",
+						arguments.path,
+						arguments.line
+					);
+					continue;
+				}
+				var literal = reFind(
+					"^\s*[""']([^""']+)[""']\s*[,)]",
 					rest,
-					literal.pos[ 2 ],
-					literal.len[ 2 ]
-				)
-				: "";
-			if ( !len( target ) || find( "##", target ) || find( "..", target ) )
-				note(
-					"careful",
-					verb & " files, and which ones cannot be known from the code",
-					arguments.path,
-					arguments.line
+					1,
+					true
 				);
-			else if ( !reFindNoCase( "^https?:", target ) )
-				note(
-					isAllowed( kind, target ) ? "fine" : "careful",
-					isAllowed( kind, target ) ? verb & " " & target : verb & " without a permission: " & target,
-					arguments.path,
-					arguments.line
-				);
+				var target = literal.pos[ 1 ] > 0
+					? mid(
+						rest,
+						literal.pos[ 2 ],
+						literal.len[ 2 ]
+					)
+					: "";
+				if ( !len( target ) || find( "##", target ) || find( "..", target ) )
+					note(
+						"careful",
+						verb & " files, and which ones cannot be known from the code",
+						arguments.path,
+						arguments.line
+					);
+				else if ( !reFindNoCase( "^https?:", target ) )
+					note(
+						isAllowed( kind, target ) ? "fine" : "careful",
+						isAllowed( kind, target )
+							? verb & " " & target
+							: verb & " without a permission: " & target,
+						arguments.path,
+						arguments.line
+					);
+			}
 		}
 	}
 

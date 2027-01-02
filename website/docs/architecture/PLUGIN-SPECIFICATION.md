@@ -443,7 +443,7 @@ The rows show in `bxos menu` under Plugins, then the plugin's title. A plugin ca
 
 `add` never runs a plugin's code. Before `enable`, and before every update, BxOS reviews that exact commit in three steps.
 
-**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java use, code built from text while running, and compiled or unreadable files. It compares them with `permissions`.
+**Step 1: fixed checks, without artificial intelligence.** BxOS searches the code for network calls, programs, file access, Java use, code built from text while running, and compiled or unreadable files. It compares them with `permissions`. It reads BoxLang code through its syntax tree (`boxAST`), so a call or a statement split over several lines is read whole, every call on a line is checked, and a comment inside a call cannot hide the rest of it. Text that tries to instruct the reviewer is found even when it wraps over two lines.
 
 | Finding | Result |
 |---|---|
@@ -454,6 +454,7 @@ The rows show in `bxos menu` under Plugins, then the plugin's title. A plugin ca
 | A menu row that changes something in BxOS without asking (`--yes`) | Be careful |
 | A theme whose `neovim.lua` has code, or installs a Neovim plugin that no theme of BxOS uses | Be careful. Neovim runs both |
 | Compiled files, or code hidden on purpose | Dangerous |
+| BoxLang code that does not parse, so BxOS cannot read it | Dangerous |
 
 **Step 2: Boxy reads the code**, when AI checks are on (`bxos plugins checks`; Setup asks after Boxy's model). Boxy gives a yes or a no, and says in plain words what the plugin does, whether that fits its description, and what looks wrong, with the file and line of each finding.
 

@@ -4,10 +4,11 @@
 out="$("$binary" keys show)"
 [[ "$out" == *"Super+C"* && "$out" == *"Super+Shift+Q"* ]] || fail 'show lists the shortcuts'
 "$binary" keys show --json | jq -e '.command == "keys show" and .ok and (.data.shortcuts | length) > 100' >/dev/null || fail 'show --json envelope'
-# one unbound row per Control Center page: no keys, not rendered, never a conflict. The count follows the page list (src/bxos/ui/app/ControlCenterPages.bx),
-# so a new page does not break this test.
-pages="$(grep -o '{ id: "' "$(dirname "$0")/../src/bxos/ui/app/ControlCenterPages.bx" | wc -l)"
-"$binary" keys show --json | jq -e --argjson n "$pages" '[.data.shortcuts[] | select(.id | startswith("tui-"))] | length == $n and all(.keys == "")' >/dev/null || fail 'tui rows are unbound'
+# one unbound row per Control Center page: no keys, not rendered, never a conflict. The ids are read from the page list
+# (src/bxos/ui/app/ControlCenterPages.bx), so a new page does not break this test; each `id: "..."` is found however the list is wrapped.
+pages="$(grep -oE '\bid:[[:space:]]*"[^"]+"' "$(dirname "$0")/../src/bxos/ui/app/ControlCenterPages.bx" | cut -d'"' -f2 | sed 's/^/tui-/' | sort | jq -Rsc 'split("\n") | map(select(length > 0))')"
+[[ "$pages" != "[]" ]] || fail 'no pages found in the page list'
+"$binary" keys show --json | jq -e --argjson pages "$pages" '[.data.shortcuts[] | select(.id | startswith("tui-"))] | (map(.id) | sort) == $pages and all(.keys == "")' >/dev/null || fail 'tui rows are unbound'
 "$binary" keys render hyprland | grep -q 'tui databases' && fail 'an unbound row was rendered' || true
 "$binary" keys conflicts --json | jq -e '(.data.within | length) == 0' >/dev/null || fail 'unbound rows are not conflicts'
 "$binary" keys render xremap | grep -q 'Super-c: Ctrl-Shift-c' || fail 'xremap terminal rule'
