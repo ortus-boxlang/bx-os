@@ -7,8 +7,35 @@
 # by bx-os-try as its own [bxos-try] repository.
 # Each one is built with makepkg as a throwaway "builder" user, after root installs its dependencies with pacman. The finished
 # .pkg.tar.zst files land in OUTDIR; scripts/build-pkg-repo.sh turns them into the repository folder. Used by CI job 7.
+# BXOS_PACKAGE_CACHE=DIR: a package whose files are already in DIR/NAME is taken from there and not built, and a package that is built
+# is copied there. CI job 7 keeps each DIR/NAME with actions/cache, keyed by a hash of the package's files and the week. bxos-hyprbars
+# is never cached: it must match the Hyprland in the repositories that day. BUILD_PACKAGES_LIB=1 only defines the functions (tests).
 set -euo pipefail
+
+# from_cache NAME CACHE DEST: copies NAME's cached packages into DEST; fails (builds it) when CACHE is "", NAME is bxos-hyprbars or
+# CACHE/NAME holds no package
+from_cache() {
+	local name="$1" cache="$2" dest="$3"
+	[[ -n "$cache" && "$name" != bxos-hyprbars ]] && compgen -G "$cache/$name/*.pkg.tar.zst" >/dev/null || return 1
+	cp -f "$cache/$name"/*.pkg.tar.zst "$dest/"
+	echo "==> $name: from the cache ($(cd "$cache/$name" && echo *.pkg.tar.zst))"
+}
+
+# keep_in_cache NAME CACHE DEST BEFORE: copies the packages the build of NAME added to DEST (those not in BEFORE, the listing of DEST
+# taken before the build; ghostty makes two) into CACHE/NAME, debug packages left out. Does nothing when CACHE is "" or NAME is bxos-hyprbars.
+keep_in_cache() {
+	local name="$1" cache="$2" dest="$3" before="$4" file
+	[[ -n "$cache" && "$name" != bxos-hyprbars ]] || return 0
+	mkdir -p "$cache/$name"
+	while read -r file; do
+		[[ -n "$file" && "$file" != *-debug-* ]] && cp -f "$dest/$file" "$cache/$name/"
+	done < <(comm -13 <(printf '%s\n' "$before" | sort) <(ls "$dest" | sort))
+	return 0
+}
+
+[[ "${BUILD_PACKAGES_LIB:-0}" == 1 ]] && return 0
 out="${1:?output folder}"; shift
+cache="${BXOS_PACKAGE_CACHE:-}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cpu="$(uname -m)"
 if (( $# )); then pkgs=("$@"); else
@@ -35,6 +62,8 @@ deps() {
 for p in "${pkgs[@]}"; do
 	dir="$work/packaging/$p"
 	[[ -f "$dir/PKGBUILD" ]] || { echo "no such package: packaging/$p" >&2; exit 2; }
+	from_cache "$p" "$cache" "$dest" && continue
+	before="$(ls "$dest")"
 	echo "==> $p for $cpu"
 	envs=()
 	if [[ "$p" == bxos-hyprbars ]]; then
@@ -49,6 +78,7 @@ for p in "${pkgs[@]}"; do
 	fi
 	deps "$dir" "${envs[@]}"
 	su builder -c "cd '$dir' && ${envs[*]} PKGDEST='$dest' PKGEXT=.pkg.tar.zst makepkg -f --noconfirm --nodeps"
+	keep_in_cache "$p" "$cache" "$dest" "$before"
 done
 # no debug split packages in the repository
 rm -f "$dest"/*-debug-*.pkg.tar.zst

@@ -8,6 +8,11 @@ on:
     branches: [development]
     paths: ['**', '!website/**', 'website/docs/reference/cli.json', 'website/docs/reference/groups.json', '!bxsites.yaml', '!*.md', '!.agents/**', '!.claude/**', '!tools/site_apps.bxs', '!tools/SiteApps.bx', '!tests/site_apps_test.bxs']
   workflow_dispatch:
+    inputs:
+      rebuild_packages:
+        description: Build every package in job 7 from scratch (do not use the package cache)
+        type: boolean
+        default: false
 permissions:
   contents: read
 # One group per branch or pull request, one run at a time: a new push cancels the older run of the same pull request or branch, so a
@@ -164,11 +169,13 @@ jobs:
           name: matchbox-linux-x86_64
           path: matchbox-out/matchbox-linux-x86_64
           if-no-files-found: error
-  native:
-    name: 4 - Compile BxOS and native tests
+  # Job 4 is three jobs so its ~300 tests run side by side: 4a compiles, 4t runs tests/native-tests.txt in 6 shards at once
+  # (scripts/run-tests.bxs), and 4 publishes the program as bxos-linux-native only once every shard passed. Later jobs need 4.
+  native-build:
+    name: 4a - Compile BxOS
     needs: [arch, toolchain, version]
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -209,313 +216,62 @@ jobs:
           mods=(); while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
           matchbox "${mods[@]}" --target native --output dist/bxos src/Main.bxs
           git checkout -- src/bxos/util/Version.bx   # the stamp is in the program only; the tests check the source as committed
-      - name: Run smoke tests on compiled executable
+      - name: Keep the program for the test shards
+        uses: actions/upload-artifact@v7
+        with:
+          name: bxos-linux-native-candidate
+          path: dist/bxos
+          if-no-files-found: error
+          retention-days: 1
+  native-tests:
+    name: 4t - Native tests (shard ${{ matrix.shard }} of 6)
+    needs: [native-build, version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: matchbox-linux-x86_64
+          path: matchbox-out
+      - uses: actions/download-artifact@v8
+        with:
+          name: bxos-linux-native-candidate
+          path: dist
+      # the same workspace the compile job tested in before: BoxLang, the reindexed wallpaper catalog, and restic for the backup tests
+      - name: Setup BoxLang for wallpaper indexing
+        uses: ortus-boxlang/setup-boxlang@1.8.0
+        with:
+          modules: bx-cli
+      - name: Reindex the wallpaper catalog
         shell: bash
+        run: bash bootstrap/gen-assets.sh
+      - name: Install restic (the machine backup tests save and restore with the real one)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq restic >/dev/null
+      - name: Run this shard of tests/native-tests.txt
+        shell: bash
+        env:
+          BXOS_EXPECT_BUILD: ${{ needs.version.outputs.build_version }}
         run: |
           set -euo pipefail
-          candidate="$(realpath dist/bxos)"
-          bash tests/native-smoke.sh "$candidate"
-          bash -x tests/native-package-integration.sh "$candidate"
-          bash tests/config-native-test.sh "$candidate"
-          bash tests/cli-contract-test.sh "$candidate"
-          BXOS_EXPECT_BUILD="${{ needs.version.outputs.build_version }}" bash tests/version-test.sh "$candidate"
-          bash tests/ascii-test.sh "$candidate"
-          bash tests/about-test.sh "$candidate"
-          bash tests/full-os-package-test.sh "$candidate"
-          bash tests/try-plan-test.sh "$candidate"
-          bash tests/factory-target-test.sh "$candidate"
-          bash tests/mac-first-boot-test.sh "$candidate"
-          bash tests/iso-profile-test.sh "$candidate"
-          bash tests/iso-scenario-test.sh "$candidate"
-          bash tests/iso-publish-test.sh "$candidate"
-          bash tests/pkg-repo-test.sh "$candidate"
-          bash tests/zig-deps-test.sh "$candidate"
-          bash tests/windows-setup-test.sh "$candidate"
-          bash tests/screensaver-test.sh "$candidate"
-          bash tests/repo-hygiene-test.sh "$candidate"
-          bash tests/catalog-test.sh "$candidate"
-          bash tests/packages-test.sh "$candidate"
-          bash tests/setup-test.sh "$candidate"
-          bash tests/keys-test.sh "$candidate"
-          bash tests/welcome-test.sh "$candidate"
-          bash tests/wizard-api-test.sh "$candidate"
-          bash tests/desktop-feel-test.sh "$candidate"
-          bash tests/bluetooth-resume-test.sh "$candidate"
-          bash tests/keys-apply-test.sh "$candidate"
-          bash tests/xremap-test.sh "$candidate"
-          bash tests/assets-test.sh "$candidate"
-          bash tests/wallpaper-catalog-test.sh "$candidate"
-          bash tests/wallpaper-packs-test.sh "$candidate"
-          bash tests/launcher-search-test.sh "$candidate"
-          bash tests/clipboard-test.sh "$candidate"
-          bash tests/emoji-test.sh "$candidate"
-          bash tests/noctalia-config-test.sh "$candidate"
-          bash tests/hyprland-setup-test.sh "$candidate"
-          bash tests/session-test.sh "$candidate"
-          bash tests/login-test.sh "$candidate"
-          bash tests/shell-setup-test.sh "$candidate"
-          bash tests/path-setup-test.sh "$candidate"
-          bash tests/terminal-setup-test.sh "$candidate"
-          (cd src && matchbox ../tests/resolver_test.bxs)
-          (cd src && matchbox ../tests/installer_test.bxs)
-          (cd src && matchbox ../tests/setup_plan_test.bxs)
-          (cd src && matchbox ../tests/greeter_test.bxs)
-          (cd src && matchbox ../tests/pkg_repo_test.bxs)
-          (cd src && matchbox ../tests/full_os_test.bxs)
-          (cd src && matchbox ../tests/platform_test.bxs)
-          (cd src && matchbox ../tests/vm_guest_test.bxs)
-          (cd src && matchbox ../tests/first_boot_test.bxs)
-          (cd src && matchbox ../tests/installer_disk_test.bxs)
-          (cd src && matchbox ../tests/installer_apply_test.bxs)
-          (cd src && matchbox ../tests/installer_auto_test.bxs)
-          (cd src && matchbox ../tests/installer_pages_test.bxs)
-          (cd src && matchbox ../tests/tour_test.bxs)
-          (cd src && matchbox ../tests/plugin_tour_test.bxs)
-          (cd src && matchbox ../tests/about_help_test.bxs)
-          (cd src && matchbox ../tests/plugin_help_test.bxs)
-          (cd src && matchbox ../tests/live_welcome_test.bxs)
-          (cd src && matchbox ../tests/plugin_live_test.bxs)
-          (cd src && matchbox ../tests/sounds_test.bxs)
-          (cd src && matchbox ../tests/check_shell_syntax_test.bxs)
-          (cd src && matchbox ../tests/mac_package_test.bxs)
-          (cd src && matchbox ../tests/mac_catalog_test.bxs)
-          (cd src && matchbox ../tests/mac_publish_test.bxs)
-          (cd src && matchbox ../tests/shortcuts_test.bxs)
-          (cd src && matchbox ../tests/keystyle_test.bxs)
-          (cd src && matchbox ../tests/keyboard_catalog_test.bxs)
-          (cd src && matchbox ../tests/shortcuts_runner_test.bxs)
-          (cd src && matchbox ../tests/launchers_programs_test.bxs)
-          (cd src && matchbox ../tests/hardware_status_test.bxs)
-          (cd src && matchbox ../tests/media_test.bxs)
-          (cd src && matchbox ../tests/vpn_test.bxs)
-          (cd src && matchbox ../tests/plugin_security_test.bxs)
-          (cd src && matchbox ../tests/plugin_display_test.bxs)
-          (cd src && matchbox ../tests/plugin_island_test.bxs)
-          (cd src && matchbox ../tests/plugin_clock_test.bxs)
-          (cd src && matchbox ../tests/plugin_forcequit_test.bxs)
-          (cd src && matchbox ../tests/plugin_connect_test.bxs)
-          (cd src && matchbox ../tests/plugin_setup_test.bxs)
-          (cd src && matchbox ../tests/plugin_launcher_test.bxs)
-          (cd src && matchbox ../tests/plugin_window_test.bxs)
-          (cd src && matchbox ../tests/noctalia_config_test.bxs)
-          (cd src && matchbox ../tests/lock_screen_test.bxs)
-          (cd src && matchbox ../tests/dev_plugin_test.bxs)
-          (cd src && matchbox ../tests/bar_settings_test.bxs)
-          (cd src && matchbox ../tests/plugin_quick_power_test.bxs)
-          (cd src && matchbox ../tests/command_input_test.bxs)
-          (cd src && matchbox ../tests/command_schema_test.bxs)
-          (cd src && matchbox ../tests/command_router_test.bxs)
-          (cd src && matchbox ../tests/desktop_models_test.bxs)
-          (cd src && matchbox ../tests/develop_models_test.bxs)
-          (cd src && matchbox ../tests/install_model_test.bxs)
-          (cd src && matchbox ../tests/look_models_test.bxs)
-          (cd src && matchbox ../tests/start_models_test.bxs)
-          (cd src && matchbox ../tests/system_group_model_test.bxs)
-          (cd src && matchbox ../tests/tools_hardware_models_test.bxs)
-          (cd src && matchbox ../tests/tools_models_test.bxs)
-          (cd src && matchbox ../tests/power_model_test.bxs)
-          (cd src && matchbox ../tests/onboarding_models_test.bxs)
-          (cd src && matchbox ../tests/security_models_test.bxs)
-          (cd src && matchbox ../tests/face_test.bxs)
-          (cd src && matchbox ../tests/backup_models_test.bxs)
-          (cd src && matchbox ../tests/backup_cloud_test.bxs)
-          (cd src && matchbox ../tests/file_merge_test.bxs)
-          (cd src && matchbox ../tests/file_rules_test.bxs)
-          (cd src && matchbox ../tests/vpn_quick_ai_models_test.bxs)
-          (cd src && matchbox ../tests/infra_models_test.bxs)
-          (cd src && matchbox ../tests/ui_providers_a_test.bxs)
-          (cd src && matchbox ../tests/ui_providers_b_test.bxs)
-          (cd src && matchbox ../tests/ui_providers_c_test.bxs)
-          (cd src && matchbox ../tests/ui_pages_d_test.bxs)
-          (cd src && matchbox ../tests/catalog_check.bxs)
-          (cd src && matchbox ../tests/wizard_app_test.bxs)
-          (cd src && matchbox ../tests/wizard_view_test.bxs)
-          (cd src && matchbox ../tests/background_job_test.bxs)
-          (cd src && matchbox ../tests/time_machine_test.bxs)
-          (cd src && matchbox ../tests/system_updates_test.bxs)
-          (cd src && matchbox ../tests/backup_status_test.bxs)
-          (cd src && matchbox ../tests/plugin_system_test.bxs)
-          (cd src && matchbox ../tests/tui_kit_test.bxs)
-          (cd src && matchbox ../tests/image_cache_test.bxs)
-          (cd src && matchbox ../tests/app_icons_test.bxs)
-          (cd src && matchbox ../tests/icon_theme_test.bxs)
-          (cd src && matchbox ../tests/icon_recolor_test.bxs)
-          (cd src && matchbox ../tests/icon_sets_test.bxs)
-          (cd src && matchbox ../tests/dock_seed_test.bxs)
-          (cd src && matchbox ../tests/apps_manager_test.bxs)
-          (cd src && matchbox ../tests/control_center_test.bxs)
-          (cd src && matchbox ../tests/init_plan_test.bxs)
-          (cd src && matchbox ../tests/welcome_test.bxs)
-          (cd src && matchbox ../tests/desktop_feel_test.bxs)
-          (cd src && matchbox ../tests/bluetooth_resume_test.bxs)
-          (cd src && matchbox ../tests/theme_colors_test.bxs)
-          (cd src && matchbox ../tests/palette_test.bxs)
-          (cd src && matchbox ../tests/bar_layouts_test.bxs)
-          (cd src && matchbox ../tests/look_page_test.bxs)
-          (cd src && matchbox ../tests/themes_page_test.bxs)
-          (cd src && matchbox ../tests/system_state_test.bxs)
-          (cd src && matchbox ../tests/runner_test.bxs)
-          (cd src && matchbox ../tests/app_pages_test.bxs)
-          (cd src && matchbox ../tests/out_test.bxs)
-          (cd src && matchbox ../tests/proc_test.bxs)
-          (cd src && matchbox ../tests/env_test.bxs)
-          (cd src && matchbox ../tests/ascii_test.bxs)
-          (cd src && matchbox ../tests/about_test.bxs)
-          (cd src && matchbox ../tests/display_scale_test.bxs)
-          (cd src && matchbox ../tests/ui_test.bxs)
-          (cd src && matchbox ../tests/help_test.bxs)
-          (cd src && matchbox ../tests/shortcuts_page_test.bxs)
-          (cd src && matchbox ../tests/screensaver_test.bxs)
-          (cd src && BXOS_DESKTOP=hyprland matchbox ../tests/screenshot_test.bxs)
-          (cd src && matchbox ../tests/record_test.bxs)
-          (cd src && matchbox ../tests/distros_test.bxs)
-          (cd src && matchbox ../tests/gaps_test.bxs)
-          (cd src && matchbox ../tests/network_test.bxs)
-          (cd src && matchbox ../tests/accessibility_test.bxs)
-          (cd src && matchbox ../tests/fonts_test.bxs)
-          (cd src && matchbox ../tests/boxlang_runtime_test.bxs)
-          (cd src && matchbox ../tests/servers_test.bxs)
-          (cd src && matchbox ../tests/ical_test.bxs)
-          (cd src && matchbox ../tests/launcher_test.bxs)
-          (cd src && matchbox ../tests/ai_local_test.bxs)
-          (cd src && matchbox ../tests/ai_agents_test.bxs)
-          (cd src && matchbox ../tests/mcp_test.bxs)
-          (cd src && matchbox ../tests/privacy_test.bxs)
-          (cd src && matchbox ../tests/android_test.bxs)
-          (cd src && matchbox ../tests/boxy_test.bxs)
-          (cd src && matchbox ../tests/boxy_settings_test.bxs)
-          (cd src && matchbox ../tests/init_run_test.bxs)
-          (cd src && matchbox ../tests/init_finish_test.bxs)
-          (cd src && matchbox ../tests/install_view_test.bxs)
-          (cd src && matchbox ../tests/install_live_test.bxs)
-          (cd src && matchbox ../tests/sudo_test.bxs)
-          (cd src && matchbox ../tests/scheduler_test.bxs)
-          (cd src && matchbox ../tests/tasks_test.bxs)
-          (cd src && matchbox ../tests/text_test.bxs)
-          (cd src && matchbox ../tests/fmt_test.bxs)
-          (cd src && matchbox ../tests/command_spec_test.bxs)
-          (cd src && matchbox ../tests/desktop_entry_test.bxs)
-          (cd src && matchbox ../tests/util_tools_test.bxs)
-          (cd src && matchbox ../tests/util_misc_test.bxs)
-          (cd src && matchbox ../tests/util_plan_test.bxs)
-          (cd src && matchbox ../tests/util_state_test.bxs)
-          (cd src && matchbox ../tests/tui_helpers_test.bxs)
-          (cd src && matchbox ../tests/input_devices_test.bxs)
-          bash tests/wizard-test.sh "$candidate"
-          bash tests/look-pages-test.sh "$candidate"
-          bash tests/init-test.sh "$candidate"
-          bash tests/toolchain-test.sh "$candidate"
-          bash tests/runner-test.sh "$candidate"
-          bash tests/db-test.sh "$candidate"
-          bash tests/dotfiles-test.sh "$candidate"
-          bash tests/default-test.sh "$candidate"
-          bash tests/secrets-test.sh "$candidate"
-          bash tests/ai-test.sh "$candidate"
-          bash tests/ai-shell-test.sh "$candidate"
-          bash tests/ai-session-test.sh "$candidate"
-          bash tests/ai-local-test.sh "$candidate"
-          bash tests/ai-agents-test.sh "$candidate"
-          bash tests/mcp-test.sh "$candidate"
-          bash tests/privacy-test.sh "$candidate"
-          bash tests/android-test.sh "$candidate"
-          bash tests/boxy-test.sh "$candidate"
-          bash tests/boxy-settings-test.sh "$candidate"
-          bash tests/install-screen-test.sh "$candidate"
-          bash tests/ssh-keyboard-test.sh "$candidate"
-          bash tests/menu-test.sh "$candidate"
-          bash tests/containers-test.sh "$candidate"
-          bash tests/doctor-test.sh "$candidate"
-          bash tests/git-signing-test.sh "$candidate"
-          bash tests/servers-test.sh "$candidate"
-          bash tests/calendar-test.sh "$candidate"
-          bash tests/launcher-test.sh "$candidate"
-          bash tests/bxos-home-test.sh "$candidate"
-          bash tests/scheduler-test.sh "$candidate"
-          bash tests/utilities-test.sh "$candidate"
-          bash tests/keys-editor-test.sh "$candidate"
-          bash tests/web-vpn-test.sh "$candidate"
-          bash tests/vpn-test.sh "$candidate"
-          bash tests/quick-test.sh "$candidate"
-          bash tests/cast-test.sh "$candidate"
-          bash tests/weather-test.sh "$candidate"
-          bash tests/ports-test.sh "$candidate"
-          bash tests/forcequit-test.sh "$candidate"
-          bash tests/runtime-cloud-test.sh "$candidate"
-          bash tests/apps-test.sh "$candidate"
-          bash tests/status-test.sh "$candidate"
-          bash tests/strata-test.sh "$candidate"
-          bash tests/extras-test.sh "$candidate"
-          bash tests/island-tools-test.sh "$candidate"
-          bash tests/network-test.sh "$candidate"
-          bash tests/bluetooth-test.sh "$candidate"
-          bash tests/audio-mix-test.sh "$candidate"
-          bash tests/admin-test.sh "$candidate"
-          bash tests/notify-settings-test.sh "$candidate"
-          bash tests/notify-log-test.sh "$candidate"
-          bash tests/capture-notify-test.sh "$candidate"
-          bash tests/events-test.sh "$candidate"
-          bash tests/channels-test.sh
-          bash tests/plugin-host-test.sh
-          bash tests/plugin-adapter-test.sh
-          bash tests/plugins-test.sh "$candidate"
-          bash tests/plugin-versions-test.sh "$candidate"
-          bash tests/plugin-author-test.sh "$candidate"
-          bash tests/boxlang-test.sh "$candidate"
-          bash tests/macextras-test.sh "$candidate"
-          bash tests/input-test.sh "$candidate"
-          bash tests/update-test.sh "$candidate"
-          bash tests/system-updates-test.sh "$candidate"
-          bash tests/skills-test.sh "$candidate"
-          bash tests/theme-test.sh "$candidate"
-          bash tests/cache-test.sh "$candidate"
-          bash tests/boot-test.sh "$candidate"
-          bash tests/editor-test.sh "$candidate"
-          bash tests/vm-test.sh "$candidate"
-          bash tests/pkg-test.sh "$candidate"
-          bash tests/system-actions-test.sh "$candidate"
-          bash tests/appearance-test.sh "$candidate"
-          bash tests/display-test.sh "$candidate"
-          bash tests/power-test.sh "$candidate"
-          bash tests/time-test.sh "$candidate"
-          bash tests/locale-test.sh "$candidate"
-          bash tests/tweaks-test.sh "$candidate"
-          bash tests/accessibility-test.sh "$candidate"
-          bash tests/security-test.sh "$candidate"
-          bash tests/security-firewall-test.sh "$candidate"
-          bash tests/security-guard-test.sh "$candidate"
-          bash tests/security-scan-test.sh "$candidate"
-          bash tests/security-policy-test.sh "$candidate"
-          bash tests/fingerprint-test.sh "$candidate"
-          bash tests/face-test.sh "$candidate"
-          bash tests/help-test.sh "$candidate"
-          bash tests/command-spec-test.sh "$candidate"
-          bash tests/nas-test.sh "$candidate"
-          bash tests/refresh-test.sh "$candidate"
-          bash tests/backup-config-test.sh "$candidate"
-          bash tests/backup-snapshots-test.sh "$candidate"
-          bash tests/backup-data-test.sh "$candidate"
-          # the whole machine is saved and brought back with the real restic
-          sudo apt-get update -qq && sudo apt-get install -y -qq restic >/dev/null
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_machine_test.bxs)
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_machine_ai_test.bxs)
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_machine_system_test.bxs)
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_checks_test.bxs)
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_repair_test.bxs)
-          (cd src && BXOS_BINARY="$candidate" matchbox ../tests/backup_screens_test.bxs)
-          bash tests/backup-move-test.sh "$candidate"
-          bash tests/timeline-test.sh "$candidate"
-          bash tests/backup-status-test.sh "$candidate"
-          bash tests/tui-test.sh "$candidate"
-          bash tests/apps-manager-test.sh "$candidate"
-          bash tests/launchers-test.sh "$candidate"
-          bash tests/icon-theme-assets-test.sh "$candidate"
-          bash tests/icon-set-test.sh "$candidate"
-          bash tests/icon-sets-test.sh "$candidate"
-          bash tests/player-test.sh "$candidate"
-          bash tests/paths-test.sh "$candidate"
-          bash tests/java-test.sh "$candidate"
-          bash tests/sdk-test.sh "$candidate"
-          bash tests/mail-test.sh "$candidate"
+          install -D -m 755 matchbox-out/matchbox-linux-x86_64 "$HOME/.local/bin/matchbox"
+          export PATH="$HOME/.local/bin:$PATH"
+          chmod 755 dist/bxos
+          matchbox scripts/run-tests.bxs --candidate=dist/bxos --shard=${{ matrix.shard }}/6
+  native:
+    name: 4 - Compile BxOS and native tests
+    needs: [native-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bxos-linux-native-candidate
+          path: dist
       - name: Publish verified native artifact
         uses: actions/upload-artifact@v7
         with:
@@ -601,6 +357,7 @@ jobs:
           (cd src && matchbox ../tests/mac_catalog_test.bxs)
           (cd src && matchbox ../tests/mac_publish_test.bxs)
           (cd src && matchbox ../tests/boxy_settings_test.bxs)
+          (cd src && matchbox ../tests/run_tests_test.bxs)
       - name: Publish verified aarch64 artifact
         uses: actions/upload-artifact@v7
         with:
@@ -771,13 +528,51 @@ jobs:
           else
             echo "IMAGE=archlinux:latest" >> "$GITHUB_ENV"
           fi
+      # A package whose files did not change is taken from the cache (scripts/build-packages.sh, BXOS_PACKAGE_CACHE): each one has its own
+      # cache, keyed by a hash of its files and the week, so everything is built again at least once a week. main (a stable release) and
+      # a run by hand with rebuild_packages build everything from scratch. bxos-hyprbars is always built (it follows today's Hyprland).
+      - name: Package cache key
+        id: cache
+        run: |
+          use=true
+          [[ "$GITHUB_REF" == refs/heads/main || "${{ inputs.rebuild_packages }}" == true ]] && use=false
+          echo "use=$use" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          mkdir -p pkg-cache
+      - name: Cache limine-snapper-sync
+        if: steps.cache.outputs.use == 'true'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/limine-snapper-sync
+          key: pkg-${{ matrix.arch }}-limine-snapper-sync-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/limine-snapper-sync/**', 'scripts/build-packages.sh') }}
+      - name: Cache bxos-face
+        if: steps.cache.outputs.use == 'true'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/bxos-face
+          key: pkg-${{ matrix.arch }}-bxos-face-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/bxos-face/**', 'scripts/get-matchbox.sh', 'box.json', 'scripts/build-packages.sh') }}
+      - name: Cache ghostty
+        if: steps.cache.outputs.use == 'true' && matrix.arch == 'aarch64'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/ghostty
+          key: pkg-${{ matrix.arch }}-ghostty-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/ghostty/**', 'scripts/build-packages.sh') }}
+      - name: Cache bxos-xremap-hypr
+        if: steps.cache.outputs.use == 'true' && matrix.arch == 'aarch64'
+        uses: actions/cache@v6
+        with:
+          path: pkg-cache/bxos-xremap-hypr
+          key: pkg-${{ matrix.arch }}-bxos-xremap-hypr-${{ steps.cache.outputs.week }}-${{ hashFiles('packaging/bxos-xremap-hypr/**', 'scripts/build-packages.sh') }}
       - name: Build every package for this CPU with makepkg (not as root)
+        env:
+          USE_CACHE: ${{ steps.cache.outputs.use }}
         run: |
           set -euo pipefail
           mkdir -p pkgs
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/pkgs:/out" "$IMAGE" \
+          cache=(); [[ "$USE_CACHE" == true ]] && cache=(-v "$PWD/pkg-cache:/cache" -e BXOS_PACKAGE_CACHE=/cache)
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/pkgs:/out" "${cache[@]}" "$IMAGE" \
             bash -c 'cp -r /src /bx && cd /bx && bash scripts/build-packages.sh /out'
-          sudo chown -R "$(id -u)" pkgs
+          sudo chown -R "$(id -u)" pkgs pkg-cache
           ls -l pkgs
           # the plugin must sit where `bxos appearance windows chrome` looks (loading it needs a running Hyprland, which CI has not)
           tar -tf pkgs/bxos-hyprbars-*.pkg.tar.zst | grep -x 'usr/lib/bxos/hyprbars.so' >/dev/null
